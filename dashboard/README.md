@@ -263,7 +263,16 @@ people Mark knows by one name (Haseeb, Tarun, Hasu and Vitalik, listed in
 titles panel's help text). A title covers its topic as a whole: it is built on
 the story most of the topic's claims tell, and on a striking figure only when
 that figure belongs to the story, never on a side point one or two claims make.
-Merged titles cover the part each merged topic tells. The final answer
+Merged titles cover the part each merged topic tells. A title also says what a
+name is when a well-read crypto investor may not know it, in a few words from
+the claims or source titles: "oracle-based DEX Metric", "Definitive's Jai
+Prasad". Well-known names (Coinbase, Aave, Hyperliquid, BlackRock, Arthur Hayes)
+stand alone. Whether a name is well known is left to the AI's general knowledge:
+counting how many of Mark's sources mention a name was tried and rejected,
+because with under 200 sources even Uniswap appears in only 12. Titles aim for
+14 words and 90 characters and may run to 16 words and 100 characters (the hard
+limit) to make room for those words; when even that is not enough, the context
+line says what the name is. The final answer
 for a batch is salvaged rather than discarded: wrong claim IDs, repeats and
 claims from another category leave their topic instead of sinking it (a topic
 that loses more than half of what it listed is dropped). A new topic whose only

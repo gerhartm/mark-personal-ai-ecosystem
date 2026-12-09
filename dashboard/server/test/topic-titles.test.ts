@@ -107,6 +107,34 @@ describe('checking a proposed title', () => {
   });
 });
 
+describe('what the refresh shows the AI', () => {
+  // One source with many strong claims, and two smaller sources with weaker ones.
+  const claim = (ref: string, source: string, significance: number) => ({ ref, event_id: ref.slice(0, ref.indexOf(':')), position: 0, text: `Claim ${ref} from ${source}.`,
+    source_id: source, source, primary_category: null, significance, subject_date: null, captured_at: null });
+  const claims = [
+    ...Array.from({ length: 10 }, (_, index) => claim(`a${index}:0`, 'Big source', 5)),
+    claim('b0:0', 'Second source', 3), claim('b1:0', 'Second source', 2), claim('c0:0', 'Third source', 1),
+  ];
+
+  it('samples a large topic across all of its sources, strongest first within each', () => {
+    const picked = titles.titleSample(claims, 6).map((item) => item.ref);
+    expect(picked).toEqual(['a0:0', 'b0:0', 'c0:0', 'a1:0', 'b1:0', 'a2:0']);
+    // Sorting by significance alone would have shown the big source only.
+    expect(new Set(titles.titleSample(claims).map((item) => item.source))).toEqual(new Set(['Big source', 'Second source', 'Third source']));
+  });
+
+  it('tells the AI how many claims each source holds and to keep a title that covers the whole topic', () => {
+    const topic = { key: 'k', category: 'defi' as const, title: 'Lending desks shifted between venues in 2026', dek: 'Desks moved between venues.', description: '', claims: [], created_at: '', updated_at: '' };
+    const line = JSON.parse(titles.titleInput([{ alias: 't1', topic, claims }]).split('\n')[1]);
+    expect(line).toMatchObject({ claims: 13, sources: ['Big source', 'Second source', 'Third source'], claims_per_source: [10, 2, 1] });
+    expect(line.strongest).toHaveLength(12);
+    const instructions = titles.titleInstructions(MARK_INSTRUCTION).join('\n');
+    expect(instructions).toMatch(/never narrow a title to a side point of a larger topic/);
+    expect(instructions).toMatch(/Haseeb, Tarun, Hasu and Vitalik are known by one name/);
+    expect(instructions).toMatch(/covers the topic as a whole/);
+  });
+});
+
 describe('refreshing titles', () => {
   it('proposes new wording, keeps what already follows the rules, corrects once and changes no topic', async () => {
     const before = JSON.stringify(seed());

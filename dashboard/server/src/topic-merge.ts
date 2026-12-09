@@ -221,6 +221,7 @@ export function checkInstructions(markInstruction: string) {
     'They tell the same story when they cover the same event, proposal, product, deal, dispute, report or argument, even when each topic covers a different angle or finding of it, such as two findings from one report or a proposal and its expected effects. Sharing only a company, person, sector or theme is not enough, and neither are two different events involving one project; check the dates.',
     'keep: the aliases of the topics that belong together, at least two, or [] when they do not. A topic that does not belong stays out.',
     `When you keep two or more, write the merged topic: title, dek, category (one of: ${CATEGORY_IDS.join(', ')}; where the story belongs) and reason (one sentence on why they are one story).`,
+    'The merged title and dek cover the whole story, including the part each kept topic tells, not one angle or finding of it.',
     'When you keep fewer than two, the topics are linked as related instead: give subject (a few words naming what they have in common) and reason (one sentence on why they are separate stories).',
     'In reason and subject, refer to topics by what they cover, never by their alias.',
     `MARK'S TOPICS INSTRUCTION\n${markInstruction}`,

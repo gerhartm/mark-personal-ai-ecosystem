@@ -257,7 +257,13 @@ or firm, never a bare first name, and may take a full name from a source title
 ("Yen-quake, Arthur Hayes") when the claims only say "Hayes". A surname, firm or
 title the research never gives fails the check (`title_names`, `dek_names`),
 since that is the model's own knowledge, not the research. A person the claims
-and sources give only a first name for is left out of the title. The final answer
+and sources give only a first name for is left out of the title, except the
+people Mark knows by one name (Haseeb, Tarun, Hasu and Vitalik, listed in
+`KNOWN_BY_ONE_NAME` in `server/src/topic-organization.ts` and in the Refresh
+titles panel's help text). A title covers its topic as a whole: it is built on
+the story most of the topic's claims tell, and on a striking figure only when
+that figure belongs to the story, never on a side point one or two claims make.
+Merged titles cover the part each merged topic tells. The final answer
 for a batch is salvaged rather than discarded: wrong claim IDs, repeats and
 claims from another category leave their topic instead of sinking it (a topic
 that loses more than half of what it listed is dropped). A new topic whose only
@@ -436,9 +442,13 @@ Refresh titles (Control center, below Duplicate topics) rewrites the titles and
 context lines of existing topics under the current Topics instruction and title
 rules, for example after the naming rule above, which earlier titles predate.
 It reads every topic in requests of 8, each topic with its current wording, its
-size, its 12 strongest claims (260 characters each, with their dates) and the
-titles of their sources. The AI answers keep for wording that already follows
-the rules, or gives a new title and context line. Each new one is checked like
+size, 12 of its strongest claims (260 characters each, with their dates) and the
+titles of their sources with how many of the topic's claims each holds. The 12
+claims are taken in turn from each source, strongest first, so a source with
+many strong claims cannot fill the sample and pull the title toward its part of
+a large topic. The AI answers keep for wording that already follows the rules
+and covers the whole topic, even when one claim is more striking, or gives a
+new title and context line. Each new one is checked like
 any title: length, plain text, figures and names found in the topic's claims,
 their sources or its current wording, a view said to be someone's, and no
 duplicate of another title. A topic whose answer fails is asked again once in a

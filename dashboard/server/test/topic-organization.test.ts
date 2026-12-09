@@ -273,6 +273,18 @@ describe('topic titles, context lines and funding rounds', () => {
     expect(organization.FIXED_TOPIC_RULES[3]).toMatch(/Haseeb, Tarun, Hasu and Vitalik are known by one name and may be named alone/);
     expect(organization.FIXED_TOPIC_RULES[4]).toMatch(/anyone other than Haseeb, Tarun, Hasu or Vitalik known only by a first name/);
     expect(organization.FIXED_TOPIC_RULES[3]).toMatch(/covers the topic as a whole/);
+    // A name a reader may not know is explained in a few words, and the title may run to 16 words for it.
+    expect(organization.FIXED_TOPIC_RULES[3]).toContain(organization.EXPLAIN_NAMES_RULE);
+    expect(organization.FIXED_TOPIC_RULES[3]).toMatch(/may run to 16 words and 100 characters, even where the Topics instruction says 14/);
+    expect(organization.FIXED_TOPIC_RULES[4]).toMatch(/When the title had no room to say what a name is, the context line says it/);
+  });
+
+  it('lets a title run to 16 words to say what a name is, and no further', () => {
+    const fifteen = organization.titleIssues('Oracle-based DEX Metric cuts LP arbitrage losses, but LPs still face impermanent loss, analysis says');
+    expect(fifteen.hard).toEqual([]);
+    expect(fifteen.soft.join(' ')).toMatch(/or 16 words and 100 characters when it needs a few words to say what a name is/);
+    const tooLong = organization.titleIssues('Oracle-based DEX Metric cuts arbitrage losses for liquidity providers on three chains, but impermanent loss remains, analysis says');
+    expect(tooLong.hard).toContain('must be at most 16 words and 100 characters');
   });
 
   it('asks whose view a title states when most of its claims report one', () => {

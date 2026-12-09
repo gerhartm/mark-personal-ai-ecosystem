@@ -1232,3 +1232,13 @@ This is an append-only operational record. Newest entries go at the bottom. Neve
 - 19:53:09 UTC: Mark applied the other 35, mostly bare first names removed and surnames given in full.
 - Analysis pages: the two pages left out of date by the merges were rewritten one topic at a time, the Kelp exploit topic from all 42 claims (19:38 to 19:44 UTC) and the USD0++ topic from all 19 (19:48 to 19:51 UTC). 8 topics have pages, and none is out of date.
 - Scope: no release, configuration or schema change.
+
+## 2026-12-09 UTC: Whole-topic titles released and third title refresh
+
+- Operator: Mark, with Claude preparing the release, reviewing the preview and applying what Mark approved.
+- `728442d` (`ux/topic-title-scope@36d0075`, 9 Dec 20:22 UTC): titles cover their topic as a whole rather than one side point, merged titles cover each merged part, and Refresh titles keeps a title that already does. The refresh now reads each topic's claims in turn from every source, with each source's claim count. Haseeb, Tarun, Hasu and Vitalik may be named by one name. No data or schema change. The helper reported health passed; the published `dashboard/` and `docs/` trees match the reviewed branch.
+- Verification: Refresh titles ran from 20:24 to 20:49 UTC on 286 topics with 40 calls on the direct OpenAI route: 93 new titles, 193 kept, none without a usable answer. Most of the new titles replaced a side point with the topic's main story, and the Ethena and TEE topics lost their last bare first names.
+- Review: 24 were left unticked. 5 misstated something (a figure credited to the wrong source, a speaker's line credited to someone else, a proposal's mechanism called an opinion), 9 dropped something the current wording had (Stani Kulechov's "$500B–$1T", Mantle's "$38 billion"), 5 joined two unrelated claims, and 5 reworded without gaining anything.
+- 21:07:38 UTC: Mark applied the other 69. Topics: 286, with no duplicate titles; analysis pages unchanged (8 written, none out of date).
+- Next: Mark found titles that name a project a reader may not know ("Metric cuts arbitrage losses…"). Branch `ux/topic-title-explain` adds a rule to say what such a name is.
+- Rollback: Undo the last title refresh in Control center; `mark-dashboard-release operator revert` (in tmux) restores the previous release, `46185e6`.

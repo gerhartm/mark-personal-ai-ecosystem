@@ -66,7 +66,7 @@ export function TopicTitlesPanel({ dirty }: { dirty: boolean }) {
   return (
     <div className="mt-6 border-t border-[var(--line)] pt-4" data-testid="topics-titles">
       <p className="mb-3 max-w-[68ch] font-serif text-[13.5px] leading-relaxed text-muted-foreground">
-        Titles and context lines: rewrite them under the current Topics instruction and rules, for example naming people by full name or firm instead of a bare first name (Haseeb, Tarun, Hasu and Vitalik can be named alone). The refresh reads every topic with its strongest claims from each of its sources and the titles of those sources, and keeps wording that already follows the rules and covers the whole topic. Names and figures must come from the claims or their sources. Nothing changes until you apply the titles you tick, and the last apply can be undone.
+        Titles and context lines: rewrite them under the current Topics instruction and rules, for example naming people by full name or firm instead of a bare first name (Haseeb, Tarun, Hasu and Vitalik can be named alone) and saying in a few words what a lesser-known project, company or person is, which may take a title to 16 words. The refresh reads every topic with its strongest claims from each of its sources and the titles of those sources, and keeps wording that already follows the rules and covers the whole topic. Names and figures must come from the claims or their sources. Nothing changes until you apply the titles you tick, and the last apply can be undone.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="desk-button secondary" disabled={dirty || running || sending}

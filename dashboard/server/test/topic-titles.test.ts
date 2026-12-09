@@ -132,6 +132,10 @@ describe('what the refresh shows the AI', () => {
     expect(instructions).toMatch(/never narrow a title to a side point of a larger topic/);
     expect(instructions).toMatch(/Haseeb, Tarun, Hasu and Vitalik are known by one name/);
     expect(instructions).toMatch(/covers the topic as a whole/);
+    // A title that leaves a lesser-known name unexplained is one to rewrite, with room up to 16 words.
+    expect(instructions).toMatch(/names something a well-read crypto investor may not know, without saying what it is, does not follow the rules/);
+    expect(instructions).toMatch(/oracle-based DEX Metric/);
+    expect(instructions).toMatch(/may run to 16 words and 100 characters/);
   });
 });
 

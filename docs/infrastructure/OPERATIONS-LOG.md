@@ -1212,3 +1212,23 @@ This is an append-only operational record. Newest entries go at the bottom. Neve
 - `74ae4d5` (`ux/topic-merge-wider@2425d13`, 18 Nov 17:50 UTC): the duplicate finder proposes a merge for different angles or findings of one event, proposal, report or argument and leaves doubtful ones to the check; related groups are for different stories about one subject. No data or schema change.
 - Verification: the second search ran from 18:05 to 18:25 UTC on the same 341 topics, with 59 calls on the direct OpenAI route and no failures. It proposed 47 merges confirmed by the check, turned down 13 after reading every claim, linked 63 related groups and listed 5 likely mistranscribed names. Claude reviewed it against the hand-found duplicate sets: 17 of 23 now merge, the check's three refusals (quantum, the yen pair, Friend.tech) hold up, and 4 merges were marked to untick because their new title described only one or two claims of a mixed topic. The preview waits for Mark to apply it.
 - Rollback: `mark-dashboard-release operator revert` (in tmux) restores `10c8eed`.
+
+## 2026-11-18 UTC: Topic titles released, merges and new titles applied
+
+- Operator: Mark, with Claude preparing the release, reviewing the previews and applying what Mark approved.
+- `46185e6` (`ux/topic-titles@0976b47`, 18 Nov 21:36 UTC): titles and context lines name a person by full name, or by name and firm, never by a bare first name, and a check refuses a name that the claims and their source titles never give (`title_names`, `dek_names`). Refresh titles in Control center proposes new wording for existing topics; Mark applies the titles he ticks, and the last apply can be undone.
+- Data: `generation_meta` keys `topics.titles.proposal` (the preview) and `topics.titles.previous` (what undo restores), and the `app_settings` job key `topics.titles.job`. No schema change.
+- Verification: the first title refresh ran from 21:51 to 22:33 UTC on 341 topics through the direct OpenAI route, with 61 calls: 277 new titles, 61 kept and 3 without a usable answer.
+- 22:41:12 UTC: Mark applied 43 of the 47 merges from the second duplicate search, taking Topics from 341 to 284; the 4 marked to untick were left out.
+- 22:41:39 UTC: Mark applied 186 of the 277 new titles. 78 belonged to topics that the merges had just changed and were skipped; 13 were unticked after review.
+- 22:49:51 to 22:58:16 UTC: Group waiting claims read 75 waiting claims with 4 calls. 6 joined existing topics, 4 formed 2 new topics, and 65 still wait for another claim that shares their story. Topics: 286.
+- Rollback: Undo the last title refresh and Undo the last merge in Control center; `mark-dashboard-release operator revert` (in tmux) restores the previous release, `74ae4d5`.
+
+## 2026-12-09 UTC: Second title refresh and two analysis pages rewritten
+
+- Operator: Mark, with Claude running the preview, reviewing it and applying what Mark approved.
+- 19:18 to 19:33 UTC: Refresh titles read 286 topics with 46 calls on the direct OpenAI route: 55 new titles, 229 kept and 2 without a usable answer.
+- Review: 20 new titles were left unticked. 13 narrowed a whole topic to one of its claims (the 42-claim Kelp exploit topic to one Aave pool's utilization, for example), 4 replaced a name Mark knows by one name with "a guest", and 3 read worse. Branch `ux/topic-title-scope` changes the rules behind the first two kinds.
+- 19:53:09 UTC: Mark applied the other 35, mostly bare first names removed and surnames given in full.
+- Analysis pages: the two pages left out of date by the merges were rewritten one topic at a time, the Kelp exploit topic from all 42 claims (19:38 to 19:44 UTC) and the USD0++ topic from all 19 (19:48 to 19:51 UTC). 8 topics have pages, and none is out of date.
+- Scope: no release, configuration or schema change.

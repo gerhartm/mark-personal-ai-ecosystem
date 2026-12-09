@@ -269,6 +269,10 @@ describe('topic titles, context lines and funding rounds', () => {
     expect(organization.ungroundedNames('Insiders favor Theia-backed equity over FSRA-licensed tokens', support)).toEqual(['FSRA-licensed']);
     expect(organization.FIXED_TOPIC_RULES.join(' ')).toMatch(/never a bare first name/);
     expect(organization.FIXED_TOPIC_RULES.join(' ')).toMatch(/appear in the claims or their source titles/);
+    // People Mark knows by one name are the exception, and a title covers its whole topic.
+    expect(organization.FIXED_TOPIC_RULES[3]).toMatch(/Haseeb, Tarun, Hasu and Vitalik are known by one name and may be named alone/);
+    expect(organization.FIXED_TOPIC_RULES[4]).toMatch(/anyone other than Haseeb, Tarun, Hasu or Vitalik known only by a first name/);
+    expect(organization.FIXED_TOPIC_RULES[3]).toMatch(/covers the topic as a whole/);
   });
 
   it('asks whose view a title states when most of its claims report one', () => {

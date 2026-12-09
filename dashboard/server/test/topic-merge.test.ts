@@ -118,6 +118,9 @@ describe('reading the answers', () => {
     expect(rules).toMatch(/propose a merge whenever the topics are likely one story/);
     expect(rules).not.toMatch(/Be conservative/);
     expect(merge.checkInstructions(MARK_INSTRUCTION).join('\n')).toMatch(/different angle or finding of it/);
+    // A merged title covers every kept topic's part of the story, and may name the people Mark knows by one name.
+    expect(merge.checkInstructions(MARK_INSTRUCTION).join('\n')).toMatch(/cover the whole story, including the part each kept topic tells/);
+    expect(merge.checkInstructions(MARK_INSTRUCTION).join('\n')).toMatch(/Haseeb, Tarun, Hasu and Vitalik are known by one name/);
   });
 
   const topic = (key: string, claims: number) => ({ key, claims: new Array(claims).fill('x') }) as any;

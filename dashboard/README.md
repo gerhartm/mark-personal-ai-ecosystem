@@ -267,7 +267,11 @@ Merged titles cover the part each merged topic tells. A title also says what a
 name is when a well-read crypto investor may not know it, in a few words from
 the claims or source titles: "oracle-based DEX Metric", "Definitive's Jai
 Prasad". Well-known names (Coinbase, Aave, Hyperliquid, BlackRock, Arthur Hayes)
-stand alone. Whether a name is well known is left to the AI's general knowledge:
+stand alone. A person always keeps their full name: a firm or role is added only
+when the claims or source titles give one, and a named person is never replaced
+by "a guest" (the first version of the rule let that happen 18 times in one
+refresh). Room for the description comes from tightening the wording, never
+from dropping the figure, name or fact the title is built on. Whether a name is well known is left to the AI's general knowledge:
 counting how many of Mark's sources mention a name was tried and rejected,
 because with under 200 sources even Uniswap appears in only 12. Titles aim for
 14 words and 90 characters and may run to 16 words and 100 characters (the hard
@@ -459,8 +463,11 @@ a large topic. The AI answers keep for wording that already follows the rules
 and covers the whole topic, even when one claim is more striking, or gives a
 new title and context line. Each new one is checked like
 any title: length, plain text, figures and names found in the topic's claims,
-their sources or its current wording, a view said to be someone's, and no
-duplicate of another title. A topic whose answer fails is asked again once in a
+their sources or its current wording, a view said to be someone's, no
+duplicate of another title, and no full name dropped: a name such as "Felipe
+Montealegre" or "Galaxy Research" that the current title or context line gives
+and the claims confirm must still appear in the new title or context line. A
+topic whose answer fails is asked again once in a
 second request with its issues listed; one that still fails keeps its wording.
 Through the direct route four requests run at a time; through Hermes, one, with
 up to 10,000 output tokens and 15 minutes each. Two requests in a row with no

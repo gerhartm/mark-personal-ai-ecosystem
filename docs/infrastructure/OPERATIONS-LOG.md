@@ -1242,3 +1242,12 @@ This is an append-only operational record. Newest entries go at the bottom. Neve
 - 21:07:38 UTC: Mark applied the other 69. Topics: 286, with no duplicate titles; analysis pages unchanged (8 written, none out of date).
 - Next: Mark found titles that name a project a reader may not know ("Metric cuts arbitrage losses…"). Branch `ux/topic-title-explain` adds a rule to say what such a name is.
 - Rollback: Undo the last title refresh in Control center; `mark-dashboard-release operator revert` (in tmux) restores the previous release, `46185e6`.
+
+## 2026-12-09 UTC: Name descriptions released and fourth title refresh
+
+- Operator: Mark, with Claude preparing the release, reviewing the preview and applying what Mark approved.
+- `c28d7d8` (`ux/topic-title-explain@ce210da`, 9 Dec 21:12 UTC): a title says what a name is when a well-read crypto investor may not know it, in a few words from the claims or source titles ("oracle-based DEX Metric"), and may run to 16 words and 100 characters for it; when even that is not enough, the context line says it. No data or schema change. The helper reported health passed; the published `dashboard/` and `docs/` trees match the reviewed branch.
+- Verification: Refresh titles ran from 21:18 to 21:43 UTC on 286 topics with 41 calls on the direct OpenAI route: 133 new titles, 153 kept, none without a usable answer. Descriptions for projects and firms for people read well ("Solana DEX Drift's $285M exploit…", "Bridge's Zach Abrams…").
+- Review: 52 were left unticked. 18 replaced a named person whose firm the research does not give with "a guest" (Felipe Montealegre and Juan Leon three times each), 9 dropped the figure or fact the title was built on to make room, 3 misstated what a claim is, 13 got vaguer and 9 read awkwardly. Branch `ux/topic-title-people` changes the rule so a person keeps their full name and room comes from tighter wording, and adds a check for dropped names.
+- 10 Dec 01:23:39 UTC: Mark applied the other 81. Topics: 286, with no duplicate titles; analysis pages unchanged (8 written, none out of date).
+- Rollback: Undo the last title refresh in Control center; `mark-dashboard-release operator revert` (in tmux) restores the previous release, `728442d`.

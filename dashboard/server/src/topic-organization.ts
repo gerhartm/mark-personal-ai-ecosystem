@@ -669,9 +669,11 @@ export const oneNameList = (joiner: 'and' | 'or') => `${KNOWN_BY_ONE_NAME.slice(
 export const ONE_NAME_RULE = `${oneNameList('and')} are known by one name and may be named alone.`;
 /**
  * A name a reader does not know tells them nothing ("Metric cuts arbitrage
- * losses"), so a title says what it is, in words the research gives.
+ * losses"), so a title says what it is, in words the research gives. A person
+ * keeps their full name even when the research gives no firm: the first version
+ * of this rule let the AI swap 18 named people for "a guest".
  */
-export const EXPLAIN_NAMES_RULE = 'Say what a name is when a well-read crypto investor may not know it, in a few words from the claims or their source titles: a project, product, company or token gets what it is ("oracle-based DEX Metric", "perp venues Variational and TradeXYZ", "the MATL token"), and a person whose full name would not tell such a reader who they are gets their firm or role ("Definitive\'s Jai Prasad"). Well-known names such as Coinbase, Aave, Hyperliquid, BlackRock or Arthur Hayes stand alone.';
+export const EXPLAIN_NAMES_RULE = 'Say what a name is when a well-read crypto investor may not know it, in a few words from the claims or their source titles: a project, product, company or token gets what it is ("oracle-based DEX Metric", "perp venues Variational and TradeXYZ", "the MATL token"). A person always keeps their full name; add their firm or role ("Definitive\'s Jai Prasad") only when the claims or source titles give it, and never replace a named person with "a guest". Well-known names such as Coinbase, Aave, Hyperliquid, BlackRock or Arthur Hayes stand alone. Make room for these words by tightening the wording, never by dropping the figure, name or fact the title is built on.';
 /** Room for those few words; titles still aim for 14. */
 export const EXPLAIN_LENGTH_RULE = 'It may run to 16 words and 100 characters, even where the Topics instruction says 14, when a name needs a few words saying what it is.';
 

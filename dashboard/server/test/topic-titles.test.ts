@@ -105,6 +105,23 @@ describe('checking a proposed title', () => {
     const unattributed = titles.readTitleAnswer({ t: 't1', title: 'Insiders favor equity over tokens when a company holds both', dek: entry.topic.dek }, entry, new Set());
     expect((unattributed as { issues: string[] }).issues.join(' ')).toMatch(/states a view as fact/);
   });
+
+  it('refuses a rewrite that swaps a named person for "a guest"', () => {
+    // The research gives his full name but no firm; that is no reason to lose him.
+    const named = {
+      ...entry,
+      topic: { ...entry.topic, title: '20-fold or 40-fold targets distort VC incentives, Felipe Montealegre argues', dek: 'Felipe Montealegre says return targets push funds toward hype.' },
+      claims: [claim('a:0', 'Felipe Montealegre argues that 20-fold or 40-fold return targets distort VC incentives.'), claim('b:0', 'Felipe Montealegre says return targets push funds toward hype.')],
+    };
+    const guest = titles.readTitleAnswer({ t: 't1', title: '20-fold or 40-fold targets distort VC incentives, a guest argues', dek: 'A guest says return targets push funds toward hype.' }, named, new Set());
+    expect(guest).toMatchObject({ kind: 'fix' });
+    expect((guest as { issues: string[] }).issues.join(' ')).toMatch(/drops Felipe Montealegre.*never replace a named person with "a guest"/);
+    // Moving him to the context line keeps him.
+    const moved = titles.readTitleAnswer({ t: 't1', title: 'Return targets of 20-fold or 40-fold distort VC incentives, a guest argues', dek: 'Felipe Montealegre says return targets push funds toward hype.' }, named, new Set());
+    expect(moved).toMatchObject({ kind: 'change' });
+    // A name the claims never give is not held to.
+    expect(titles.droppedNames({ title: 'Gold could fund spending, Arthur Hayes says', dek: '' }, { title: 'Gold could fund spending, a guest says', dek: '' }, 'Hayes argues gold could fund spending.')).toEqual([]);
+  });
 });
 
 describe('what the refresh shows the AI', () => {

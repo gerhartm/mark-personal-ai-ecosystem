@@ -277,6 +277,9 @@ describe('topic titles, context lines and funding rounds', () => {
     expect(organization.FIXED_TOPIC_RULES[3]).toContain(organization.EXPLAIN_NAMES_RULE);
     expect(organization.FIXED_TOPIC_RULES[3]).toMatch(/may run to 16 words and 100 characters, even where the Topics instruction says 14/);
     expect(organization.FIXED_TOPIC_RULES[4]).toMatch(/When the title had no room to say what a name is, the context line says it/);
+    // A person keeps their full name without a firm, and room never comes from dropping what the title is built on.
+    expect(organization.EXPLAIN_NAMES_RULE).toMatch(/A person always keeps their full name; add their firm or role .* only when the claims or source titles give it, and never replace a named person with "a guest"/);
+    expect(organization.EXPLAIN_NAMES_RULE).toMatch(/never by dropping the figure, name or fact the title is built on/);
   });
 
   it('lets a title run to 16 words to say what a name is, and no further', () => {

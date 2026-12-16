@@ -154,7 +154,13 @@ describe('read routes', () => {
       body: JSON.stringify({}),
     });
     expect(refused.status).toBe(409);
-    expect(((await refused.json()) as { error?: string }).error).toBe('not_connected');
+    expect(((await refused.json()) as { error?: string }).error).toBe('not_connected');    const skip = await fetch(`${BASE}/api/feed/skip`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key: 'not a key' }),
+    });
+    expect(skip.status).toBe(400);
+    expect(((await skip.json()) as { error?: string }).error).toBe('invalid_key');
   });
 
   it('answers a question from a topic page with that topic\'s records, and refuses bad requests', async () => {

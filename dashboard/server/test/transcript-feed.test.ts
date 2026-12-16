@@ -171,6 +171,30 @@ describe('transcript feed', () => {
     expect(google.tokens).toBe(1);
   });
 
+  it('keeps a skipped episode off the site until the skip is undone', async () => {
+    // Left waiting from the earlier steps: the Word file (its import failed) and the locked PDF.
+    let { overview } = await feed.feedOverview(true);
+    expect(overview!.ready_rows.map((row) => row.title)).toEqual(['Word File Episode', 'Locked Episode']);
+    expect(await feed.setSkipped('mark', { key: 'v:LLLLLLLLLL1' })).toEqual({ key: 'v:LLLLLLLLLL1', skipped: true });
+    ({ overview } = await feed.feedOverview());
+    expect(overview).toMatchObject({ ready: 1, skipped: 1 });
+    expect(overview!.skipped_rows.map((row) => row.title)).toEqual(['Locked Episode']);
+    // Neither the next batch nor a send by name picks it up.
+    await expect(feed.startSend('mark', { keys: ['v:LLLLLLLLLL1'] })).rejects.toThrow(/no episodes ready/);
+    const started = await feed.startSend('mark', {});
+    expect(started.job.keys).toEqual(['v:WWWWWWWWWW1']);
+    while (await feed.sendNext()) { /* one row per step */ }
+    // The skip is kept when the sheet is read again, and only waiting episodes can be skipped.
+    expect((await feed.feedOverview(true)).overview).toMatchObject({ ready: 0, skipped: 1 });
+    await expect(feed.setSkipped('mark', { key: 'v:ZZZZZZZZZZ1' })).rejects.toThrow(/Only an episode waiting to be sent/);
+    await expect(feed.setSkipped('mark', { key: 'not a key' })).rejects.toThrow(/Choose an episode/);
+    expect(await feed.setSkipped('mark', { key: 'v:LLLLLLLLLL1', skip: false })).toEqual({ key: 'v:LLLLLLLLLL1', skipped: false });
+    expect((await feed.feedOverview(true)).overview!.ready_rows.map((row) => row.title)).toEqual(['Locked Episode']);
+    await expect(feed.setSkipped('mark', { key: 'v:LLLLLLLLLL1', skip: false })).rejects.toThrow(/not skipped/);
+    const actions = database.all<{ action: string }>("SELECT action FROM audit_log WHERE action LIKE 'feed.%skip' ORDER BY id").map((row) => row.action);
+    expect(actions).toEqual(['feed.skip', 'feed.unskip']);
+  });
+
   it('refuses to send without a key', async () => {
     const file = process.env.GOOGLE_SERVICE_ACCOUNT_FILE;
     delete process.env.GOOGLE_SERVICE_ACCOUNT_FILE;

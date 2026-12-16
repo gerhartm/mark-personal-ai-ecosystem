@@ -21,6 +21,7 @@ import { CaptureInputError, type CaptureRequest } from './ingestion.js';
 
 export const FEED_SETTINGS_KEY = 'feed.settings';
 export const FEED_STATE_KEY = 'feed.state';
+export const FEED_SKIPPED_KEY = 'feed.skipped';
 export const FEED_BATCH = 25;
 const MAX_ITEMS = 600;
 const SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.readonly';
@@ -144,6 +145,13 @@ function state(): FeedState {
   return { items: Array.isArray(value.items) ? value.items : [], job: value.job };
 }
 const saveState = (value: FeedState) => saveSetting(FEED_STATE_KEY, { ...value, items: value.items.slice(-MAX_ITEMS) });
+
+/** Episodes Mark chose to keep off the site, by row key. Kept on the site, so the sheet is not changed. */
+type Skipped = Record<string, { title: string; at: string; actor: string }>;
+const skippedList = (): Skipped => {
+  const value = setting<Skipped>(FEED_SKIPPED_KEY, {});
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+};
 
 /** Accepts the sheet's link or its ID. */
 export function saveFeedSettings(actor: string, input: unknown) {
@@ -273,12 +281,12 @@ export function findOnSite(row: Pick<SheetRow, 'video_id' | 'title'>, index: Sit
  * Sorting the rows
  * ------------------------------------------------------------------ */
 
-export type RowState = 'ready' | 'held' | 'on_site' | 'sent' | 'added' | 'not_done' | 'no_file' | 'repeat';
+export type RowState = 'ready' | 'held' | 'on_site' | 'sent' | 'added' | 'not_done' | 'no_file' | 'repeat' | 'skipped';
 export type ClassifiedRow = SheetRow & { state: RowState; source_id?: string };
 
 const namesNeedCheck = (names: string) => /^names check failed/i.test(names) || /(^|[.;]\s*)Check:/.test(names);
 
-export function classify(rows: SheetRow[], index: SiteIndex, items: FeedItem[]): ClassifiedRow[] {
+export function classify(rows: SheetRow[], index: SiteIndex, items: FeedItem[], skipped: Set<string> = new Set()): ClassifiedRow[] {
   const sentKeys = new Set(items.filter((item) => item.status !== 'failed').map((item) => item.key));
   const seen = new Set<string>();
   return rows.map((row) => {
@@ -288,6 +296,7 @@ export function classify(rows: SheetRow[], index: SiteIndex, items: FeedItem[]):
     if (!/^done$/i.test(row.status)) return { ...row, state: 'not_done' as const };
     if (!row.doc_id && !row.pdf_id) return { ...row, state: 'no_file' as const };
     if (repeat) return { ...row, state: 'repeat' as const };
+    if (skipped.has(row.key)) return { ...row, state: 'skipped' as const };
     if (sentKeys.has(row.key)) return { ...row, state: 'sent' as const };
     const sourceId = findOnSite(row, index);
     if (sourceId) return { ...row, state: 'on_site' as const, source_id: sourceId };
@@ -305,7 +314,7 @@ async function classifiedRows(fresh: boolean) {
   const settings = feedSettings();
   if (!settings) throw new FeedError('no_sheet', 'Paste the link to the Podcast sheet first.', 409);
   if (!fresh && overviewCache && Date.now() - overviewCache.at < 60_000) return overviewCache.rows;
-  const rows = classify(await readSheet(settings), siteIndex(), state().items);
+  const rows = classify(await readSheet(settings), siteIndex(), state().items, new Set(Object.keys(skippedList())));
   overviewCache = { at: Date.now(), rows };
   return rows;
 }
@@ -340,7 +349,10 @@ export async function feedOverview(fresh = false) {
         not_done: count('not_done'),
         no_file: count('no_file'),
         repeat: count('repeat'),
+        skipped: count('skipped'),
         next: ready.slice(0, FEED_BATCH).map(brief),
+        ready_rows: ready.map(brief),
+        skipped_rows: rows.filter((row) => row.state === 'skipped').map(brief),
         held_rows: rows.filter((row) => row.state === 'held').map(brief),
         on_site_rows: rows.filter((row) => row.state === 'on_site').map(brief),
       },
@@ -348,6 +360,39 @@ export async function feedOverview(fresh = false) {
   } catch (error) {
     return { ...base, overview: null, error: error instanceof FeedError ? error.message : 'The sheet could not be read.' };
   }
+}
+
+/* ------------------------------------------------------------------ *
+ * Skipping
+ * ------------------------------------------------------------------ */
+
+/** Keeps an episode waiting to be sent off the site, or (skip: false) lets it be sent again. */
+export async function setSkipped(actor: string, input: unknown) {
+  const body = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const key = String(body.key ?? '');
+  const skip = body.skip !== false;
+  if (!/^(v:[A-Za-z0-9_-]{11}|t:[a-z0-9]{1,300})$/.test(key)) throw new FeedError('invalid_key', 'Choose an episode from the list.');
+  const list = skippedList();
+  let title: string;
+  if (skip) {
+    const row = (await classifiedRows(false)).find((entry) => entry.key === key);
+    if (!row || (row.state !== 'ready' && row.state !== 'held')) throw new FeedError('not_skippable', 'Only an episode waiting to be sent can be skipped.', 409);
+    title = row.title;
+    list[key] = { title, at: new Date().toISOString(), actor };
+  } else {
+    if (!list[key]) throw new FeedError('not_skipped', 'That episode is not skipped.', 409);
+    title = list[key].title;
+    delete list[key];
+  }
+  saveSetting(FEED_SKIPPED_KEY, list);
+  audit(actor, skip ? 'feed.skip' : 'feed.unskip', FEED_SKIPPED_KEY, { key, title });
+  if (overviewCache) {
+    // Update the cached rows in place rather than reading the sheet again for every click.
+    overviewCache.rows = overviewCache.rows.map((row) => row.key !== key ? row
+      : skip ? { ...row, state: 'skipped' as const }
+      : { ...row, state: namesNeedCheck(row.names) ? 'held' as const : 'ready' as const });
+  }
+  return { key, skipped: skip };
 }
 
 /* ------------------------------------------------------------------ *

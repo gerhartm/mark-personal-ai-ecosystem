@@ -116,8 +116,10 @@ describe('read routes', () => {
 
   it('reports the AI connection without exposing a key, and refuses an unknown model', async () => {
     const connection = await json('/api/ai/connection');
-    expect(connection.jobs.map((job: any) => job.task)).toEqual(['crypto_topics', 'crypto_analysis']);
-    // These checks run without an OpenAI key, so both long jobs go through Hermes.
+    expect(connection.jobs.map((job: any) => job.task)).toEqual(['crypto_claims', 'crypto_topics', 'crypto_analysis']);
+    // Claim extraction stays on Hermes until it is switched.
+    expect(connection.jobs[0].route).toEqual({ via: 'hermes', model: 'gpt-5.6-sol', reasoning: 'high' });
+    // These checks run without an OpenAI key, so every job goes through Hermes.
     expect(connection.key).toBe(false);
     expect(connection.jobs.every((job: any) => job.effective === 'hermes')).toBe(true);
     const refused = await fetch(`${BASE}/api/ai/connection`, {
@@ -126,6 +128,21 @@ describe('read routes', () => {
       body: JSON.stringify({ jobs: { crypto_analysis: { via: 'openai', model: 'gpt-9', reasoning: 'high' } } }),
     });
     expect(refused.status).toBe(400);
+  });
+
+  it('offers Try extraction without a key, and refuses a trial it cannot run', async () => {
+    const trial = await json('/api/prompt-controls/extraction/trial');
+    expect(trial.key).toBe(false);
+    expect(trial.busy).toBe(false);
+    expect(trial.models).toEqual(['gpt-6-astra', 'gpt-5.6-sol']);
+    expect(Array.isArray(trial.runs)).toBe(true);
+    const refused = await fetch(`${BASE}/api/prompt-controls/extraction/trial`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.91' },
+      body: JSON.stringify({ source_id: 'no-such-source', model: 'gpt-6-astra', reasoning: 'high' }),
+    });
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error?: string }).error).toBe('unknown_source');
   });
 
   it('answers a question from a topic page with that topic\'s records, and refuses bad requests', async () => {

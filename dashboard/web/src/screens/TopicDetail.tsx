@@ -6,6 +6,7 @@ import { IconBookmark, IconCheck, IconStar } from '../components/icons';
 import { TopicAnalysisSection, type CitedClaim } from '../components/TopicAnalysis';
 import { TopicAsk } from '../components/TopicAsk';
 import { categoryColor, categoryLabel, compact, formatDate, plural, sourceKind, titleCase } from '../lib/desk';
+import { byClaims, prepHref, topicHref, type TopicsV2 } from '../lib/topics';
 import './topics.css';
 
 type Claim = {
@@ -30,6 +31,8 @@ type RelatedTag = { tag: string; event_count: number };
 type Reading = { read: boolean; read_at: string | null; rating: number | null; bookmarked: boolean; new_claims: number; new_refs: string[] };
 const NO_READING: Reading = { read: false, read_at: null, rating: null, bookmarked: false, new_claims: 0, new_refs: [] };
 const RATING_WORDS = ['', 'Not for me', 'Somewhat interesting', 'Interesting', 'Very interesting', 'Must read'];
+/** Topics with this many claims or fewer open with every source's claims showing. */
+const OPEN_ALL_UP_TO = 12;
 type FilterItem = { label: string; n: number };
 
 const claimSpeaker = (claim: Claim) => claim.source_channel || claim.source_label || compact(claim.source_title, 56) || 'Stored source';
@@ -74,6 +77,8 @@ export function TopicDetail() {
     setSpeaker('Everyone');
     setSourceType(null);
     setWindow('All time');
+    const claim = claims.find((item) => `${item.event_id}:${item.position}` === ref);
+    if (claim) setOpen((current) => current === 'all' ? current : new Set([...current, bySourceKey(claim)]));
     setCited((current) => ({ ref, click: (current?.click ?? 0) + 1 }));
   };
   useEffect(() => {
@@ -119,6 +124,14 @@ export function TopicDetail() {
   });
   // Topics built from categories hold one category, so their evidence reads best grouped by source.
   const bySource = result.data?.version === 2;
+  const bySourceKey = (claim: Claim) => (bySource ? claim.source_id : claim.primary_category);
+  // Long topics open with only the first source's claims showing; a cited claim opens its source.
+  const [open, setOpen] = useState<Set<string> | 'all'>('all');
+  useEffect(() => {
+    setOpen(claims.length > OPEN_ALL_UP_TO ? new Set(claims.length ? [bySource ? claims[0].source_id : claims[0].primary_category] : []) : 'all');
+    // Once per topic, when its claims arrive.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [topic, claims.length > 0]);
   const groups = useMemo(() => {
     const keyOf = (claim: Claim) => (bySource ? claim.source_id : claim.primary_category);
     return Array.from(new Set(visible.map(keyOf))).map((key) => {
@@ -127,6 +140,36 @@ export function TopicDetail() {
     });
   }, [visible, bySource]);
   const filtered = speaker !== 'Everyone' || sourceType !== null || window !== 'All time';
+  const isOpen = (key: string) => filtered || open === 'all' || open.has(key);
+  const toggleGroup = (key: string) => setOpen((current) => {
+    const next = new Set(current === 'all' ? groups.map((group) => group.key) : current);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
+  const allOpen = groups.every((group) => isOpen(group.key));
+  const list = useQuery<TopicsV2 | { version?: undefined }>(category ? '/topics' : null, [category]);
+  const listed = list.data?.version === 2 ? list.data : null;
+  const siblings = useMemo(() => (listed && category ? listed.topics.filter((item) => item.category === category).sort(byClaims) : []), [listed, category]);
+  const at = siblings.findIndex((item) => item.tag === topic);
+  const next = at >= 0 && at + 1 < siblings.length ? siblings[at + 1] : null;
+  const entry = at >= 0 ? siblings[at] : null;
+  const analysis = result.data?.analysis ?? null;
+  const title: string = result.data?.topic_title ?? titleCase(topic);
+  const outline = [
+    analysis ? { id: 'analysis-argument', label: 'The argument' } : null,
+    analysis?.points?.length ? { id: 'analysis-points', label: 'Key points' } : null,
+    analysis?.counterpoints?.length ? { id: 'analysis-pushback', label: 'Pushback' } : null,
+    analysis?.quotes?.length ? { id: 'analysis-quotes', label: 'Key quotes' } : null,
+    analysis ? { id: 'analysis-meaning', label: 'What it means' } : null,
+    analysis ? { id: 'analysis-contested', label: "Where it's contested" } : null,
+    analysis?.watch?.length ? { id: 'analysis-watch', label: 'What to watch' } : null,
+    analysis?.connections?.length ? { id: 'analysis-connections', label: 'Connected topics' } : null,
+    claims.length ? { id: 'evidence', label: bySource ? 'Evidence by source' : 'Evidence by category' } : null,
+  ].filter((item): item is { id: string; label: string } => item != null);
+  const jump = (id: string) => {
+    const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    document.getElementById(id)?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+  };
   const years = claims.map((claim) => Number(claim.subject_date?.slice(0, 4))).filter(Boolean);
   const coverage = years.length
     ? Math.min(...years) === Math.max(...years)
@@ -137,13 +180,29 @@ export function TopicDetail() {
   if (result.loading && !result.data) return <LoadingRows rows={7} />;
   if (result.error) return <ErrorState error={result.error} retry={result.refetch} />;
 
+  const filters = (
+    <>
+      <Filter testId="topic-filter-source" label="Filter by source" values={speakers} active={speaker} setActive={setSpeaker} />
+      <Filter testId="topic-filter-window" label="Window" values={windows} active={window} setActive={setWindow} />
+      <Filter testId="topic-filter-type" label="Source type" values={sourceTypes} active={sourceType ?? ''} setActive={(value) => setSourceType(value === sourceType ? null : value)} />
+    </>
+  );
+
   return (
     <section ref={page}>
-      {category ? (
-        <Link className="mb-4 inline-block font-mono text-[11.5px] text-dim hover:text-[var(--accent-text)]" to={`/?category=${encodeURIComponent(category)}`}>← {categoryLabel(category)} topics</Link>
-      ) : (
-        <Link className="mb-4 inline-block font-mono text-[11.5px] text-dim hover:text-[var(--accent-text)]" to="/">← All topics</Link>
-      )}
+      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 font-mono text-[11.5px]">
+        {category ? (
+          <Link className="text-dim hover:text-[var(--accent-text)]" to={`/?view=browse&category=${encodeURIComponent(category)}`}>← {categoryLabel(category)} topics</Link>
+        ) : (
+          <Link className="text-dim hover:text-[var(--accent-text)]" to="/">← All topics</Link>
+        )}
+        {at >= 0 && siblings.length > 1 ? (
+          <span className="text-dim" data-testid="topic-position">
+            {at + 1} of {siblings.length} in {categoryLabel(category)}
+            {next ? <> · <Link className="text-[var(--accent-text)] underline-offset-2 hover:underline" to={topicHref(next.tag)}>Next: {compact(next.title, 52)} →</Link></> : null}
+          </span>
+        ) : null}
+      </div>
       <div className="mb-5 border-b border-[var(--line)] pb-4">
         {category ? (
           <p className="mb-2 flex items-center gap-1.5 font-mono text-[11px] tracking-[0.06em] text-muted-foreground uppercase">
@@ -151,22 +210,23 @@ export function TopicDetail() {
             {categoryLabel(category)}
           </p>
         ) : null}
-        <h1 className="mb-[7px] text-[23px] leading-tight font-medium tracking-[-0.025em] text-foreground md:text-[26px]">{result.data?.topic_title ?? titleCase(topic)}</h1>
+        <h1 className="mb-[7px] max-w-[34ch] text-[23px] leading-tight font-medium tracking-[-0.025em] text-foreground md:text-[28px]">{title}</h1>
         {dek ? <p className="mb-2.5 max-w-[70ch] font-serif text-[16px] leading-relaxed text-pretty text-muted-foreground">{dek}</p> : null}
         <p className="font-mono text-[11px] text-dim">
           {plural(claims.length, 'claim')}
           {bySource ? '' : ` · ${plural(new Set(claims.map(claimSpeaker)).size, 'source label')}`} · {plural(result.data?.sources?.length ?? 0, 'source')}
           {coverage ? ` · ${coverage}` : ''}
+          {entry?.latest_added_at ? ` · last claim added ${formatDate(entry.latest_added_at)}` : ''}
+          {analysis?.generated_at ? ` · analysis written ${formatDate(analysis.generated_at)}` : ''}
         </p>
         {category ? <ReadingBar tag={topic} reading={reading} setReading={setReading} onSaved={result.refetch} /> : null}
         {claims.length ? (
           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5" data-testid="topic-ask">
-            <TopicAsk tag={topic} title={result.data?.topic_title ?? titleCase(topic)} scope={page} />
+            <Link to={prepHref(title)} data-testid="topic-prep" className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--brass)] bg-[color-mix(in_srgb,var(--brass)_14%,transparent)] px-3 py-1 font-mono text-[11.5px] text-foreground transition-colors hover:bg-[color-mix(in_srgb,var(--brass)_24%,transparent)]">Prep from this topic</Link>
+            <TopicAsk tag={topic} title={title} scope={page} />
           </div>
         ) : null}
       </div>
-
-      {category ? <TopicAnalysisSection tag={topic} analysis={result.data?.analysis ?? null} claimCount={claims.length} claimsByRef={claimsByRef} onCite={cite} onWritten={result.refetch} /> : null}
 
       {relatedTags.length ? (
         <div className="mb-5 flex flex-wrap items-center gap-1.5">
@@ -178,57 +238,91 @@ export function TopicDetail() {
         </div>
       ) : null}
 
-      <button type="button" aria-expanded={filtersOpen} aria-controls="claim-filters" onClick={() => setFiltersOpen((open) => !open)} className="mb-5 flex w-full cursor-pointer items-center justify-between rounded-lg border border-[var(--line-strong)] px-3.5 py-2.5 text-left text-[13.5px] lg:hidden">
-        <span>Filter claims <span className="font-mono text-[11px] text-dim">· {[speaker, window, sourceType].filter((value) => value && value !== 'Everyone' && value !== 'All time').join(' · ') || 'none applied'}</span></span>
-        <span aria-hidden="true" className="font-mono text-[15px] text-dim">{filtersOpen ? '−' : '+'}</span>
-      </button>
       <div data-testid="topic-layout" className="grid grid-cols-1 items-start gap-7 lg:grid-cols-[minmax(0,1fr)_214px]">
         <div className="min-w-0">
-          <Eyebrow>{bySource ? 'Evidence by source' : 'Evidence by category'}</Eyebrow>
-          <p className="mb-6 max-w-[72ch] text-[13px] leading-relaxed text-muted-foreground">{bySource
-            ? description || 'Each source\'s claims are listed together. Read them to judge agreement, disagreement and uncertainty.'
-            : 'Categories organize the retained claims. Read the evidence to assess agreement, disagreement, and uncertainty.'}</p>
+          {category ? <TopicAnalysisSection tag={topic} analysis={analysis} claimCount={claims.length} claimsByRef={claimsByRef} onCite={cite} onWritten={result.refetch} /> : null}
 
-          {filtered ? <div className="mb-5 flex flex-wrap items-center gap-2 font-mono text-[11px] text-dim"><span>showing {visible.length} of {claims.length} filed claims</span><button className="cursor-pointer rounded-[3px] bg-surface-800 px-[6px] py-[2px] text-[11px] text-[var(--accent-text)]" type="button" onClick={() => { setSpeaker('Everyone'); setSourceType(null); setWindow('All time'); }}>clear filters</button></div> : null}
-
-          {visible.length === 0 ? (
-            <EmptyState title="No claims match those filters">Choose another source, window, or source type.</EmptyState>
-          ) : groups.map((group, groupIndex) => (
-            <div className="mb-6 border-l-2 pl-4" style={{ borderLeftColor: ['var(--cat-red)', 'var(--cat-blue)', 'var(--cat-green)', 'var(--cat-gold)'][groupIndex % 4] }} key={group.key}>
-              <h2 className="mb-[5px] text-[14.5px] font-medium tracking-tight text-foreground">{group.heading}</h2>
-              {/* Separators end each item so a wrapped line never starts with one. */}
-              {bySource ? (
-                <p className="mb-3 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[11px] text-dim"><span>{plural(group.items.length, 'claim')} ·</span><span>{sourceKind(group.items[0].source_type)}</span></p>
-              ) : (
-                <p className="mb-3 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[11px] text-dim"><span><span className="text-[var(--accent-text)]">{plural(new Set(group.items.map(claimSpeaker)).size, 'source label')}</span> ·</span><span>{plural(group.items.length, 'claim')} ·</span><span>grounded in stored sources</span></p>
-              )}
-              {group.items.map((claim) => (
-                <article data-testid="topic-claim" id={`claim-${claim.event_id}-${claim.position}`} className={`mb-3 scroll-mt-24 border-b border-[var(--line)] pb-3 transition-shadow last:mb-0 last:border-0 last:pb-0 ${cited?.ref === `${claim.event_id}:${claim.position}` ? 'rounded-[4px] shadow-[0_0_0_2px_var(--brass)]' : ''}`} data-cited={cited?.ref === `${claim.event_id}:${claim.position}` ? 'true' : undefined} key={`${claim.event_id}-${claim.position}`}>
-                  {newRefs.has(`${claim.event_id}:${claim.position}`) ? <p className="mb-1 font-mono text-[10.5px] tracking-[0.06em] text-[var(--accent-text)] uppercase" data-testid="topic-claim-new">New since you read</p> : null}
-                  <p className="mb-[7px] font-serif text-[15px] leading-relaxed text-pretty text-foreground">{claim.text}</p>
-                  {claim.spelling?.length ? <p className="mb-1.5 font-mono text-[11px] text-dim" data-testid="topic-claim-spelling">Spelling corrected: {claim.spelling.map((pair) => `${pair.wrong} → ${pair.right}`).join(', ')}. Quotes keep the transcript's spelling.</p> : null}
-                  {claim.evidence_quote ? <details className="mb-2 text-[13px] text-muted-foreground"><summary className="cursor-pointer">Supporting passage</summary><blockquote className="mt-2 border-l-2 border-[var(--brass)] pl-3">{claim.evidence_quote}</blockquote></details> : null}
-                  <Link to={`/sources/${encodeURIComponent(claim.source_id)}`} className="mb-2 inline-block font-mono text-[11.5px] text-[var(--accent-text)] underline decoration-[var(--line-strong)] underline-offset-2 hover:decoration-current">Read retained source</Link>
-                  {claim.source_url ? <a href={claim.source_url} target="_blank" rel="noreferrer" aria-label={`Open original source for ${claimSpeaker(claim)}`} className="block no-underline"><Provenance source={claimSpeaker(claim)} kind={sourceKind(claim.source_type)} when={formatDate(claim.subject_date)} /></a> : <Provenance source={claimSpeaker(claim)} kind={sourceKind(claim.source_type)} when={formatDate(claim.subject_date)} />}
-                </article>
-              ))}
+          <section id="evidence" className="scroll-mt-24" aria-labelledby="evidence-heading">
+            <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+              <h2 id="evidence-heading" className="desk-eyebrow">{bySource ? `Evidence by source · ${plural(groups.length, 'source')}` : 'Evidence by category'}</h2>
+              {groups.length > 1 && !filtered ? (
+                <button type="button" onClick={() => setOpen(allOpen ? new Set() : 'all')} className="cursor-pointer font-mono text-[11.5px] text-[var(--accent-text)] underline-offset-2 hover:underline">{allOpen ? 'Close all' : 'Open all'}</button>
+              ) : null}
             </div>
-          ))}
+            <p className="mb-4 max-w-[72ch] text-[13px] leading-relaxed text-muted-foreground">{bySource
+              ? description || 'Each source\'s claims are listed together. Read them to judge agreement, disagreement and uncertainty.'
+              : 'Categories organize the retained claims. Read the evidence to assess agreement, disagreement, and uncertainty.'}</p>
+
+            <button type="button" aria-expanded={filtersOpen} aria-controls="claim-filters-narrow" onClick={() => setFiltersOpen((open) => !open)} className="mb-4 flex w-full cursor-pointer items-center justify-between rounded-lg border border-[var(--line-strong)] px-3.5 py-2.5 text-left text-[13.5px] lg:hidden">
+              <span>Filter claims <span className="font-mono text-[11px] text-dim">· {[speaker, window, sourceType].filter((value) => value && value !== 'Everyone' && value !== 'All time').join(' · ') || 'none applied'}</span></span>
+              <span aria-hidden="true" className="font-mono text-[15px] text-dim">{filtersOpen ? '−' : '+'}</span>
+            </button>
+            {filtersOpen ? <div id="claim-filters-narrow" className="mb-4 lg:hidden">{filters}</div> : null}
+
+            {filtered ? <div className="mb-5 flex flex-wrap items-center gap-2 font-mono text-[11px] text-dim"><span>showing {visible.length} of {claims.length} filed claims</span><button className="cursor-pointer rounded-[3px] bg-surface-800 px-[6px] py-[2px] text-[11px] text-[var(--accent-text)]" type="button" onClick={() => { setSpeaker('Everyone'); setSourceType(null); setWindow('All time'); }}>clear filters</button></div> : null}
+
+            {visible.length === 0 ? (
+              <EmptyState title="No claims match those filters">Choose another source, window, or source type.</EmptyState>
+            ) : groups.map((group) => {
+              const shown = isOpen(group.key);
+              const panel = `claims-${group.key.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+              return (
+                <div className="mb-3 rounded-lg border border-[var(--line-strong)]" key={group.key}>
+                  <h3 className="text-[14.5px] font-medium tracking-tight text-foreground">
+                    <button type="button" aria-expanded={shown} aria-controls={panel} onClick={() => toggleGroup(group.key)} className="flex w-full cursor-pointer items-start justify-between gap-3 px-4 py-3 text-left">
+                      <span className="min-w-0">
+                        <span className="block leading-snug">{group.heading}</span>
+                        {/* Separators end each item so a wrapped line never starts with one. */}
+                        {bySource ? (
+                          <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[11px] font-normal text-dim"><span>{plural(group.items.length, 'claim')} ·</span><span>{sourceKind(group.items[0].source_type)}</span></span>
+                        ) : (
+                          <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[11px] font-normal text-dim"><span><span className="text-[var(--accent-text)]">{plural(new Set(group.items.map(claimSpeaker)).size, 'source label')}</span> ·</span><span>{plural(group.items.length, 'claim')} ·</span><span>grounded in stored sources</span></span>
+                        )}
+                      </span>
+                      <span aria-hidden="true" className="font-mono text-[15px] text-dim">{shown ? '−' : '+'}</span>
+                    </button>
+                  </h3>
+                  {shown ? (
+                    <div id={panel} className="border-t border-[var(--line)] px-4 pt-3 pb-1">
+                      {group.items.map((claim) => (
+                        <article data-testid="topic-claim" id={`claim-${claim.event_id}-${claim.position}`} className={`mb-3 scroll-mt-24 border-b border-[var(--line)] pb-3 transition-shadow last:border-0 ${cited?.ref === `${claim.event_id}:${claim.position}` ? 'rounded-[4px] shadow-[0_0_0_2px_var(--brass)]' : ''}`} data-cited={cited?.ref === `${claim.event_id}:${claim.position}` ? 'true' : undefined} key={`${claim.event_id}-${claim.position}`}>
+                          {newRefs.has(`${claim.event_id}:${claim.position}`) ? <p className="mb-1 font-mono text-[10.5px] tracking-[0.06em] text-[var(--accent-text)] uppercase" data-testid="topic-claim-new">New since you read</p> : null}
+                          <p className="mb-[7px] font-serif text-[15px] leading-relaxed text-pretty text-foreground">{claim.text}</p>
+                          {claim.spelling?.length ? <p className="mb-1.5 font-mono text-[11px] text-dim" data-testid="topic-claim-spelling">Spelling corrected: {claim.spelling.map((pair) => `${pair.wrong} → ${pair.right}`).join(', ')}. Quotes keep the transcript's spelling.</p> : null}
+                          {claim.evidence_quote ? <details className="mb-2 text-[13px] text-muted-foreground"><summary className="cursor-pointer">Supporting passage</summary><blockquote className="mt-2 border-l-2 border-[var(--brass)] pl-3">{claim.evidence_quote}</blockquote></details> : null}
+                          <Link to={`/sources/${encodeURIComponent(claim.source_id)}`} className="mb-2 inline-block font-mono text-[11.5px] text-[var(--accent-text)] underline decoration-[var(--line-strong)] underline-offset-2 hover:decoration-current">Read retained source</Link>
+                          {claim.source_url ? <a href={claim.source_url} target="_blank" rel="noreferrer" aria-label={`Open original source for ${claimSpeaker(claim)}`} className="block no-underline"><Provenance source={claimSpeaker(claim)} kind={sourceKind(claim.source_type)} when={formatDate(claim.subject_date)} /></a> : <Provenance source={claimSpeaker(claim)} kind={sourceKind(claim.source_type)} when={formatDate(claim.subject_date)} />}
+                        </article>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </section>
         </div>
 
-        <aside id="claim-filters" aria-label="Filter claims" className={`${filtersOpen ? 'block' : 'hidden'} order-first lg:order-none lg:sticky lg:top-[34px] lg:block`}>
-          <Filter label="Filter by source" values={speakers} active={speaker} setActive={setSpeaker} />
-          <Filter label="Window" values={windows} active={window} setActive={setWindow} />
-          <Filter label="Source type" values={sourceTypes} active={sourceType ?? ''} setActive={(value) => setSourceType(value === sourceType ? null : value)} />
+        <aside id="claim-filters" aria-label="On this page and claim filters" className="hidden lg:sticky lg:top-[34px] lg:block lg:max-h-[calc(100vh-68px)] lg:overflow-y-auto">
+          {outline.length > 1 ? (
+            <nav aria-label="On this page" className="mb-5 rounded-lg border border-[var(--line-strong)] px-3 py-3" data-testid="topic-outline">
+              <p className="desk-eyebrow mb-2">On this page</p>
+              <ul className="space-y-0.5">
+                {outline.map((item) => (
+                  <li key={item.id}><a href={`#${item.id}`} onClick={(event) => { event.preventDefault(); jump(item.id); }} className="block rounded px-1.5 py-[3px] text-[12.5px] text-muted-foreground hover:bg-[var(--panel)] hover:text-foreground">{item.label}</a></li>
+                ))}
+              </ul>
+            </nav>
+          ) : null}
+          {filters}
         </aside>
       </div>
     </section>
   );
 }
 
-function Filter({ label, values, active, setActive }: { label: string; values: FilterItem[]; active: string; setActive: (value: string) => void }) {
+function Filter({ testId, label, values, active, setActive }: { testId: string; label: string; values: FilterItem[]; active: string; setActive: (value: string) => void }) {
   return (
-    <div className="mb-3 lg:mb-[18px]">
+    <div className="mb-3 lg:mb-[18px]" data-testid={testId}>
       <Eyebrow>{label}</Eyebrow>
       <div className="flex flex-wrap gap-1.5 lg:block">
       {values.map((item) => {

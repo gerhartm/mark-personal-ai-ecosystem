@@ -36,6 +36,9 @@ type AnalysisJob = {
   updated_at?: string;
 };
 
+/** Key points shown before "Show the other points". */
+const POINTS_SHOWN = 4;
+
 const RELATION_LABELS: Record<string, string> = {
   same_mechanism: 'Same mechanism',
   tension: 'In tension',
@@ -60,6 +63,7 @@ export function TopicAnalysisSection({ tag, analysis, claimCount, claimsByRef, o
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [watching, setWatching] = useState(false);
+  const [pointsOpen, setPointsOpen] = useState(false);
   const job = useQuery<AnalysisJob>('/prompt-controls/analysis/status', [], watching ? 5_000 : 60_000);
   const busy = job.data?.status === 'queued' || job.data?.status === 'running';
   const writingThis = busy && job.data?.mode === 'one' && job.data.topic === tag;
@@ -135,6 +139,8 @@ export function TopicAnalysisSection({ tag, analysis, claimCount, claimsByRef, o
 
   const heading = 'mb-1.5 font-mono text-[11px] tracking-[0.1em] text-dim uppercase';
   const body = 'max-w-[72ch] font-serif text-[15px] leading-relaxed text-pretty text-foreground';
+  const card = 'scroll-mt-24 rounded-md border bg-card px-4 py-3.5';
+  const points = pointsOpen ? analysis.points : analysis.points.slice(0, POINTS_SHOWN);
   return (
     <section className="mb-8 rounded-[7px] border border-[var(--line-strong)] bg-[var(--panel)] px-4 py-4 md:px-5" data-testid="topic-analysis" aria-labelledby="analysis-heading">
       <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 border-b border-[var(--line)] pb-3">
@@ -148,31 +154,43 @@ export function TopicAnalysisSection({ tag, analysis, claimCount, claimsByRef, o
         </p>
       </div>
 
-      <div className="mb-5">
+      <div id="analysis-argument" className={`${card} mb-5 border-[var(--line-strong)]`}>
         <p className={heading}>The argument</p>
-        <p className="mb-3 max-w-[70ch] font-serif text-[17px] leading-relaxed text-pretty text-foreground" data-testid="analysis-thesis">{analysis.thesis}</p>
-        <ol className="max-w-[72ch] space-y-2 pl-0">
-          {analysis.points.map((point, index) => (
-            <li key={index} className="flex gap-2.5 font-serif text-[15px] leading-relaxed text-foreground">
-              <span aria-hidden="true" className="mt-[3px] font-mono text-[11px] text-[var(--brass)]">{index + 1}.</span>
-              <span>{point.text}<Cites refs={point.claims} /></span>
-            </li>
-          ))}
-        </ol>
-        {analysis.counterpoints.length ? (
-          <div className="mt-4">
-            <p className={heading}>Pushback</p>
-            <ul className="max-w-[72ch] space-y-2">
-              {analysis.counterpoints.map((point, index) => (
-                <li key={index} className="border-l-2 border-[var(--rose)] pl-3 font-serif text-[15px] leading-relaxed text-foreground">{point.text}<Cites refs={point.claims} /></li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+        <p className="max-w-[70ch] font-serif text-[18px] leading-relaxed text-pretty text-foreground" data-testid="analysis-thesis">{analysis.thesis}</p>
       </div>
 
+      {analysis.points.length ? (
+        <div id="analysis-points" className="mb-5 scroll-mt-24">
+          <p className={heading}>Key points{analysis.points.length > POINTS_SHOWN ? ` · ${points.length} of ${analysis.points.length}` : ''}</p>
+          <ol className="max-w-[72ch] space-y-2 pl-0">
+            {points.map((point, index) => (
+              <li key={index} className="flex gap-2.5 font-serif text-[15px] leading-relaxed text-foreground">
+                <span aria-hidden="true" className="mt-[3px] font-mono text-[11px] text-[var(--brass)]">{index + 1}.</span>
+                <span>{point.text}<Cites refs={point.claims} /></span>
+              </li>
+            ))}
+          </ol>
+          {analysis.points.length > POINTS_SHOWN ? (
+            <button type="button" aria-expanded={pointsOpen} onClick={() => setPointsOpen((open) => !open)} className="mt-2 cursor-pointer font-mono text-[11.5px] text-[var(--accent-text)] underline-offset-2 hover:underline">
+              {pointsOpen ? 'Show fewer points' : `Show the other ${plural(analysis.points.length - POINTS_SHOWN, 'point')}`}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {analysis.counterpoints.length ? (
+        <div id="analysis-pushback" className="mb-5 scroll-mt-24">
+          <p className={heading}>Pushback</p>
+          <ul className="max-w-[72ch] space-y-2">
+            {analysis.counterpoints.map((point, index) => (
+              <li key={index} className="border-l-2 border-[var(--rose)] pl-3 font-serif text-[15px] leading-relaxed text-foreground">{point.text}<Cites refs={point.claims} /></li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
       {analysis.quotes.length ? (
-        <div className="mb-5">
+        <div id="analysis-quotes" className="mb-5 scroll-mt-24">
           <p className={heading}>Key quotes</p>
           <div className="space-y-3">
             {analysis.quotes.map((quote, index) => {
@@ -192,32 +210,40 @@ export function TopicAnalysisSection({ tag, analysis, claimCount, claimsByRef, o
         </div>
       ) : null}
 
-      <div className="mb-5 grid grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-2">
+      <div id="analysis-meaning" className="mb-5 grid scroll-mt-24 grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-2">
         <div><p className={heading}>What it means</p><p className={body}>{analysis.meaning}</p></div>
         <div><p className={heading}>Why it matters</p><p className={body}>{analysis.why_it_matters}</p></div>
-        <div><p className={heading}>What is contested</p><p className={body}>{analysis.contested}</p></div>
+      </div>
+
+      <div className="mb-5 grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div id="analysis-contested" className={`${card} border-dashed border-[var(--line-strong)]`}>
+          <p className={heading}>Where it's contested</p>
+          <p className="font-serif text-[14.5px] leading-relaxed text-pretty text-foreground">{analysis.contested}</p>
+        </div>
         {analysis.watch.length ? (
-          <div>
+          <div id="analysis-watch" className={`${card} border-[var(--line-strong)]`}>
             <p className={heading}>What to watch</p>
             <ul className="space-y-1.5">
-              {analysis.watch.map((item, index) => <li key={index} className="flex gap-2 font-serif text-[15px] leading-relaxed text-foreground"><span aria-hidden="true" className="text-[var(--brass)]">→</span><span>{item}</span></li>)}
+              {analysis.watch.map((item, index) => <li key={index} className="flex gap-2 font-serif text-[14.5px] leading-relaxed text-foreground"><span aria-hidden="true" className="text-[var(--brass)]">→</span><span>{item}</span></li>)}
             </ul>
           </div>
         ) : null}
       </div>
 
       {analysis.connections.length ? (
-        <div className="mb-4" data-testid="analysis-connections">
-          <p className={heading}>Connections</p>
-          <ul className="space-y-2.5">
+        <div id="analysis-connections" className="mb-4 scroll-mt-24" data-testid="analysis-connections">
+          <p className={heading}>Connected topics</p>
+          <ul className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
             {analysis.connections.map((connection) => (
-              <li key={connection.topic} className="max-w-[72ch]">
-                <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="rounded-[3px] bg-surface-800 px-1.5 py-[1px] font-mono text-[10.5px] tracking-[0.04em] text-muted-foreground uppercase">{RELATION_LABELS[connection.relation] ?? connection.relation}</span>
-                  <span aria-hidden="true" className="size-[7px] rounded-full" style={{ background: categoryColor(connection.category) }} />
-                  <Link to={`/topics/${encodeURIComponent(connection.topic)}`} className="text-[14.5px] font-medium text-foreground underline decoration-[var(--line-strong)] underline-offset-2 hover:decoration-current">{connection.title}</Link>
-                </p>
-                <p className="mt-1 font-serif text-[14.5px] leading-relaxed text-muted-foreground">{connection.text}</p>
+              <li key={connection.topic} className="flex">
+                <Link to={`/topics/${encodeURIComponent(connection.topic)}`} className="flex w-full flex-col gap-1 rounded-md border border-[var(--line-strong)] bg-card px-3.5 py-3 transition-colors hover:border-[var(--brass)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--brass)]">
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10.5px] tracking-[0.04em] text-muted-foreground uppercase">
+                    <span>{RELATION_LABELS[connection.relation] ?? connection.relation}</span>
+                    <span aria-hidden="true" className="size-[7px] rounded-full" style={{ background: categoryColor(connection.category) }} />
+                  </span>
+                  <span className="text-[14.5px] leading-snug font-medium text-foreground">{connection.title}</span>
+                  <span className="font-serif text-[14px] leading-relaxed text-muted-foreground">{connection.text}</span>
+                </Link>
               </li>
             ))}
           </ul>

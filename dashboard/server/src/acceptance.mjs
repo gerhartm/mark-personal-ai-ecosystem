@@ -168,11 +168,15 @@ async function desktopPass(browser) {
   check(await page.getByRole('link', { name: 'Control center', exact: true }).isVisible(), 'Control Center is a separate utility link');
   check(await page.getByRole('heading', { name: 'Topics', exact: true }).isVisible(), 'Topics opens as the home screen');
   check((await page.locator('main a[href^="/topics/"]').count()) > 0, 'Topics uses live topic records');
-  const firstTopicTag = page.locator('main button').nth(1);
-  check(await firstTopicTag.isVisible(), 'Topics exposes the category or tag filter rail');
-  await firstTopicTag.click();
-  check((await page.locator('main a[href^="/topics/"]').count()) > 0, 'Topic category or tag filter works');
-  await page.getByRole('button', { name: 'All', exact: true }).click();
+  check(await page.getByTestId('topics-today').isVisible(), 'Topics opens on Today');
+  await page.getByRole('button', { name: 'Browse', exact: true }).click();
+  const rail = page.getByRole('navigation', { name: 'Shelves and sections' });
+  // Seven shelves and "All sections" come before the first section.
+  const firstSection = rail.getByRole('button').nth(8);
+  check(await firstSection.isVisible(), 'Browse exposes the shelves and sections rail');
+  await firstSection.click();
+  check((await page.locator('main a[href^="/topics/"]').count()) > 0, 'Browse section filter works');
+  await rail.getByRole('button', { name: /^All sections/ }).click();
   await page.locator('main a[href^="/topics/"]').first().click();
   await page.waitForURL(/\/topics\//);
   await page.getByTestId('topic-claim').first().waitFor();

@@ -789,6 +789,47 @@ The pre-route Cloudflare tunnel configuration is retained at:
 
 To remove public routing without changing the application, restore that file to `/etc/cloudflared/config.yml`, validate it, and restart `cloudflared`. To roll back the application, first preserve the current database, point `dashboard/deploy/docker-compose.production.yml` to `mark-crypto-dashboard:20260806T052651Z`, and recreate only `crypto-dashboard`. Restore `/srv/mark-v2/crypto-dashboard/backups/pre-20260807T152605Z/crypto-intelligence.db` only if a data rollback is also required. The clean accepted-state backup is `/srv/mark-v2/crypto-dashboard/backups/post-20260807T152605Z/`. The 2026-08-07 promotion used the old default Compose project identity, which consumed the renamed predecessor, so do not expect a stopped rollback container for this one release. The corrected promotion script assigns each future release a unique Compose project and will retain its renamed predecessor. Do not alter Hermes, OpenViking, ForkedBrain, Cloudflare, or the legacy `intel.forkedbrain.fyi` service.
 
+### Re-extract claims and schema migration 011
+
+Re-extract claims (dashboard README, "Re-extract claims") reads sources again
+with the current claim-extraction model and replaces their claims only when
+Mark switches. Its release adds schema migration 011, so the operator deploy
+needs `--allow-schema-change`.
+
+Compatibility review (16 December 2026):
+
+- Migration 011 runs once at startup, in one transaction: it rebuilds
+  `event_editorial` with the same columns, rows, primary key and foreign key,
+  and only widens the `kind` check to allow `replaced`. The table had about
+  1,400 rows. It is recorded as `011 replaced_claims` in `schema_migrations`.
+- Older code keeps working on the migrated table. It never writes `replaced`
+  and treats every kind other than `research` as outside the research, so a
+  code revert keeps replaced claims hidden and the switched claims shown. A
+  revert does not undo the migration and needs no data change.
+- The run, its new claims and each switched source's undo record are in
+  `app_settings` (`claims.reextract` and `claims.reextract.<run>.<source>`).
+  No other table is added or changed.
+- A code restore does not restore a database. The helper's pre-release backup
+  is from before migration 011; restore it only when a data rollback is
+  explicitly required, because it also drops every claim and source added since.
+
+Before pressing Switch, take a consistent copy of the database. Undo in the
+panel is the normal way back; the copy is for a failure the panel cannot undo.
+Check that `sqlite3` is installed first (`command -v sqlite3`):
+
+```bash
+ts=$(date -u +%Y%m%dT%H%M%SZ)
+install -d -m 700 /srv/mark-v2/crypto-dashboard/backups/pre-reextract-switch-$ts
+sqlite3 /srv/mark-v2/crypto-dashboard/data/crypto-intelligence.db \
+  ".backup '/srv/mark-v2/crypto-dashboard/backups/pre-reextract-switch-$ts/crypto-intelligence.db'"
+sqlite3 /srv/mark-v2/crypto-dashboard/backups/pre-reextract-switch-$ts/crypto-intelligence.db "PRAGMA quick_check;"
+```
+
+Expected result: `ok`. After the switch, the source page of a switched source
+lists only the new claims, `GET /api/brief` reports `replaced_claims`, and
+`PRAGMA integrity_check` and `PRAGMA foreign_key_check` stay clean. Then
+rebuild Topics; filing new claims into the old topics waits until then.
+
 # Cloudflare domain change gate
 
 `intel.forkedbrain.fyi` is the live legacy Crypto Intelligence endpoint on the old VPS. Treat its DNS record, `crypto-intel` tunnel, public-hostname route, and connector as protected production state.

@@ -250,3 +250,29 @@ describe('finding and correcting wrong spellings', () => {
     expect(() => names.undoNameCorrections('mark')).toThrow(/nothing|no spelling correction/i);
   });
 });
+
+describe('the list during claim extraction', () => {
+  it('tells extraction the spellings, and notes a name a new claim spelled right', () => {
+    const instruction = names.namesInstruction({ entries: [{ wrong: 'Branigen', right: 'Brannigan' }], names: ['Haseeb Qureshi'] })!;
+    expect(instruction).toContain('Known wrong spellings, each followed by the right one: Branigen → Brannigan.');
+    expect(instruction).toContain('Names spelled the way they should be: Haseeb Qureshi.');
+    expect(names.namesInstruction({ entries: [], names: [] })).toBeNull();
+    const entries = [{ wrong: 'Branigen', right: 'Brannigan' }, { wrong: 'Layer', right: 'Lighter' }];
+    expect(names.correctedPairs(QUOTE, ['Rolf Brannigan argues the fee switch matters.'], entries)).toEqual([{ wrong: 'Branigen', right: 'Brannigan' }]);
+    // An ordinary word is no correction: "Layer 2" in the quote and the claim gets no note.
+    expect(names.correctedPairs('Layer 2 fees fell after the upgrade.', ['Layer 2 fees fell after the upgrade.'], entries)).toEqual([]);
+    // Nor does a claim that keeps the wrong spelling, or a quote that already has the right one.
+    expect(names.correctedPairs(QUOTE, ['Rolf Branigen argues the fee switch matters.'], entries)).toEqual([]);
+    expect(names.correctedPairs(`${QUOTE} Brannigan agreed.`, ['Rolf Brannigan argues the fee switch matters.'], entries)).toEqual([]);
+  });
+
+  it('keeps an entity spelled right when the source has the listed wrong spelling', () => {
+    const raw = { claims: [{
+      claim: 'Rolf Brannigan argues Hyperliquid is the fastest growing exchange in crypto.', quote: QUOTE,
+      topic: 'Rolf Brannigan on Hyperliquid growth', category: 'defi', significance: 3, tags: [], dates: [],
+      entities: ['Rolf Brannigan', 'Hyperliquid', 'Binance'],
+    }] };
+    expect(processor.validateExtraction(raw, QUOTE)[0].entities).toEqual(['Hyperliquid']);
+    expect(processor.validateExtraction(raw, QUOTE, false, [{ wrong: 'Branigen', right: 'Brannigan' }])[0].entities).toEqual(['Rolf Brannigan', 'Hyperliquid']);
+  });
+});

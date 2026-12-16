@@ -659,6 +659,52 @@ export function spellingFor(eventId: string): Correction[] {
   return (readJson<Record<string, Correction[]>>(NAMES_CORRECTED_KEY) ?? {})[eventId] ?? [];
 }
 
+/* ------------------------------------------------------------------ *
+ * The list during claim extraction
+ * ------------------------------------------------------------------ */
+
+const MAX_PROMPT_ENTRIES = 150;
+
+/**
+ * The names list as an extraction instruction, so a new claim is written with
+ * the right spelling from the start. The quote is attached by the server from
+ * the source, so it keeps the transcript's spelling.
+ */
+export function namesInstruction(list: Pick<NamesList, 'entries' | 'names'> = namesList()) {
+  const fixes = list.entries.slice(0, MAX_PROMPT_ENTRIES).map((entry) => `${entry.wrong} → ${entry.right}`);
+  const names = list.names.slice(0, MAX_PROMPT_ENTRIES);
+  if (!fixes.length && !names.length) return null;
+  return [
+    'Names: a transcript sometimes spells a name the way it sounds.',
+    fixes.length ? `Known wrong spellings, each followed by the right one: ${fixes.join('; ')}.` : '',
+    names.length ? `Names spelled the way they should be: ${names.join(', ')}.` : '',
+    'In the claim, topic, entities, headline, explanation, why_it_matters and watch text, write a name with its right spelling when the block plainly means that name. Leave an ordinary word alone (for example "Layer" in "Layer 2" is not a name). Never change a copied quote: the server attaches the block as the source has it.',
+  ].filter(Boolean).join(' ');
+}
+
+/**
+ * The listed corrections a new claim made: its quote has only the wrong
+ * spelling, and the claim's own text uses the right one instead.
+ */
+export function correctedPairs(quote: string, texts: string[], entries: Correction[]): Correction[] {
+  return entries.filter((entry) => hasWord(quote, entry.wrong) && !hasWord(quote, entry.right)
+    && texts.some((text) => hasWord(text, entry.right))
+    && !texts.some((text) => hasWord(text, entry.wrong)));
+}
+
+/** Records the spellings new claims corrected, so each shows the same note as a claim the spelling tool corrected. */
+export function noteCorrectedSpellings(found: Record<string, Correction[]>) {
+  const events = Object.keys(found).filter((eventId) => found[eventId].length);
+  if (!events.length) return;
+  const corrected = readJson<Record<string, Correction[]>>(NAMES_CORRECTED_KEY) ?? {};
+  for (const eventId of events) {
+    const pairs = corrected[eventId] ?? [];
+    for (const pair of found[eventId]) if (!pairs.some((item) => item.wrong === pair.wrong && item.right === pair.right)) pairs.push(pair);
+    corrected[eventId] = pairs;
+  }
+  writeJson(NAMES_CORRECTED_KEY, corrected);
+}
+
 /** Adds a note to each claim of a topic page whose spelling was corrected; quotes keep the transcript's spelling. */
 export function withSpellingNotes<T>(detail: T): T {
   const claims = (detail as any)?.claims;

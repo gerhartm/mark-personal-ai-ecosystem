@@ -10,7 +10,7 @@ import { buildSourceBrief, eventPresentation } from './presentation.js';
 import { activeTopicOrganization } from './prompt-controls.js';
 import { activeOrganizationV2, listTopicsV2 } from './topic-organization.js';
 import { analysisView } from './topic-analysis.js';
-import { eventEditorial, RESEARCH_EVENT } from './editorial-store.js';
+import { eventEditorial, notReplaced, replacedAt, RESEARCH_EVENT } from './editorial-store.js';
 import { repeats } from './editorial.js';
 
 /* ------------------------------------------------------------------ */
@@ -231,7 +231,9 @@ export function getEvent(id: string) {
 
   const editorial = eventEditorial(id);
   const presentation = eventPresentation({ ...event, insights, editorial });
-  return { ...event, editorial, source, insights, tags, secondary, entities, dates, connections, notes, pins, quiz, themes, media, related, presentation };
+  // A claim replaced when its source was read again still opens, and says so.
+  const replaced = replacedAt(id);
+  return { ...event, editorial, replaced, source, insights, tags, secondary, entities, dates, connections, notes, pins, quiz, themes, media, related, presentation };
 }
 
 /** The preserved relatedness rule: two or more shared entities. */
@@ -496,12 +498,12 @@ export function graph(opts: { focus?: string; minShared?: number; entityTypes?: 
 
   const events = all(
     `SELECT e.id, e.summary, e.primary_category, e.significance, ${SUBJECT_DATE} AS subject_date
-       FROM events e ORDER BY subject_date`,
+       FROM events e WHERE ${notReplaced('e.id')} ORDER BY subject_date`,
   );
 
   const entities = all(
     `SELECT entity_type, value, count(*) AS events
-       FROM event_entities WHERE entity_type IN (${types.map(() => '?').join(',')})
+       FROM event_entities WHERE entity_type IN (${types.map(() => '?').join(',')}) AND ${notReplaced('event_entities.event_id')}
       GROUP BY entity_type, value HAVING events >= 2
       ORDER BY events DESC, value LIMIT ?`,
     ...types,
@@ -513,7 +515,7 @@ export function graph(opts: { focus?: string; minShared?: number; entityTypes?: 
         `SELECT x.event_id, x.entity_type, x.value
            FROM event_entities x
           WHERE x.entity_type IN (${types.map(() => '?').join(',')})
-            AND x.value IN (${entities.map(() => '?').join(',')})`,
+            AND x.value IN (${entities.map(() => '?').join(',')}) AND ${notReplaced('x.event_id')}`,
         ...types,
         ...entities.map((e) => e.value),
       )
@@ -527,6 +529,7 @@ export function graph(opts: { focus?: string; minShared?: number; entityTypes?: 
     `SELECT a.event_id AS a, b.event_id AS b, count(*) AS weight
        FROM event_entities a
        JOIN event_entities b ON b.value = a.value AND b.entity_type = a.entity_type AND b.event_id > a.event_id
+      WHERE ${notReplaced('a.event_id')} AND ${notReplaced('b.event_id')}
       GROUP BY a.event_id, b.event_id HAVING weight >= ?`,
     minShared,
   );
@@ -550,7 +553,7 @@ export function getTheme(id: string) {
   );
   const unplaced = all(
     `SELECT e.id, e.summary, e.primary_category, e.significance, ${SUBJECT_DATE} AS subject_date
-       FROM events e WHERE e.id NOT IN (SELECT event_id FROM theme_events WHERE theme_id = ?)
+       FROM events e WHERE e.id NOT IN (SELECT event_id FROM theme_events WHERE theme_id = ?) AND ${notReplaced('e.id')}
       ORDER BY subject_date DESC`,
     id,
   );
@@ -596,7 +599,8 @@ export function brief() {
             (SELECT count(*) FROM quiz_sessions) quiz_sessions,
             (SELECT count(*) FROM conversation_sessions) conversations,
             (SELECT count(*) FROM events e WHERE origin='ingested' AND ${RESEARCH_EVENT}) ingested_events,
-            (SELECT count(*) FROM event_editorial WHERE kind!='research') archived_source_records`,
+            (SELECT count(*) FROM event_editorial WHERE kind NOT IN ('research','replaced')) archived_source_records,
+            (SELECT count(*) FROM event_editorial WHERE kind='replaced') replaced_claims`,
   )!;
 
   const telegramSync = one<any>(
@@ -616,11 +620,11 @@ export function brief() {
 
   const gaps = {
     withoutNotes: one<{ c: number }>(
-      'SELECT count(*) c FROM events e WHERE NOT EXISTS (SELECT 1 FROM note_revisions n WHERE n.event_id = e.id)',
+      `SELECT count(*) c FROM events e WHERE NOT EXISTS (SELECT 1 FROM note_revisions n WHERE n.event_id = e.id) AND ${notReplaced('e.id')}`,
     )!.c,
     outsideTheme: counts.events - themeCoverage,
     neverQuizzed: one<{ c: number }>(
-      'SELECT count(*) c FROM events e WHERE e.id NOT IN (SELECT event_id FROM quiz_event_links)',
+      `SELECT count(*) c FROM events e WHERE e.id NOT IN (SELECT event_id FROM quiz_event_links) AND ${notReplaced('e.id')}`,
     )!.c,
     unresolvedConnections: one<{ c: number }>(
       'SELECT count(*) c FROM event_connections WHERE resolved = 0',
@@ -640,12 +644,12 @@ export function brief() {
   );
 
   const captureByMonth = all(
-    `SELECT substr(timestamp,1,7) AS month, count(*) AS count FROM events
-      WHERE timestamp IS NOT NULL GROUP BY 1 ORDER BY 1`,
+    `SELECT substr(timestamp,1,7) AS month, count(*) AS count FROM events e
+      WHERE timestamp IS NOT NULL AND ${notReplaced('e.id')} GROUP BY 1 ORDER BY 1`,
   );
 
   const subjectByYear = all(
-    `SELECT substr(sort_key,1,4) AS year, count(*) AS count FROM event_dates GROUP BY 1 ORDER BY 1`,
+    `SELECT substr(sort_key,1,4) AS year, count(*) AS count FROM event_dates d WHERE ${notReplaced('d.event_id')} GROUP BY 1 ORDER BY 1`,
   );
 
   const recentDrafts = all(
@@ -659,7 +663,7 @@ export function brief() {
   );
 
   const range = one<{ min: string; max: string }>(
-    'SELECT min(sort_key) AS min, max(span_end) AS max FROM event_dates',
+    `SELECT min(sort_key) AS min, max(span_end) AS max FROM event_dates d WHERE ${notReplaced('d.event_id')}`,
   )!;
 
   const recentSources = all(
@@ -863,14 +867,14 @@ export function listMedia() {
 
 export function facetOptions() {
   return {
-    categories: all('SELECT primary_category AS value, count(*) AS count FROM events GROUP BY 1 ORDER BY 2 DESC'),
-    sourceTypes: all('SELECT source_type AS value, count(*) AS count FROM events GROUP BY 1 ORDER BY 2 DESC'),
-    tags: all('SELECT tag AS value, count(*) AS count FROM event_tags GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 60'),
+    categories: all(`SELECT primary_category AS value, count(*) AS count FROM events e WHERE ${notReplaced('e.id')} GROUP BY 1 ORDER BY 2 DESC`),
+    sourceTypes: all(`SELECT source_type AS value, count(*) AS count FROM events e WHERE ${notReplaced('e.id')} GROUP BY 1 ORDER BY 2 DESC`),
+    tags: all(`SELECT tag AS value, count(*) AS count FROM event_tags t WHERE ${notReplaced('t.event_id')} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 60`),
     entities: all(
-      `SELECT value, entity_type, count(*) AS count FROM event_entities
+      `SELECT value, entity_type, count(*) AS count FROM event_entities x WHERE ${notReplaced('x.event_id')}
         GROUP BY value, entity_type HAVING count >= 2 ORDER BY count DESC, value LIMIT 80`,
     ),
-    significance: all('SELECT significance AS value, count(*) AS count FROM events GROUP BY 1 ORDER BY 1'),
+    significance: all(`SELECT significance AS value, count(*) AS count FROM events e WHERE ${notReplaced('e.id')} GROUP BY 1 ORDER BY 1`),
   };
 }
 

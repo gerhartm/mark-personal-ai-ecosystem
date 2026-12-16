@@ -145,6 +145,18 @@ describe('read routes', () => {
     expect(((await refused.json()) as { error?: string }).error).toBe('unknown_source');
   });
 
+  it('reports the transcript feed as not connected without a Google key, and sends nothing', async () => {
+    const feed = await json('/api/feed');
+    expect(feed).toMatchObject({ connected: false, service_account: null, overview: null });
+    const refused = await fetch(`${BASE}/api/feed/send`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.92' },
+      body: JSON.stringify({}),
+    });
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error?: string }).error).toBe('not_connected');
+  });
+
   it('answers a question from a topic page with that topic\'s records, and refuses bad requests', async () => {
     const tag = (await json('/api/topics')).topics?.[0]?.tag;
     expect(tag).toBeTruthy();

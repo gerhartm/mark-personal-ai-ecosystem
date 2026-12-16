@@ -774,6 +774,61 @@ can be removed. Starting and removing a run are audited (`claims.trial`,
 `{ "source_id", "model", "reasoning" }`, and
 `POST /api/prompt-controls/extraction/trial/discard` with `{ "id" }`.
 
+### Transcript feed
+
+Mark's podcast transcripts are made by an Apps Script in his Podcast sheet:
+each finished row has Status "Done", a Google Doc (column E) and a PDF
+(column D), and "Added to Satoshi?" (column G) records whether the site has
+it. The Transcript feed in Control center (approved by Mark on 16 December
+2026) brings those episodes onto the site without a manual upload.
+
+The site reads the sheet and the transcript files with a Google service
+account: a robot Google identity that can open only what Mark shares with it
+(the sheet as an editor, so it can write column G, and the transcript folders
+as a viewer). Its JSON key is a secret file mounted into the container as
+`GOOGLE_SERVICE_ACCOUNT_FILE`; the key is never stored in the database, shown
+or logged, and the panel shows only the account's email address. The site
+calls Google; nothing calls the site, so there is no new public route.
+Requests use the `spreadsheets` and `drive.readonly` scopes. Google's own error
+text is not passed on: a file the account cannot open is reported with its
+status and the address to share it with. Setup, rotation and removal:
+[RUNBOOK](../docs/infrastructure/RUNBOOK.md), "Transcript feed: Google service
+account".
+
+The panel's first step is the sheet's link (stored as `feed.settings` in
+`app_settings`, with the tab, default "PODCAST LIST"). The feed then reads
+columns A to H, finding each column by its header, and sorts every row:
+
+| State | Rule |
+|---|---|
+| Marked YES | column G is YES; left alone |
+| Not finished | Status is not Done |
+| No transcript link | no Google Doc or PDF link |
+| Repeated row | the same video (or, without a video link, the same title) appears higher up |
+| Sent | the feed has sent it and the import has not failed |
+| Already on the site | a source has the same video ID in its link or text, or the same title once case, punctuation and file extensions are ignored, or one title contains the other and the shorter is at least 24 letters |
+| Names to check | column H says "Check:" or "Names check failed" |
+| Ready | everything else |
+
+Send the next 25 takes the first ready rows in sheet order. A row with names
+to check waits until Mark presses Send anyway beside it. Each episode is
+fetched one at a time: a Google Doc as plain text, a Word document or PDF as
+a file for the document importer (5 MB at most), and added to the Sources
+page's import queue as a transcript titled with the sheet's title, so it
+follows the normal path into a source and claim extraction (on the model set
+for Claim extraction). A text over 250,000 characters is refused as on the
+Sources page. A row that cannot be fetched is marked failed with the reason
+and can be sent again; a refused key or missing access stops the batch. Every
+30 seconds while episodes are on their way, the feed follows their imports
+and writes YES in column G for each one that became a source, finding the
+row again by its video or title. Already on the site lists the rows the site
+holds whose column G is not YES, with a button that marks them YES. Sends,
+sheet changes and settings are audited (`feed.send`, `feed.tick_on_site`,
+`feed.settings`); the last 600 sent rows are kept as `feed.state` in
+`app_settings`. Routes: `GET /api/feed` (`?refresh=1` reads the sheet again),
+`PUT /api/feed/settings` with `{ "sheet" }`, `POST /api/feed/send` with
+`{ "count" }` or `{ "keys" }`, and `POST /api/feed/tick-on-site`.
+
 ## Deliberate boundaries
 
 - No second database, vector service, or memory provider.

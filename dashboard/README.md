@@ -223,7 +223,13 @@ full retained source from OpenViking. Replaying the same external identity or
 canonical source does not create another source.
 
 After registration, a separate durable source-processing queue extracts bounded
-chunks using native Hermes. Exact retained passages back each new claim. All
+chunks using native Hermes. Exact retained passages back each new claim: each
+chunk is offered as numbered passages of up to 900 characters that never cross a
+section heading, and the sections that describe the source rather than say
+anything (Source metadata, Published chapters, Source links, Evidence status)
+are not offered at all, so a quote cannot run from a transcript into the
+source's details. A quote that still holds a details heading or field
+("**Channel:**") is refused and asked for again. All
 chunks validate before a source's records are published atomically; checkpoints
 survive restarts and fingerprints prevent exact replay duplicates. Unsupported
 dates are omitted. Three failed processing attempts stop with a visible retry
@@ -534,6 +540,33 @@ transcript's spelling. Undo the last correction (`names.corrections.previous`)
 puts back each copy still as the apply left it; only the latest apply can be
 undone. Finding, correcting and undoing wait while a Topics job or analysis
 page runs. Every save, apply, undo and discard is audited.
+
+### Stored text repairs
+
+Stored text (Control center, below Name spellings) finds text the site stored
+in an old or faulty shape and puts it right, from a list that is worked out
+afresh each time it is opened:
+
+- **Old explanation copies.** Until 21 September 2026 the source processor
+  stored a claim's explanation as the claim, "Source evidence:" and the raw
+  quote. Those claims later got reviewed explanations, which topic pages and
+  the timeline show, but the old copy stayed in the event's `detailed_content`,
+  where Studio still reads it. The repair replaces it with the reviewed
+  explanation, and with any indexed copy of it. A claim without a reviewed
+  explanation is listed and left alone.
+- **Quotes that run into a source's details.** A quote that continues past a
+  transcript into the details a stored source document ends with (Source
+  metadata, Original description, Published chapters, Source links, Evidence
+  status) is cut where the details begin, in the claim's raw text, its stored
+  quote, its editorial passage and watch quotes, and its indexed evidence.
+  What is left is exactly as the source has it, and the quote's fingerprint is
+  kept so a re-extraction is still recognised. A quote that is mostly details
+  is listed and left alone.
+
+Repairing changes every listed repair in one transaction and is audited
+(`text.repairs`). Undo (`text.repairs.previous` in `generation_meta`) puts
+back each value still as the repair left it; only the latest repair can be
+undone. Repairs wait while a Topics job or analysis page runs.
 
 ### Reading marks
 

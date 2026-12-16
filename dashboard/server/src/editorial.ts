@@ -25,6 +25,19 @@ export function repeats(left: unknown, right: unknown) {
 }
 
 export const metadataCategory = (category: string) => /^(source_provenance|author_disclosure|source_metadata)$/.test(category);
+
+/**
+ * A stored source document can end with sections that describe the source
+ * rather than say anything: its details (channel, guest, upload time), its
+ * description, chapters, links and evidence status. Transcripts and articles
+ * come first; these follow.
+ */
+export const SOURCE_DETAILS_HEADINGS = ['Source metadata', 'Original description', 'Published chapters', 'Source links', 'Evidence status'];
+const headingList = SOURCE_DETAILS_HEADINGS.join('|');
+/** Where one of those sections starts in a quote whose whitespace was collapsed. */
+export const SOURCE_DETAILS_START = new RegExp(`\\s*#{1,6}\\s*(?:${headingList})\\b`, 'i');
+/** A quote that holds one of those headings or a details field ("**Channel:**") runs into the source's details. */
+export const SOURCE_DETAILS = new RegExp(`#{1,6}\\s*(?:${headingList})\\b|\\*\\*(?:Channel|Series|Guest|YouTube|Upload timestamp|Recorded|Duration|Category):\\*\\*`, 'i');
 const boilerplate = /\b(recovered primary source|displayed publication date|source evidence:|source provenance|attached illustration provides no|source was (?:ingested|indexed|captured))\b/i;
 
 export const editorialInstructions = [

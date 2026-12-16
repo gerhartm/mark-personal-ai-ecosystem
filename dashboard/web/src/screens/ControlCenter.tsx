@@ -5,6 +5,7 @@ import { AnalysisPanel } from '../components/AnalysisPanel';
 import { TopicMergePanel } from '../components/TopicMergePanel';
 import { TopicTitlesPanel } from '../components/TopicTitlesPanel';
 import { NameCorrectionsPanel } from '../components/NameCorrectionsPanel';
+import { TextRepairsPanel } from '../components/TextRepairsPanel';
 import { TopicsRebuildPanel } from '../components/TopicsRebuildPanel';
 import { api, invalidate, useQuery } from '../lib/api';
 import { formatDate } from '../lib/desk';
@@ -185,6 +186,7 @@ export function ControlCenter() {
                   {control.id === 'topics' ? <TopicMergePanel dirty={dirty} /> : null}
                   {control.id === 'topics' ? <TopicTitlesPanel dirty={dirty} /> : null}
                   {control.id === 'topics' ? <NameCorrectionsPanel /> : null}
+                  {control.id === 'topics' ? <TextRepairsPanel /> : null}
                   {control.id === 'analysis' ? <AnalysisPanel dirty={dirty} /> : null}
 
                   {message ? <p className={`mt-4 rounded-[5px] border px-3 py-2 font-mono text-[11px] leading-relaxed ${state === 'error' ? 'border-[var(--rose)] text-[var(--danger-text)]' : 'border-[var(--line)] text-[var(--sage)]'}`} role={state === 'error' ? 'alert' : 'status'}>{message}</p> : null}

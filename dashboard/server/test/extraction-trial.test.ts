@@ -106,10 +106,10 @@ describe('claim extraction route', () => {
   it('goes to OpenAI direct with the chosen model once it is set', async () => {
     const calls = () => ai.aiConnection().jobs.find((job) => job.task === 'crypto_claims')!.week.calls;
     const before = calls();
-    ai.saveAiRoutes('mark', { crypto_claims: { via: 'openai', model: 'gpt-6-astra', reasoning: 'medium' } });
+    ai.saveAiRoutes('mark', { crypto_claims: { via: 'openai', model: 'gpt-6.1-terra', reasoning: 'medium' } });
     await processor.extractChunk('Here the guest makes point number 7 about lending risk and what lenders charge.', 'Episode');
     expect(hermes.tasks).toEqual([]);
-    expect(openai.requests[0]).toMatchObject({ model: 'gpt-6-astra', reasoning: { effort: 'medium' } });
+    expect(openai.requests[0]).toMatchObject({ model: 'gpt-6.1-terra', reasoning: { effort: 'medium' } });
     expect(calls()).toBe(before + 1);
     ai.saveAiRoutes('mark', { crypto_claims: { via: 'hermes', model: 'gpt-5.6-sol', reasoning: 'high' } });
   });
@@ -118,7 +118,7 @@ describe('claim extraction route', () => {
 describe('Try extraction', () => {
   it('refuses a trial it cannot run', () => {
     expect(() => trials.queueTrial('mark', { source_id: 'nope', model: 'gpt-6-astra', reasoning: 'high' })).toThrow(/Choose a source/);
-    expect(() => trials.queueTrial('mark', { source_id: SOURCE, model: 'gpt-9', reasoning: 'high' })).toThrow(/Choose one of these models/);
+    expect(() => trials.queueTrial('mark', { source_id: SOURCE, model: 'gpt-5-mini', reasoning: 'high' })).toThrow(/Choose one of these models: gpt-6.2-astra, gpt-6-astra, gpt-6.2-sol, gpt-5.6-sol, gpt-6.1-terra/);
     expect(() => trials.queueTrial('mark', { source_id: SOURCE, model: 'gpt-6-astra', reasoning: 'max' })).toThrow(/low, medium or high/);
   });
 
@@ -126,7 +126,7 @@ describe('Try extraction', () => {
     const events = database.one<{ n: number }>('SELECT count(*) AS n FROM events')!.n;
     const usageBefore = ai.aiConnection().jobs.find((job) => job.task === 'crypto_claims')!.week.calls;
     openai.bad.add(2);
-    const queued = trials.queueTrial('mark', { source_id: SOURCE, model: 'gpt-6-astra', reasoning: 'high' });
+    const queued = trials.queueTrial('mark', { source_id: SOURCE, model: 'gpt-6.2-sol', reasoning: 'high' });
     expect(queued.status).toBe('queued');
     expect(() => trials.queueTrial('mark', { source_id: SOURCE, model: 'gpt-5.6-sol', reasoning: 'high' })).toThrow(/Wait for the trial/);
     expect(() => trials.discardTrial('mark', queued.id)).toThrow(/while it runs/);
@@ -135,7 +135,7 @@ describe('Try extraction', () => {
     const status = trials.trialStatus();
     const run = status.runs[0];
     expect(status.busy).toBe(false);
-    expect(run).toMatchObject({ status: 'ready', parts: 3, done: 3, route: { via: 'openai', model: 'gpt-6-astra', reasoning: 'high' } });
+    expect(run).toMatchObject({ status: 'ready', parts: 3, done: 3, route: { via: 'openai', model: 'gpt-6.2-sol', reasoning: 'high' } });
     // Part 2 failed its checks twice and was noted; the other parts gave one claim each.
     expect(run.claims.map((claim) => claim.part)).toEqual([1, 3]);
     expect(run.claims[0].claim).toContain('point number 1');
@@ -143,7 +143,7 @@ describe('Try extraction', () => {
     expect(run.failures).toEqual([{ part: 2, error: 'error' }]);
     expect(run.calls).toBe(4);
     expect(run.usage).toEqual({ input: 4000, output: 1600, reasoning: 1200 });
-    expect(openai.requests.every((request) => request.model === 'gpt-6-astra' && request.reasoning.effort === 'high')).toBe(true);
+    expect(openai.requests.every((request) => request.model === 'gpt-6.2-sol' && request.reasoning.effort === 'high')).toBe(true);
     expect(hermes.tasks).toEqual([]);
     // The stored claims are listed beside it, and nothing was written to the research or the job's usage.
     expect(status.stored[SOURCE].map((claim) => claim.claim)).toEqual(['A stored claim about lending risk from this episode.']);

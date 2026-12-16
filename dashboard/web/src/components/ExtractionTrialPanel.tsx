@@ -53,7 +53,7 @@ export function ExtractionTrialPanel() {
   const status = useQuery<TrialStatus>('/prompt-controls/extraction/trial', [], polling ? 5_000 : 0);
   const sources = useQuery<{ sources: SourceRow[] }>('/sources');
   const [sourceId, setSourceId] = useState('');
-  const [model, setModel] = useState('gpt-6-astra');
+  const [model, setModel] = useState('gpt-6.2-sol');
   const [reasoning, setReasoning] = useState('high');
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);

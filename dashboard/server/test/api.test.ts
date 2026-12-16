@@ -134,12 +134,12 @@ describe('read routes', () => {
     const trial = await json('/api/prompt-controls/extraction/trial');
     expect(trial.key).toBe(false);
     expect(trial.busy).toBe(false);
-    expect(trial.models).toEqual(['gpt-6-astra', 'gpt-5.6-sol']);
+    expect(trial.models).toEqual(['gpt-6.2-astra', 'gpt-6-astra', 'gpt-6.2-sol', 'gpt-5.6-sol', 'gpt-6.1-terra']);
     expect(Array.isArray(trial.runs)).toBe(true);
     const refused = await fetch(`${BASE}/api/prompt-controls/extraction/trial`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.91' },
-      body: JSON.stringify({ source_id: 'no-such-source', model: 'gpt-6-astra', reasoning: 'high' }),
+      body: JSON.stringify({ source_id: 'no-such-source', model: 'gpt-6.2-sol', reasoning: 'high' }),
     });
     expect(refused.status).toBe(400);
     expect(((await refused.json()) as { error?: string }).error).toBe('unknown_source');

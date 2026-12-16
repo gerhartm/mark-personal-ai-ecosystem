@@ -3,6 +3,7 @@ import { ErrorState, Eyebrow, LoadingRows, ViewHead } from '../components/Desk';
 import { AiConnectionPanel } from '../components/AiConnectionPanel';
 import { ExtractionTrialPanel } from '../components/ExtractionTrialPanel';
 import { TranscriptFeedPanel } from '../components/TranscriptFeedPanel';
+import { ReextractionPanel } from '../components/ReextractionPanel';
 import { AnalysisPanel } from '../components/AnalysisPanel';
 import { TopicMergePanel } from '../components/TopicMergePanel';
 import { TopicTitlesPanel } from '../components/TopicTitlesPanel';
@@ -227,6 +228,7 @@ export function ControlCenter() {
       <AiConnectionPanel />
       <ExtractionTrialPanel />
       <TranscriptFeedPanel />
+      <ReextractionPanel />
     </section>
   );
 }

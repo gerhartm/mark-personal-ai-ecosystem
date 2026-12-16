@@ -77,6 +77,10 @@ import {
 } from './name-corrections.js';
 import { applyRepairs, repairsStatus, undoRepairs } from './text-repairs.js';
 import { discardTrial, queueTrial, startTrialWorker, TrialError, trialStatus } from './extraction-trial.js';
+import {
+  discardReextraction, pauseReextraction, ReextractError, reextractSource, reextractStatus, resumeFiling, resumeReextraction,
+  retryReextraction, startReextraction, startReextractionWorker, switchReextraction, undoReextraction,
+} from './reextraction.js';
 import { FeedError, feedOverview, reconcileFeed, saveFeedSettings, setSkipped, startFeedWorker, startSend, tickOnSite } from './transcript-feed.js';
 import { queueTopicAnalysis, startTopicAnalysisWorker, topicAnalysisBusy, topicAnalysisStatus } from './topic-analysis-job.js';
 import { AiConfigurationError, aiConnection, OPENAI_CODE, saveAiRoutes, testAiRoute } from './ai-client.js';
@@ -562,6 +566,50 @@ app.post('/api/prompt-controls/extraction/trial/discard', async (req, reply) => 
     return reply.code(500).send({ error: 'trial_failed', message: 'The trial could not be removed.' });
   }
 });
+
+// Re-extract claims: reads sources again with the model set for Claim extraction now. Their claims are
+// replaced only when Mark switches, in one transaction, and the switch can be undone.
+const reextractFailure = (reply: any, error: unknown, fallback: string) => {
+  if (error instanceof ReextractError) return reply.code(error.status).send({ error: error.code, message: error.message });
+  return reply.code(500).send({ error: 'reextract_failed', message: fallback });
+};
+/** Switching and undoing change claims, so they wait for Topics jobs, filing and analysis pages, which read claims. */
+const reextractStep = (step: (actor: string, body: any) => unknown, fallback: string, changesClaims = false) => async (req: any, reply: any) => {
+  if (changesClaims && (topicJobsBusy() || topicAnalysisBusy() || topicFilingRunning())) {
+    return reply.code(409).send({ error: 'topics_busy', message: 'Wait a minute: a Topics job, filing or analysis pages are reading the claims now. Try again when it has finished.' });
+  }
+  try {
+    return step(requestActor(req), req.body ?? {});
+  } catch (error) {
+    return reextractFailure(reply, error, fallback);
+  }
+};
+app.get('/api/prompt-controls/extraction/reextract', async () => reextractStatus());
+app.get('/api/prompt-controls/extraction/reextract/source/:id', async (req, reply) => {
+  try {
+    return reextractSource((req.params as { id: string }).id);
+  } catch (error) {
+    return reextractFailure(reply, error, 'The claims of that source could not be read.');
+  }
+});
+app.post('/api/prompt-controls/extraction/reextract', async (req, reply) => {
+  const actor = requestActor(req);
+  const remote = String(req.headers['cf-connecting-ip'] ?? req.ip);
+  if (isStudioRateLimited(`${actor}:${remote}`)) return reply.code(429).send({ error: 'rate_limited', message: 'Please wait a minute before starting again.' });
+  try {
+    return reply.code(202).send(startReextraction(actor));
+  } catch (error) {
+    return reextractFailure(reply, error, 'The re-extraction could not be started.');
+  }
+});
+app.post('/api/prompt-controls/extraction/reextract/pause', reextractStep((actor) => pauseReextraction(actor), 'The re-extraction could not be paused.'));
+app.post('/api/prompt-controls/extraction/reextract/resume', reextractStep((actor) => resumeReextraction(actor), 'The re-extraction could not be resumed.'));
+app.post('/api/prompt-controls/extraction/reextract/retry', reextractStep((actor) => retryReextraction(actor), 'The failed sources could not be queued again.'));
+app.post('/api/prompt-controls/extraction/reextract/discard', reextractStep((actor) => discardReextraction(actor), 'The re-extraction could not be discarded.'));
+app.post('/api/prompt-controls/extraction/reextract/switch', reextractStep((actor, body) => switchReextraction(actor, body),
+  'The claims could not be switched. Nothing was changed.', true));
+app.post('/api/prompt-controls/extraction/reextract/undo', reextractStep((actor) => undoReextraction(actor), 'The switch could not be undone. Nothing was changed.', true));
+app.post('/api/prompt-controls/extraction/reextract/filing', reextractStep((actor) => resumeFiling(actor), 'Filing into Topics could not be resumed.'));
 
 // Transcript feed: reads Mark's Podcast sheet with a Google service account and imports finished episodes.
 const feedFailure = (reply: any, error: unknown, fallback: string) => {
@@ -1270,6 +1318,7 @@ if (process.env.NODE_ENV !== 'test') {
   startTopicMergeWorker();
   startTitleRefreshWorker();
   startTrialWorker();
+  startReextractionWorker();
   startFeedWorker();
   startTopicAnalysisWorker({ hermesInUse: topicFilingRunning });
   startTopicFilingWorker();

@@ -510,9 +510,16 @@ export function listRounds() {
   const topicByRef = new Map<string, string>();
   for (const topic of organization?.topics ?? []) for (const ref of topic.claims) topicByRef.set(ref, topic.key);
   const sources = new Map(all<any>('SELECT source_id, title, source_url, captured_at FROM sources').map((row) => [row.source_id, row]));
-  const live = new Set(all<{ id: string }>(`SELECT e.id FROM events e WHERE ${RESEARCH_EVENT}`).map((row) => row.id));
+  const live = new Map(all<{ id: string; source_id: string }>(`SELECT e.id, e.source_id FROM events e WHERE ${RESEARCH_EVENT}`).map((row) => [row.id, row.source_id]));
+  // A round shows while any claim reporting it is in the research. When the claim that first reported it
+  // was replaced (a source read again), the round is shown with the first claim still reporting it.
   return rounds
-    .filter((round) => live.has(round.event_id))
+    .map((round) => {
+      if (live.has(round.event_id)) return round;
+      const ref = round.refs.find((item) => live.has(eventOf(item)));
+      return ref ? { ...round, event_id: eventOf(ref), source_id: live.get(eventOf(ref))! } : null;
+    })
+    .filter((round): round is FundingRound => round !== null)
     .map((round) => ({
       ...round,
       source_title: sources.get(round.source_id)?.title ?? null,

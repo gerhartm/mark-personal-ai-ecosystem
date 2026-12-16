@@ -176,6 +176,31 @@ if (!hasMigration('010')) db.transaction(() => {
     .run('010', 'research_editorial_quality', new Date().toISOString());
 })();
 
+/**
+ * Runtime migration 011: a claim replaced when its source is re-extracted
+ * keeps its row as kind 'replaced'. Like source metadata and duplicates it is
+ * left out of the research, but links to it still open and the switch can be
+ * undone. SQLite cannot widen a CHECK constraint in place, so the table is
+ * rebuilt with the same columns and rows. Older code reads a 'replaced' row as
+ * not research, so a code restore stays compatible.
+ */
+if (!hasMigration('011')) db.transaction(() => {
+  db.exec(`
+    CREATE TABLE event_editorial_next (
+      event_id TEXT PRIMARY KEY REFERENCES events(id),
+      kind TEXT NOT NULL CHECK(kind IN ('research','source_metadata','duplicate','replaced')),
+      headline TEXT NOT NULL, content_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL, updated_by TEXT NOT NULL
+    );
+    INSERT INTO event_editorial_next (event_id, kind, headline, content_json, updated_at, updated_by)
+      SELECT event_id, kind, headline, content_json, updated_at, updated_by FROM event_editorial;
+    DROP TABLE event_editorial;
+    ALTER TABLE event_editorial_next RENAME TO event_editorial;
+  `);
+  db.prepare('INSERT INTO schema_migrations(id,name,applied_at) VALUES (?,?,?)')
+    .run('011', 'replaced_claims', new Date().toISOString());
+})();
+
 /** The private media archive. Unset means media is unavailable in this environment. */
 export const MEDIA_ROOT = process.env.CRYPTO_MEDIA_ROOT ?? null;
 

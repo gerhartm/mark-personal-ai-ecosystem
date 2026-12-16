@@ -69,6 +69,23 @@ export type AiTask = (typeof AI_JOBS)[number]['task'];
 /** OpenAI models a job or a trial can use. gpt-6.2-astra, gpt-6.2-sol and gpt-6.1-terra added 16 Dec 2026 (approved by Mark). */
 export const AI_MODELS = ['gpt-6.2-astra', 'gpt-6-astra', 'gpt-6.2-sol', 'gpt-5.6-sol', 'gpt-6.1-terra'] as const;
 export const AI_REASONING = ['low', 'medium', 'high'] as const;
+/**
+ * OpenAI's standard prices in US dollars per million tokens, as listed in
+ * December 2026, for cost estimates only. Reasoning tokens are part of the
+ * output tokens and billed as output; cached input is not discounted here.
+ */
+export const AI_PRICES: Record<(typeof AI_MODELS)[number], { input: number; output: number }> = {
+  'gpt-6.2-astra': { input: 8, output: 40 },
+  'gpt-6-astra': { input: 10, output: 50 },
+  'gpt-6.2-sol': { input: 2, output: 10 },
+  'gpt-5.6-sol': { input: 4, output: 20 },
+  'gpt-6.1-terra': { input: 1, output: 5 },
+};
+/** What tokens on a model cost at standard prices, in dollars, or null for a model without a listed price. */
+export function estimateCost(model: string, usage: { input: number; output: number }) {
+  const price = AI_PRICES[model as keyof typeof AI_PRICES];
+  return price ? (usage.input * price.input + usage.output * price.output) / 1_000_000 : null;
+}
 export type AiRoute = { via: 'openai' | 'hermes'; model: (typeof AI_MODELS)[number]; reasoning: (typeof AI_REASONING)[number] };
 
 const DEFAULT_ROUTE: AiRoute = { via: 'openai', model: 'gpt-6-astra', reasoning: 'high' };

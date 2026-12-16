@@ -544,6 +544,18 @@ puts back each copy still as the apply left it; only the latest apply can be
 undone. Finding, correcting and undoing wait while a Topics job or analysis
 page runs. Every save, apply, undo and discard is audited.
 
+Since 16 December 2026 the list also reaches claim extraction, so a new claim
+is written with the right spelling from the start (approved by Mark). Each
+extraction request carries the known wrong spellings with their right ones and
+the names to keep (up to 150 of each), with the rule that an ordinary word
+("Layer" in "Layer 2") is not a name. The quote is attached by the server from
+the source, so it keeps the transcript's spelling. A named entity spelled right
+counts as appearing in the source when the source has the listed wrong
+spelling. When a new claim's quote has a listed wrong spelling only and the
+claim's own text uses the right one, the claim is recorded in
+`names.corrected`, so it shows the same "Spelling corrected" note. Finding
+wrong spellings afterwards stays as the safety net for anything missed.
+
 ### Stored text repairs
 
 Stored text (Control center, below Name spellings) finds text the site stored
@@ -834,6 +846,66 @@ skips, sheet changes and settings are audited (`feed.send`, `feed.skip`,
 `PUT /api/feed/settings` with `{ "sheet" }`, `POST /api/feed/send` with
 `{ "count" }` or `{ "keys" }`, `POST /api/feed/skip` with `{ "key", "skip" }`,
 and `POST /api/feed/tick-on-site`.
+
+### Re-extract claims
+
+Claims made before claim extraction moved to its current model came from older
+models and older instructions. Re-extract claims (Control center, below the
+Transcript feed; approved by Mark on 16 December 2026) reads those sources
+again with the model set for Claim extraction now and replaces their claims, so
+the whole research comes from one model and one set of instructions.
+
+A run reads every ingested source whose processing finished before claim
+extraction last moved to the route it is on now. That time comes from the audit
+log (the latest `ai.routes` entry that changed the claims route); if the route
+never moved, every ingested source is read. The archive migrated from the old
+dashboard is never read or changed. Each source goes part by part through the
+source processor's own parts, passages, instructions, checks and names list,
+on the route the run started with, one part at a time beside normal processing.
+A part that fails is tried again up to three times (after 30 seconds per
+attempt, or two minutes after a rate limit); a source with a part that still
+fails keeps its current claims and can be read again. A refused key, an
+exhausted quota or a missing key pauses the run until it is resumed. A restart
+loses at most the part being read. The panel shows progress, calls and spend
+at standard prices, with an estimate from Try extraction runs on the same model
+before it starts.
+
+Nothing in the research changes while a run reads. The new claims wait in
+`app_settings` (`claims.reextract` for the run, one
+`claims.reextract.<run>.<source>` key per source). When it finishes, the panel
+shows claims now and after, claims that open with an unnamed speaker ("A
+speaker", "The guest") now and after, claims by category, and each source's
+claims side by side. Untick a source to keep its current claims.
+
+The switch happens in one transaction. For each finished source whose research
+claims are still the ones the run found when it started, the new claims are
+written through the source processor's own writing step (passages,
+explanations, labels, dates, search entries, funding rounds and spelling notes,
+without repeats), and the claims they replace take the editorial kind
+`replaced` (schema migration 011 adds it). A replaced claim keeps its row,
+passage and explanation, so a link to it still opens (`GET /api/events/:id`
+says when it was replaced), but like source metadata and duplicates it leaves
+the research, Topics, the timeline, search, the graph, facets and counts. Its
+passage moves aside under another fingerprint, so a new claim can quote the
+same passage. A source whose claims changed after it was read keeps them. A
+funding round shows while any claim reporting it is in the research.
+
+After a switch, Topics still hold the old claims, so the next step is a Topics
+rebuild. Until Topics are rebuilt, filing new claims into the current topics
+waits; the panel can file them into the current topics instead. Undo puts every
+switched source back in one transaction: the old claims return exactly as they
+were (kind, dates, passage fingerprints and the source's counts), and the new
+claims are taken out the same way. If Topics were rebuilt from the new claims
+in between, filing waits for the next rebuild. Starting a new run ends the undo
+for the last switch. Switching and undoing wait while a Topics job, filing or an
+analysis page runs. Start, pause, resume, retry, discard, switch, undo and
+resuming filing are audited (`claims.reextract.*`).
+
+Routes: `GET /api/prompt-controls/extraction/reextract`,
+`GET /api/prompt-controls/extraction/reextract/source/:id`, and `POST` to
+`/api/prompt-controls/extraction/reextract` (start) and its `/pause`,
+`/resume`, `/retry`, `/discard`, `/switch` (with `{ "keep": [source ids] }`),
+`/undo` and `/filing`.
 
 ## Deliberate boundaries
 

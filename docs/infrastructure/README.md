@@ -24,6 +24,8 @@ The Crypto dashboard now follows Mark's accepted evidence-first Lovable informat
 
 **Transcript feed, 16 December 2026 (approved by Mark).** The Crypto site reads Mark's Podcast sheet and the transcript files it links to with a Google service account that can open only what Mark shares with it, imports finished episodes through the Sources page's queue, and marks them in the sheet. The key is a secret file mounted into the site; the site calls Google, nothing new is exposed. Setup, rotation and removal: [RUNBOOK](./RUNBOOK.md), "Transcript feed: Google service account".
 
+**Re-extract claims, 16 December 2026 (approved by Mark).** Control Center can read the sources processed before claim extraction moved to its current model again, on the same claims route, and replace their claims when Mark switches, so the research comes from one model and one set of instructions. The archive migrated from the old dashboard is never touched. Replaced claims keep their rows, hidden from the research, and the switch can be undone. It needs schema migration 011, so the operator deploy uses `--allow-schema-change`; compatibility review and the backup before switching: [RUNBOOK](./RUNBOOK.md), "Re-extract claims and schema migration 011". Claim extraction also receives Mark's names list since then, so claims spell listed names right while quotes keep the source's spelling.
+
 ## Documents
 
 - [Build log](./BUILD-LOG.md) — chronological record of every change made so far.

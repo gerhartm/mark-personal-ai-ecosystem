@@ -3,6 +3,7 @@ import { topicRebuildBusy } from './topic-jobs.js';
 import { topicWaitingBusy } from './topic-waiting-job.js';
 import { topicAnalysisBusy } from './topic-analysis-job.js';
 import { topicMergeBusy } from './topic-merge-job.js';
+import { reextractHoldsFiling } from './reextraction.js';
 
 /**
  * Files newly processed claims into Topics on its own timer, so source
@@ -24,8 +25,9 @@ export async function runTopicFiling(now = Date.now()) {
   busy = true;
   try {
     // Filing waits while a rebuild, a regrouping of waiting claims or a duplicate search is working on Topics.
-    // It also waits while analysis pages are written, so pages are written from topics that are not changing.
-    return await fileNewClaims({ limit: 20, rebuildBusy: () => topicRebuildBusy() || topicWaitingBusy() || topicAnalysisBusy() || topicMergeBusy() });
+    // It also waits while analysis pages are written, so pages are written from topics that are not changing,
+    // and after re-extracted claims replace the old ones, until Topics are rebuilt from them.
+    return await fileNewClaims({ limit: 20, rebuildBusy: () => topicRebuildBusy() || topicWaitingBusy() || topicAnalysisBusy() || topicMergeBusy() || reextractHoldsFiling() });
   } catch (error) {
     pausedUntil = Date.now() + BACKOFF;
     console.warn('[topics] filing paused', error instanceof Error ? error.message : error);

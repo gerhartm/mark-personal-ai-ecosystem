@@ -154,13 +154,27 @@ describe('read routes', () => {
       body: JSON.stringify({}),
     });
     expect(refused.status).toBe(409);
-    expect(((await refused.json()) as { error?: string }).error).toBe('not_connected');    const skip = await fetch(`${BASE}/api/feed/skip`, {
+    expect(((await refused.json()) as { error?: string }).error).toBe('not_connected');
+    const skip = await fetch(`${BASE}/api/feed/skip`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ key: 'not a key' }),
     });
     expect(skip.status).toBe(400);
     expect(((await skip.json()) as { error?: string }).error).toBe('invalid_key');
+  });
+
+  it('reports re-extraction with nothing to read, and changes nothing without a run', async () => {
+    const status = await json('/api/prompt-controls/extraction/reextract');
+    expect(status).toMatchObject({ run: null, sources: [], preview: null, scope: { sources: 0, claims: 0 } });
+    const post = (path: string, ip: string) => fetch(`${BASE}/api/prompt-controls/extraction/reextract${path}`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': ip }, body: '{}',
+    });
+    const start = await post('', '203.0.113.93');
+    expect(start.status).toBe(409);
+    expect(((await start.json()) as { error?: string }).error).toBe('nothing_to_read');
+    for (const step of ['/switch', '/undo', '/discard', '/pause', '/retry']) expect((await post(step, '203.0.113.94')).status).toBe(409);
+    expect((await get('/api/prompt-controls/extraction/reextract/source/no-such-source')).status).toBe(404);
   });
 
   it('answers a question from a topic page with that topic\'s records, and refuses bad requests', async () => {

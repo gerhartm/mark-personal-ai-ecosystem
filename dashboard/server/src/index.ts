@@ -77,6 +77,7 @@ import {
 } from './name-corrections.js';
 import { applyRepairs, repairsStatus, undoRepairs } from './text-repairs.js';
 import { discardTrial, queueTrial, startTrialWorker, TrialError, trialStatus } from './extraction-trial.js';
+import { FeedError, feedOverview, reconcileFeed, saveFeedSettings, startFeedWorker, startSend, tickOnSite } from './transcript-feed.js';
 import { queueTopicAnalysis, startTopicAnalysisWorker, topicAnalysisBusy, topicAnalysisStatus } from './topic-analysis-job.js';
 import { AiConfigurationError, aiConnection, OPENAI_CODE, saveAiRoutes, testAiRoute } from './ai-client.js';
 import { TopicOrganizationError, activeOrganizationV2, classifyHermesFailure, failureText, canUndoRebuild, estimateRebuildCalls, listRounds, liveClaimRefs, tidySummary, tidyTopics, undoTidy, undoTopicRebuild } from './topic-organization.js';
@@ -559,6 +560,41 @@ app.post('/api/prompt-controls/extraction/trial/discard', async (req, reply) => 
   } catch (error) {
     if (error instanceof TrialError) return reply.code(error.status).send({ error: error.code, message: error.message });
     return reply.code(500).send({ error: 'trial_failed', message: 'The trial could not be removed.' });
+  }
+});
+
+// Transcript feed: reads Mark's Podcast sheet with a Google service account and imports finished episodes.
+const feedFailure = (reply: any, error: unknown, fallback: string) => {
+  if (error instanceof FeedError) return reply.code(error.status).send({ error: error.code, message: error.message });
+  return reply.code(500).send({ error: 'feed_failed', message: fallback });
+};
+app.get('/api/feed', async (req) => {
+  const fresh = (req.query as { refresh?: string } | undefined)?.refresh === '1';
+  if (fresh) await reconcileFeed().catch(() => undefined);
+  return feedOverview(fresh);
+});
+app.put('/api/feed/settings', async (req, reply) => {
+  try {
+    return saveFeedSettings(requestActor(req), req.body);
+  } catch (error) {
+    return feedFailure(reply, error, 'The sheet could not be saved.');
+  }
+});
+app.post('/api/feed/send', async (req, reply) => {
+  const actor = requestActor(req);
+  const remote = String(req.headers['cf-connecting-ip'] ?? req.ip);
+  if (isStudioRateLimited(`${actor}:${remote}`)) return reply.code(429).send({ error: 'rate_limited', message: 'Please wait a minute before sending more.' });
+  try {
+    return reply.code(202).send(await startSend(actor, req.body));
+  } catch (error) {
+    return feedFailure(reply, error, 'The episodes could not be sent.');
+  }
+});
+app.post('/api/feed/tick-on-site', async (req, reply) => {
+  try {
+    return await tickOnSite(requestActor(req));
+  } catch (error) {
+    return feedFailure(reply, error, 'The sheet could not be updated.');
   }
 });
 
@@ -1227,6 +1263,7 @@ if (process.env.NODE_ENV !== 'test') {
   startTopicMergeWorker();
   startTitleRefreshWorker();
   startTrialWorker();
+  startFeedWorker();
   startTopicAnalysisWorker({ hermesInUse: topicFilingRunning });
   startTopicFilingWorker();
   console.log(`Crypto Intelligence backend on http://${HOST}:${PORT}`);

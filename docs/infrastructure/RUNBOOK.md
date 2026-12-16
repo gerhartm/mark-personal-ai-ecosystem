@@ -350,6 +350,58 @@ Create the key file before adding the mount: Docker turns a missing mount source
 
 Switch a job back to Hermes in the same panel (saved and audited as `ai.routes`; refused while a Topics or analysis job runs). To remove the route entirely, restore the `.pre-openai-*` copy of the definition, recreate the site as above, and delete the key file; every job then goes through Hermes. To rotate the key, create a new one in the OpenAI dashboard, run only the `read` line of the install block (it rewrites the file in place, so the site uses the new key on its next call), check the length, then revoke the old key. Running the whole block again replaces the file with a new one, which the running site does not see until it is recreated: the container's mount keeps the file it started with.
 
+### Transcript feed: Google service account
+
+Approved by Mark on 16 December 2026. The Crypto site reads Mark's Podcast sheet and the transcript files it links to with a Google service account, imports finished episodes and writes YES in the sheet's "Added to Satoshi?" column (dashboard README, "Transcript feed"). The account can open only the sheet and folders Mark shares with it. The site calls Google's APIs; nothing new is exposed, and Cloudflare, DNS and the tunnels are unchanged.
+
+Create the account (Mark, signed in to the Google account that owns the sheet):
+
+1. In the Google Cloud console, create a project (for example `intel-desk-feed`) and enable the Google Sheets API and the Google Drive API for it.
+2. Under IAM & Admin → Service accounts, create a service account (for example `transcript-feed`). It needs no project roles.
+3. On the account, Keys → Add key → Create new key → JSON. The browser downloads the key file. Copy the account's email address.
+4. Share the Podcast sheet with that address as an editor, and the folders holding the transcripts (DOCS FILES and PDF FILE, or a folder above both) as a viewer. Untick "Notify people".
+
+Install the key (from Mark's computer, then as root on the server). The key goes straight to the server's secrets folder and is never shown on screen:
+
+```bash
+scp ~/Downloads/<key file>.json forkedbrain:/srv/mark-v2/secrets/crypto-dashboard-google-sa.json
+```
+
+```bash
+K=/srv/mark-v2/secrets/crypto-dashboard-google-sa.json
+chown --reference=/srv/mark-v2/secrets/crypto-dashboard-session-secret "$K"
+chmod --reference=/srv/mark-v2/secrets/crypto-dashboard-session-secret "$K"
+python3 -c "import json,sys; k=json.load(open(sys.argv[1])); print(k['type'], k['client_email'])" "$K"   # prints only the type and address
+```
+
+Then delete the downloaded copy on the computer. Mount it into the site (the live definition is `/srv/mark-v2/crypto-dashboard/deploy/docker-compose.production.yml`; the release tool changes only its image line, so this edit persists). Create the key file first: Docker turns a missing mount source into an empty directory.
+
+```bash
+C=/srv/mark-v2/crypto-dashboard/deploy/docker-compose.production.yml
+cp -p "$C" "$C.pre-google-$(date -u +%Y%m%dT%H%MZ)"
+python3 - "$C" <<'EOF'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+if 'GOOGLE_SERVICE_ACCOUNT_FILE' in text:
+    sys.exit('Already added; nothing changed.')
+env = "      OPENAI_API_KEY_FILE: /run/secrets/openai-api-key\n"
+vol = "      - /srv/mark-v2/secrets/crypto-dashboard-openai-key:/run/secrets/openai-api-key:ro\n"
+if text.count(env) != 1 or text.count(vol) != 1:
+    sys.exit('The file differs from the expected layout; nothing changed. Stop and ask.')
+text = text.replace(env, env + "      GOOGLE_SERVICE_ACCOUNT_FILE: /run/secrets/google-service-account\n")
+text = text.replace(vol, vol + "      - /srv/mark-v2/secrets/crypto-dashboard-google-sa.json:/run/secrets/google-service-account:ro\n")
+open(path, 'w').write(text)
+print('Added the Google key file to the Crypto site definition.')
+EOF
+docker compose -p crypto-dashboard-20260905t095230z -f "$C" config -q && echo 'Definition is valid.'
+docker compose -p crypto-dashboard-20260905t095230z -f "$C" up -d --no-deps crypto-dashboard
+```
+
+Verify in Control Center → Transcript feed: it names the service account's address; paste the Podcast sheet's link and the counts of ready, held and already-present episodes appear. A file the account cannot open is reported with its status and the address to share it with.
+
+Rotate: create a new JSON key in the console, copy it over the same file with `scp`, recreate the site with the `up -d` line above, then delete the old key in the console. Remove: restore the `.pre-google-*` copy of the definition, recreate the site, delete the key file, delete the key (or the service account) in the console, and stop sharing the sheet and folders with it.
+
 ### Telegram owner-experience acceptance mode
 
 Darshan's existing allowlisted implementation chat is intentionally configured as a bounded Mark owner-experience test. The native Telegram channel prompt makes Satoshi address that chat as Mark and retrieve Mark's canonical context, while the gateway's numeric-user allowlist remains the real access boundary.

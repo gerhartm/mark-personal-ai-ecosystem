@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ErrorState, Eyebrow, LoadingRows, ViewHead } from '../components/Desk';
 import { AiConnectionPanel } from '../components/AiConnectionPanel';
 import { ExtractionTrialPanel } from '../components/ExtractionTrialPanel';
+import { TranscriptFeedPanel } from '../components/TranscriptFeedPanel';
 import { AnalysisPanel } from '../components/AnalysisPanel';
 import { TopicMergePanel } from '../components/TopicMergePanel';
 import { TopicTitlesPanel } from '../components/TopicTitlesPanel';
@@ -225,6 +226,7 @@ export function ControlCenter() {
       </div>
       <AiConnectionPanel />
       <ExtractionTrialPanel />
+      <TranscriptFeedPanel />
     </section>
   );
 }

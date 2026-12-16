@@ -61,6 +61,7 @@ export function failureLabel(error: unknown) {
 }
 
 export const AI_JOBS = [
+  { task: 'crypto_claims', label: 'Claim extraction', detail: 'Pulling claims out of each new source, part by part' },
   { task: 'crypto_topics', label: 'Topic sorting', detail: 'Filing new claims, grouping waiting claims, rebuilds and previews' },
   { task: 'crypto_analysis', label: 'Analysis pages', detail: 'One call per topic page' },
 ] as const;
@@ -70,13 +71,19 @@ export const AI_REASONING = ['low', 'medium', 'high'] as const;
 export type AiRoute = { via: 'openai' | 'hermes'; model: (typeof AI_MODELS)[number]; reasoning: (typeof AI_REASONING)[number] };
 
 const DEFAULT_ROUTE: AiRoute = { via: 'openai', model: 'gpt-6-astra', reasoning: 'high' };
+/**
+ * Claim extraction stays on Hermes, which runs it on its main model, until
+ * Mark picks a model after comparing them with Try extraction.
+ */
+const DEFAULT_ROUTES: Partial<Record<AiTask, AiRoute>> = { crypto_claims: { via: 'hermes', model: 'gpt-5.6-sol', reasoning: 'high' } };
+export const defaultRoute = (task: AiTask): AiRoute => DEFAULT_ROUTES[task] ?? DEFAULT_ROUTE;
 const ROUTES_KEY = 'ai.routes';
 const USAGE_KEY = 'ai.usage';
 const USAGE_DAYS = 30;
 
 /** Waiting between checks on a background answer, the longest an answer may stay queued, and per-job time limits. */
 export const openAITiming = { pollMs: 4_000, queuedLimitMs: 5 * 60_000, httpTimeoutMs: 60_000 };
-const OPENAI_TIME_LIMIT: Record<string, number> = { crypto_topics: 25 * 60_000, crypto_analysis: 30 * 60_000 };
+const OPENAI_TIME_LIMIT: Record<string, number> = { crypto_claims: 15 * 60_000, crypto_topics: 25 * 60_000, crypto_analysis: 30 * 60_000 };
 
 export class AiConfigurationError extends Error {
   constructor(message: string) {
@@ -98,7 +105,7 @@ export function aiRoutes(): Record<AiTask, AiRoute> {
   } catch {
     saved = {};
   }
-  return Object.fromEntries(AI_JOBS.map((job) => [job.task, { ...DEFAULT_ROUTE, ...(saved[job.task] ?? {}) }])) as Record<AiTask, AiRoute>;
+  return Object.fromEntries(AI_JOBS.map((job) => [job.task, { ...defaultRoute(job.task), ...(saved[job.task] ?? {}) }])) as Record<AiTask, AiRoute>;
 }
 
 /** Validates and saves every job's route; an unknown model or reasoning level is refused, not guessed. */
@@ -242,6 +249,27 @@ export async function generate(input: string, options: AiGenerationOptions): Pro
     recordUsage(options.task, { ok: false, via: 'openai', model, seconds: (Date.now() - started) / 1000, error });
     throw error;
   }
+}
+
+export type AiUsage = { input: number; output: number; reasoning: number };
+
+/**
+ * One request on a route chosen for this call rather than the job's saved one,
+ * so Try extraction can compare models without changing what new sources use.
+ * Its calls are not added to the job's usage; the caller keeps its own count.
+ */
+export async function generateOnRoute(input: string, options: AiGenerationOptions, route: AiRoute): Promise<{ text: string; usage: AiUsage; seconds: number }> {
+  const started = Date.now();
+  if (route.via === 'hermes') {
+    const text = await generateWithHermes(input, options);
+    return { text, usage: { input: 0, output: 0, reasoning: 0 }, seconds: (Date.now() - started) / 1000 };
+  }
+  if (!openAIConfigured()) throw new AiConfigurationError('No OpenAI key is set on the server, so OpenAI direct cannot be tried.');
+  const answer = await generateWithOpenAI(input, {
+    instructions: options.instructions ?? [], model: route.model, reasoning: route.reasoning,
+    timeoutMs: OPENAI_TIME_LIMIT[options.task] ?? 20 * 60_000,
+  });
+  return { text: answer.text, usage: answer.usage, seconds: (Date.now() - started) / 1000 };
 }
 
 type OpenAIResponse = {

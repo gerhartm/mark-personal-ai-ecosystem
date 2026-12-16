@@ -76,6 +76,7 @@ import {
   applyNameCorrections, discardNameProposal, namesStatus, previewNameCorrections, saveNamesList, spellingFor, undoNameCorrections, withSpellingNotes,
 } from './name-corrections.js';
 import { applyRepairs, repairsStatus, undoRepairs } from './text-repairs.js';
+import { discardTrial, queueTrial, startTrialWorker, TrialError, trialStatus } from './extraction-trial.js';
 import { queueTopicAnalysis, startTopicAnalysisWorker, topicAnalysisBusy, topicAnalysisStatus } from './topic-analysis-job.js';
 import { AiConfigurationError, aiConnection, OPENAI_CODE, saveAiRoutes, testAiRoute } from './ai-client.js';
 import { TopicOrganizationError, activeOrganizationV2, classifyHermesFailure, failureText, canUndoRebuild, estimateRebuildCalls, listRounds, liveClaimRefs, tidySummary, tidyTopics, undoTidy, undoTopicRebuild } from './topic-organization.js';
@@ -539,6 +540,28 @@ app.put('/api/ai/connection', async (req, reply) => {
     throw error;
   }
 });
+// Try extraction: re-runs claim extraction on a source already on the site with a chosen model; nothing is saved to the research.
+app.get('/api/prompt-controls/extraction/trial', async () => trialStatus());
+app.post('/api/prompt-controls/extraction/trial', async (req, reply) => {
+  const actor = requestActor(req);
+  const remote = String(req.headers['cf-connecting-ip'] ?? req.ip);
+  if (isStudioRateLimited(`${actor}:${remote}`)) return reply.code(429).send({ error: 'rate_limited', message: 'Please wait a minute before starting another trial.' });
+  try {
+    return reply.code(202).send(queueTrial(actor, req.body));
+  } catch (error) {
+    if (error instanceof TrialError) return reply.code(error.status).send({ error: error.code, message: error.message });
+    return reply.code(500).send({ error: 'trial_failed', message: 'The trial could not be started.' });
+  }
+});
+app.post('/api/prompt-controls/extraction/trial/discard', async (req, reply) => {
+  try {
+    return discardTrial(requestActor(req), (req.body as { id?: unknown } | undefined)?.id);
+  } catch (error) {
+    if (error instanceof TrialError) return reply.code(error.status).send({ error: error.code, message: error.message });
+    return reply.code(500).send({ error: 'trial_failed', message: 'The trial could not be removed.' });
+  }
+});
+
 app.post('/api/ai/connection/test', async (req, reply) => {
   const actor = requestActor(req);
   const remote = String(req.headers['cf-connecting-ip'] ?? req.ip);
@@ -1203,6 +1226,7 @@ if (process.env.NODE_ENV !== 'test') {
   startTopicWaitingWorker();
   startTopicMergeWorker();
   startTitleRefreshWorker();
+  startTrialWorker();
   startTopicAnalysisWorker({ hermesInUse: topicFilingRunning });
   startTopicFilingWorker();
   console.log(`Crypto Intelligence backend on http://${HOST}:${PORT}`);

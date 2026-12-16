@@ -236,9 +236,12 @@ dates are omitted. Three failed processing attempts stop with a visible retry
 action. A five-second worker tick schedules work; it is not a promise that a
 document finishes in five seconds. Provider availability and document length
 determine completion time and processing consumes the existing model allowance.
-Extraction calls go to Hermes as task `crypto_claims`, so Hermes can pin their
+Extraction calls are the Claim extraction job (`crypto_claims`) in Control
+center's AI connection panel. By default they go to Hermes, which can pin their
 model (`auxiliary.crypto_claims` in Hermes's config); with nothing set there
-Hermes uses its main model.
+Hermes uses its main model. The job can be switched to OpenAI direct like the
+other two (see "AI connection"), and Try extraction compares models on a source
+already on the site before anything is switched.
 
 Bulk requests accept up to 100 items each, with a persistent per-item queue. The
 UI splits larger selections into bounded requests. Supported uploads are TXT,
@@ -688,13 +691,16 @@ Hermes the route returns the topic's records instead of an answer.
 ### AI connection
 
 Hermes is the central brain and answers everything else: Ask, Studio, Prep,
-Quiz, claim extraction, Satoshi and Telegram. Its one-off answers end after 60
-seconds without progress, which is too short for a reasoning model working on
-the site's two long batch jobs, so since 12 November 2026 (approved by Mark)
-those can call OpenAI directly:
+Quiz, Satoshi and Telegram. Its one-off answers end after 60 seconds without
+progress, which is too short for a reasoning model working on the site's two
+long batch jobs, so since 12 November 2026 (approved by Mark) those can call
+OpenAI directly. Since 16 December 2026 (approved by Mark) claim extraction can
+too, so the model that reads every new source can be chosen and compared before
+a large batch of sources is processed:
 
 | Job | Task | Covers |
 |---|---|---|
+| Claim extraction | `crypto_claims` | each part of every new source |
 | Topic sorting | `crypto_topics` | rebuilds, previews, Group waiting claims and filing |
 | Analysis pages | `crypto_analysis` | one call per topic page |
 
@@ -702,7 +708,11 @@ Each job has a route (OpenAI direct or Hermes), a model (`gpt-6-astra` or
 `gpt-5.6-sol`) and a reasoning level (low, medium or high), set in Control
 center's AI connection panel and stored as `ai.routes` in `app_settings`; every
 change is audited, and routes cannot change while a Topics or analysis job runs.
-The default is OpenAI direct with `gpt-6-astra` at high reasoning. On the Hermes
+Topic sorting and analysis pages default to OpenAI direct with `gpt-6-astra` at
+high reasoning. Claim extraction defaults to Hermes, as before the panel had it:
+Hermes runs it on its main model, `gpt-5.6-sol` at high reasoning. A change
+applies from the next call, so a source that is part-way through when the route
+changes is read partly by each model. On the Hermes
 route, Hermes's own settings choose the model. Without a key, a job set to OpenAI
 direct goes through Hermes and the panel says so. A failed direct call is
 reported like any other failure, never retried through Hermes.
@@ -714,9 +724,11 @@ needs the word "JSON" in the input itself, not just the instructions, so an
 input that does not say it ends with a line asking for the JSON answer), and the site checks
 every four seconds until it is done, then deletes the stored copy. There is no
 60-second window and no output-token cap. The site cancels a request that is
-still queued after 5 minutes, or unfinished after 25 minutes (Topics) or 30
-minutes (analysis pages); brief network errors while checking are tolerated.
-Failures are reported in the fixed wording above.
+still queued after 5 minutes, or unfinished after 15 minutes (claim extraction),
+25 minutes (Topics) or 30 minutes (analysis pages); brief network errors while
+checking are tolerated. Failures are reported in the fixed wording above. A part
+of a source that fails is retried by the source processor as before, through the
+same route.
 
 The panel shows whether the key is present (never the key itself), what each
 job uses now, and for the last seven days each job's calls, failures, tokens in
@@ -727,7 +739,37 @@ OpenAI 429 rate_limit_exceeded"); a provider's own message is never stored or
 shown. Test sends a one-line request along a job's current route. The routes are
 `GET /api/ai/connection`, `PUT /api/ai/connection` with
 `{ "jobs": { "<task>": { "via", "model", "reasoning" } } }`, and
-`POST /api/ai/connection/test` with `{ "task" }`.
+`POST /api/ai/connection/test` with `{ "task" }`. Calls through Hermes are
+counted too (calls, failures and time; Hermes does not report tokens).
+
+### Try extraction
+
+Before a large batch of sources is processed, Try extraction in Control center
+(below AI connection) shows what a model would pull out of a source that is
+already on the site. Pick a source with claims, a model and a reasoning level,
+and the site runs claim extraction on it again: the same parts, passages,
+instructions, checks and one retry per part as a new source, with each part
+seeing the claims of the three before it. Nothing is saved to the research. The
+trial's claims (with their part, category, significance, dates, names and quote)
+are listed beside the claims stored now, which Hermes made with the instructions
+of their day, so comparing two trials on the same source is the fairer test of
+the models. Each run also shows its parts, calls, tokens in and out (with
+reasoning tokens) and time, and any part that failed its checks twice.
+
+Trials always go to OpenAI direct with the site's key, one at a time, whatever
+the Claim extraction job is set to, and their calls are not added to that job's
+usage. A source takes about one call per 14,000 characters of text, roughly
+five for an hour of conversation, plus a retry for a part that fails its checks.
+A bad key, an exhausted quota or a missing key stops a run; any other failure is
+noted on its part and the run carries on. A run cut off by a restart is marked
+failed and can be run again.
+
+The last 12 runs are kept as `claims.trial` in `app_settings`; a finished run
+can be removed. Starting and removing a run are audited (`claims.trial`,
+`claims.trial.discard`). The routes are `GET /api/prompt-controls/extraction/trial`,
+`POST /api/prompt-controls/extraction/trial` with
+`{ "source_id", "model", "reasoning" }`, and
+`POST /api/prompt-controls/extraction/trial/discard` with `{ "id" }`.
 
 ## Deliberate boundaries
 

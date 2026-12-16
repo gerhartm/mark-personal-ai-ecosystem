@@ -66,7 +66,8 @@ export const AI_JOBS = [
   { task: 'crypto_analysis', label: 'Analysis pages', detail: 'One call per topic page' },
 ] as const;
 export type AiTask = (typeof AI_JOBS)[number]['task'];
-export const AI_MODELS = ['gpt-6-astra', 'gpt-5.6-sol'] as const;
+/** OpenAI models a job or a trial can use. gpt-6.2-astra, gpt-6.2-sol and gpt-6.1-terra added 16 Dec 2026 (approved by Mark). */
+export const AI_MODELS = ['gpt-6.2-astra', 'gpt-6-astra', 'gpt-6.2-sol', 'gpt-5.6-sol', 'gpt-6.1-terra'] as const;
 export const AI_REASONING = ['low', 'medium', 'high'] as const;
 export type AiRoute = { via: 'openai' | 'hermes'; model: (typeof AI_MODELS)[number]; reasoning: (typeof AI_REASONING)[number] };
 

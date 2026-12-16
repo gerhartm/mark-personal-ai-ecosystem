@@ -704,8 +704,11 @@ a large batch of sources is processed:
 | Topic sorting | `crypto_topics` | rebuilds, previews, Group waiting claims and filing |
 | Analysis pages | `crypto_analysis` | one call per topic page |
 
-Each job has a route (OpenAI direct or Hermes), a model (`gpt-6-astra` or
-`gpt-5.6-sol`) and a reasoning level (low, medium or high), set in Control
+Each job has a route (OpenAI direct or Hermes), a model (`gpt-6.2-astra`,
+`gpt-6-astra`, `gpt-6.2-sol`, `gpt-5.6-sol` or `gpt-6.1-terra`; the three newer
+ones were added on 16 December 2026, approved by Mark, so claim extraction can
+be compared on OpenAI's current models before the podcast backlog) and a
+reasoning level (low, medium or high), set in Control
 center's AI connection panel and stored as `ai.routes` in `app_settings`; every
 change is audited, and routes cannot change while a Topics or analysis job runs.
 Topic sorting and analysis pages default to OpenAI direct with `gpt-6-astra` at

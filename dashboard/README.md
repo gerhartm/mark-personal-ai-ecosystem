@@ -488,6 +488,53 @@ start while one of them or a preview is going.
 On the Topics page, claims that are not in a topic are listed under their
 source ("Points not in a topic yet"), largest groups first.
 
+### Name spellings
+
+Claims copy names exactly as a source writes them, so a transcript that spells
+a name the way it sounds ("Michael Nado" for Michael Nadeau) carries the
+misspelling into claims, explanations and topic titles. Name spellings (Control
+center, below Refresh titles) corrects them from a list Mark keeps, one line
+each: `wrong → right` (`->` and `=>` also work) is a correction, and a name on
+its own is a name to keep. The list starts with the misspellings found in the
+research and the newest cleaned transcripts in December 2026 and is saved as
+`names.corrections` in `app_settings`. Saving refuses a line that gives the
+same spelling on both sides, a right spelling that contains the wrong one, a
+wrong spelling given twice, a correction whose right spelling the list corrects
+again, and a name listed both to keep and as a wrong spelling. The right
+spellings and the names to keep, each once ("Nadeau" goes when "Michael
+Nadeau" is listed), form the names list shown below it, to copy into
+ElevenLabs keyterms and the transcript cleanup script.
+
+Find wrong spellings searches what the site wrote from its sources for each
+wrong spelling as a whole word, case-sensitive ("Nado" and "Nado's", not
+"Nadot" or "nado"), longer spellings first so "Michael Nado" wins over "Nado".
+It reads research claims and, for each claim's event, its summary, explanation,
+business signal and underlying principle, its editorial headline, explanation,
+why it matters, what to watch and note, its timeline labels, claim topic
+labels and named entities, and each topic's title, context line and
+description. Copies of one event that hold the same text (a claim, its event
+summary and its timeline label) are one place. Each match is its own item, so
+"deploy on Layer" can be corrected while "X Layer" stays. Quotes, the evidence
+excerpt, raw source text, the sources, Mark's notes and analysis pages are never
+changed; analysis pages that repeat a wrong spelling outside their quotes are
+listed, to rewrite after correcting. The preview (`names.corrections.proposal`
+in `generation_meta`) starts with nothing ticked, because a wrong spelling can
+be a real word. Saving the list discards it.
+
+Correcting the ticked items happens in one transaction. A place whose text
+changed since the preview is skipped whole. The search index follows: the
+indexed summary, explanation, insight and entity copies take the new text and
+every indexed row of the event takes the new summary as its title, while the
+indexed quote keeps the transcript's spelling. An entity whose right spelling
+the event already names is folded into it. Topic keys, claims, links and
+reading marks stay as they are. Each corrected event is recorded in
+`names.corrected`, and its claims on topic pages and its timeline entry say
+"Spelling corrected: Nado → Nadeau" beside the quote, which keeps the
+transcript's spelling. Undo the last correction (`names.corrections.previous`)
+puts back each copy still as the apply left it; only the latest apply can be
+undone. Finding, correcting and undoing wait while a Topics job or analysis
+page runs. Every save, apply, undo and discard is audited.
+
 ### Reading marks
 
 A topic page lets Mark mark the topic read, rate how interesting it was (1 to

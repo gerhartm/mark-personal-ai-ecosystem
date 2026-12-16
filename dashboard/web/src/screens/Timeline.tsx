@@ -61,6 +61,8 @@ type Dossier = {
   watch: string[];
   analysis_labeled?: boolean;
   evidence_quote?: string | null;
+  /** Names corrected from the transcript's spelling; the passage keeps the transcript's. */
+  spelling?: Array<{ wrong: string; right: string }>;
   verified_at?: string | null;
 };
 
@@ -379,6 +381,7 @@ function TimelineDialog({ pin, close, nextSignal }: {
             <summary className="cursor-pointer font-mono text-[11.5px] text-muted-foreground">Read the supporting passage</summary>
             <blockquote className="mt-3 whitespace-pre-wrap break-words font-serif text-[14px] leading-relaxed text-foreground">{readableText(data.evidence_quote, Number.MAX_SAFE_INTEGER)}</blockquote>
           </details> : null}
+          {data.spelling?.length ? <p className="mt-2 font-mono text-[11px] text-dim" data-testid="timeline-spelling">Spelling corrected: {data.spelling.map((pair) => `${pair.wrong} → ${pair.right}`).join(', ')}. The passage keeps the transcript's spelling.</p> : null}
 
           <div data-testid="timeline-dossier-sources" className="mt-6 border-t-2 border-[var(--line)] pt-4">
             <span className="mb-3 block font-mono text-[11px] tracking-[0.1em] uppercase text-dim">Sources · {data.sources.length}</span>

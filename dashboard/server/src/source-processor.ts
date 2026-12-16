@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { all, audit, db, one, run } from './db.js';
 import { sourceContent } from './ingestion.js';
 import { generateWithHermes } from './hermes-client.js';
-import { editorialInstructions, metadataCategory, validateEditorial, type Editorial } from './editorial.js';
+import { editorialInstructions, metadataCategory, validateEditorial, type Editorial, SOURCE_DETAILS } from './editorial.js';
 import { saveEditorial, RESEARCH_EVENT } from './editorial-store.js';
 import { CATEGORY_IDS, claimRef, isCategory, recordRounds, type RawRound } from './topic-organization.js';
 
@@ -88,6 +88,7 @@ export function validateExtraction(raw: unknown, content: string, requireEditori
     const quote = clean(row.quote);
     const topic = clean(row.topic);
     if (requireEditorial && metadataCategory(row.category)) throw new Error('unsupported_claim: source metadata is not a research event');
+    if (SOURCE_DETAILS.test(quote)) throw new Error(`unsupported_claim: row ${index + 1}; the quote runs into the source's details (channel, upload time, description or links). Quote the transcript or article itself.`);
     if (claim.length < 25 || claim.length > 700 || quote.length < 25 || quote.length > 1_200
         || !body.includes(quote) || topic.length < 15 || topic.length > 160) throw new Error(`unsupported_claim: row ${index + 1}; claim length ${claim.length}; quote length ${quote.length}; exact quote ${body.includes(quote)}; topic length ${topic.length}`);
     const dates = (Array.isArray(row.dates) ? row.dates : []).slice(0, 4).map((date: any) => ({
@@ -113,8 +114,20 @@ function parse(raw: string) {
   return JSON.parse(text);
 }
 
+/** Sections offered as evidence never include the source's details, chapters, links or evidence status. */
+const NOT_EVIDENCE = /^(?:source metadata|published chapters|source links|evidence status)\b/i;
+
+/**
+ * The numbered passages a claim can quote. A passage never crosses a section
+ * heading, so a quote cannot run from a transcript into the source's details,
+ * and a heading is not part of the passage under it.
+ */
 export function evidenceBlocks(content: string) {
-  return splitSource(content, 900, 100).filter(text => clean(text).length >= 25);
+  return content.split(/^(?=#{1,6}[ \t])/m).flatMap((section) => {
+    const heading = /^#{1,6}[ \t]+([^\n]*)/.exec(section);
+    if (heading && NOT_EVIDENCE.test(heading[1].trim())) return [];
+    return splitSource(heading ? section.slice(heading[0].length) : section, 900, 100);
+  }).filter(text => clean(text).length >= 25);
 }
 
 export function resolveEvidenceBlocks(raw: any, blocks: string[]) {

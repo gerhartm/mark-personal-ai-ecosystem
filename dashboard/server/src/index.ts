@@ -75,6 +75,7 @@ import { applyTitleChanges, discardTitleProposal, undoTitleChanges } from './top
 import {
   applyNameCorrections, discardNameProposal, namesStatus, previewNameCorrections, saveNamesList, spellingFor, undoNameCorrections, withSpellingNotes,
 } from './name-corrections.js';
+import { applyRepairs, repairsStatus, undoRepairs } from './text-repairs.js';
 import { queueTopicAnalysis, startTopicAnalysisWorker, topicAnalysisBusy, topicAnalysisStatus } from './topic-analysis-job.js';
 import { AiConfigurationError, aiConnection, OPENAI_CODE, saveAiRoutes, testAiRoute } from './ai-client.js';
 import { TopicOrganizationError, activeOrganizationV2, classifyHermesFailure, failureText, canUndoRebuild, estimateRebuildCalls, listRounds, liveClaimRefs, tidySummary, tidyTopics, undoTidy, undoTopicRebuild } from './topic-organization.js';
@@ -493,8 +494,8 @@ app.post('/api/prompt-controls/topics/titles/apply', mergeStep((actor, body) => 
 app.post('/api/prompt-controls/topics/titles/undo', mergeStep((actor) => undoTitleChanges(actor), 'The previous titles could not be restored.'));
 app.post('/api/prompt-controls/topics/titles/discard', mergeStep((actor) => discardTitleProposal(actor), 'The preview could not be discarded.'));
 
-// Name spellings: Mark's list of wrong -> right spellings, a preview of every place a wrong one appears, and applying the places he ticks.
-const namesStep = (step: (actor: string, body: any) => unknown, fallback: string) => async (req: any, reply: any) => {
+// Name spellings and stored text repairs: previews, applying what Mark chooses, and undo. They wait while a Topics job or analysis page runs.
+const textStep = (step: (actor: string, body: any) => unknown, fallback: string) => async (req: any, reply: any) => {
   if (topicJobsBusy()) return reply.code(409).send({ error: 'topics_busy', message: 'Wait for the current Topics job to finish first.' });
   if (topicAnalysisBusy()) return reply.code(409).send(ANALYSIS_RUNNING);
   try {
@@ -513,11 +514,15 @@ app.put('/api/prompt-controls/names', async (req, reply) => {
     return reply.code(500).send({ error: 'names_save_failed', message: 'The list could not be saved.' });
   }
 });
-app.post('/api/prompt-controls/names/preview', namesStep((actor) => previewNameCorrections(actor), 'The wrong spellings could not be found. Nothing was changed.'));
-app.post('/api/prompt-controls/names/apply', namesStep((actor, body) => applyNameCorrections(actor, Array.isArray(body.accept) ? body.accept.map(String) : []),
+app.post('/api/prompt-controls/names/preview', textStep((actor) => previewNameCorrections(actor), 'The wrong spellings could not be found. Nothing was changed.'));
+app.post('/api/prompt-controls/names/apply', textStep((actor, body) => applyNameCorrections(actor, Array.isArray(body.accept) ? body.accept.map(String) : []),
   'The spellings could not be corrected. Nothing was changed.'));
-app.post('/api/prompt-controls/names/undo', namesStep((actor) => undoNameCorrections(actor), 'The previous spellings could not be restored.'));
-app.post('/api/prompt-controls/names/discard', namesStep((actor) => discardNameProposal(actor), 'The preview could not be discarded.'));
+app.post('/api/prompt-controls/names/undo', textStep((actor) => undoNameCorrections(actor), 'The previous spellings could not be restored.'));
+app.post('/api/prompt-controls/names/discard', textStep((actor) => discardNameProposal(actor), 'The preview could not be discarded.'));
+app.get('/api/prompt-controls/repairs', async () => repairsStatus());
+app.post('/api/prompt-controls/repairs/apply', textStep((actor, body) => applyRepairs(actor, Array.isArray(body.accept) ? body.accept.map(String) : []),
+  'The repairs could not be made. Nothing was changed.'));
+app.post('/api/prompt-controls/repairs/undo', textStep((actor) => undoRepairs(actor), 'The repaired text could not be put back.'));
 app.get('/api/prompt-controls/analysis/status', async () => topicAnalysisStatus());
 
 // Where the long AI jobs run: OpenAI directly or Hermes. The key itself is never sent to the browser.

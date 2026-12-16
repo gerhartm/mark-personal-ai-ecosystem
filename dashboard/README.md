@@ -583,11 +583,46 @@ Repairing changes every listed repair in one transaction and is audited
 back each value still as the repair left it; only the latest repair can be
 undone. Repairs wait while a Topics job or analysis page runs.
 
+### Browse and the topic page
+
+Topics opens on **Browse**, which lists every topic with the newest additions
+first. Sources arrive in batches rather than daily, so there is no "today" view
+and no list of the biggest stories; instead the header gives the date claims
+were last added and how many topics gained claims that day, measured on the
+capture time of each topic's newest claim (`latest_added_at`) and shown as the
+list shows dates. Shelves (All, Bookmarked, Not yet read, Read) and the 13
+sections filter the list together, and each count follows the other filter and
+the search. The list sorts by Recently added (the default), Most claims, Most
+sources, Highest rated or A to Z. On screens 1280 pixels wide or more, a click
+selects a topic instead of opening it: the preview shows its argument, three
+claims to know (the first claim each of the first key points rests on),
+connected topics and what to watch, with Open topic, Prep from this and
+Bookmark. There, j and k (or the arrow keys) move through the list, Enter opens
+the topic and b bookmarks it. Narrower screens open the topic from the list.
+Links that carry `category`, `show`, `sort`, `topic` or `unfiled` keep working;
+the `view` value and the `show=today`, `show=week` and `show=big` shelves from
+the first version of this page open the full list. The claims not in a topic
+yet are listed under the topics, as before.
+
+A **topic page** starts with its place among its section's topics (newest
+additions first, as Browse lists them) and a link to the next, then the title,
+the context line, the counts with the dates of the newest claim and of the
+analysis, the reading marks, Prep from this topic (Prep opens with the title as
+its question) and Ask. The analysis leads with the argument and shows four key points, the rest a click away; what is
+contested, what to watch and the connected topics sit side by side. Evidence is
+grouped by source: a topic with 12 claims or fewer opens every source, a longer
+one opens only the first, and a numbered mark in the analysis opens the source of
+the claim it cites. On wide screens a rail lists the page's sections and holds
+the claim filters.
+
+These pages read the same `/api/topics` payloads as before; no setting or schema
+changes with them.
+
 ### Reading marks
 
 A topic page lets Mark mark the topic read, rate how interesting it was (1 to
-5) and bookmark it. The Topics list shows the marks on each card, filters by
-Unread, Bookmarked or Read, and sorts by Highest rated. When claims join a topic
+5) and bookmark it. Topics shows the marks beside each topic, has Bookmarked,
+Not yet read and Read shelves in Browse, and sorts by Highest rated. When claims join a topic
 after it was marked read, the card shows how many are new, the topic page labels
 them, and "Mark read again" clears them. Marks are stored as one JSON value
 (`topics.reading.v1` in `app_settings`), so no schema change is involved.

@@ -168,11 +168,10 @@ async function desktopPass(browser) {
   check(await page.getByRole('link', { name: 'Control center', exact: true }).isVisible(), 'Control Center is a separate utility link');
   check(await page.getByRole('heading', { name: 'Topics', exact: true }).isVisible(), 'Topics opens as the home screen');
   check((await page.locator('main a[href^="/topics/"]').count()) > 0, 'Topics uses live topic records');
-  check(await page.getByTestId('topics-today').isVisible(), 'Topics opens on Today');
-  await page.getByRole('button', { name: 'Browse', exact: true }).click();
+  check(await page.getByTestId('topics-library').isVisible(), 'Topics opens on Browse');
   const rail = page.getByRole('navigation', { name: 'Shelves and sections' });
-  // Seven shelves and "All sections" come before the first section.
-  const firstSection = rail.getByRole('button').nth(8);
+  // Four shelves and "All sections" come before the first section.
+  const firstSection = rail.getByRole('button').nth(5);
   check(await firstSection.isVisible(), 'Browse exposes the shelves and sections rail');
   await firstSection.click();
   check((await page.locator('main a[href^="/topics/"]').count()) > 0, 'Browse section filter works');

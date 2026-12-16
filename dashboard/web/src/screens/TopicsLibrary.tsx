@@ -8,13 +8,13 @@ import { api, invalidate, useQuery } from '../lib/api';
 import { CATEGORIES } from '../lib/categories';
 import { categoryColor, categoryLabel, compact, formatDate, plural } from '../lib/desk';
 import {
-  addedToday, isShelf, prepHref, SHELVES, shelfTest, SORTS, sorters, topicHref, useMediaQuery,
+  DEFAULT_SORT, isShelf, prepHref, SHELVES, shelfTest, SORTS, sorters, topicHref, useMediaQuery,
   type CategoryTopic, type Reading, type Shelf, type Sort, type TopicsV2, type WaitingClaim,
 } from '../lib/topics';
 
 const PAGE = 60;
 const SOURCE_PAGE = 20;
-const SHELF_ORDER: Shelf[] = ['all', 'today', 'week', 'big', 'bookmarked', 'unread', 'read'];
+const SHELF_ORDER: Shelf[] = ['all', 'bookmarked', 'unread', 'read'];
 const isSort = (value: string | null): value is Sort => value != null && Object.hasOwn(SORTS, value);
 const railLabel = 'mb-1.5 px-2 font-mono text-[11px] tracking-[0.1em] text-dim uppercase';
 const accentLink = 'cursor-pointer text-[var(--accent-text)] underline-offset-2 hover:underline';
@@ -35,8 +35,9 @@ function bySourceGroups(claims: WaitingClaim[]): SourceGroup[] {
 }
 
 /**
- * Browse every topic: shelves and sections on the left, the topics in the
- * middle and, on wide screens, a preview of the selected topic on the right.
+ * Browse every topic, newest additions first: shelves and sections on the left,
+ * the topics in the middle and, on wide screens, a preview of the selected topic
+ * on the right.
  */
 export function TopicsLibrary({ data, query, onChanged }: { data: TopicsV2; query: string; onChanged: () => void }) {
   const [params, setParams] = useSearchParams();
@@ -47,7 +48,7 @@ export function TopicsLibrary({ data, query, onChanged }: { data: TopicsV2; quer
   const requestedShelf = params.get('show');
   const shelf: Shelf = isShelf(requestedShelf) ? requestedShelf : 'all';
   const requestedSort = params.get('sort');
-  const sort: Sort = isSort(requestedSort) ? requestedSort : 'claims';
+  const sort: Sort = isSort(requestedSort) ? requestedSort : DEFAULT_SORT;
   const [shown, setShown] = useState(PAGE);
   const [waitingOpen, setWaitingOpen] = useState(params.get('unfiled') === '1');
   const [waitingShown, setWaitingShown] = useState(SOURCE_PAGE);
@@ -95,7 +96,8 @@ export function TopicsLibrary({ data, query, onChanged }: { data: TopicsV2; quer
 
   const update = (changes: Record<string, string | null>) => {
     const next = new URLSearchParams(params);
-    next.set('view', 'browse');
+    // Left over from links made while Topics had a Today view.
+    next.delete('view');
     next.delete('unfiled');
     for (const [key, value] of Object.entries(changes)) {
       if (value == null) next.delete(key); else next.set(key, value);
@@ -105,7 +107,7 @@ export function TopicsLibrary({ data, query, onChanged }: { data: TopicsV2; quer
   const resetPaging = () => { setShown(PAGE); setWaitingShown(SOURCE_PAGE); };
   const chooseCategory = (id: string) => { update({ category: id === 'all' ? null : id, topic: null }); resetPaging(); };
   const chooseShelf = (value: Shelf) => { update({ show: value === 'all' ? null : value, topic: null }); resetPaging(); };
-  const chooseSort = (value: Sort) => { update({ sort: value === 'claims' ? null : value, topic: null }); resetPaging(); };
+  const chooseSort = (value: Sort) => { update({ sort: value === DEFAULT_SORT ? null : value, topic: null }); resetPaging(); };
   const clearFilters = () => { update({ category: null, show: null, topic: null }); resetPaging(); };
 
   const bookmarked = (topic: CategoryTopic) => bookmarks[topic.tag] ?? Boolean(topic.reading?.bookmarked);
@@ -238,7 +240,7 @@ export function TopicsLibrary({ data, query, onChanged }: { data: TopicsV2; quer
                     <span className="min-w-0 truncate font-serif text-[13px] text-muted-foreground">{topic.dek}</span>
                     <span className="flex items-center justify-end gap-2 whitespace-nowrap font-mono text-[11px] text-dim">
                       <ReadingMarks reading={topic.reading} />
-                      {addedToday(topic) ? <span className="text-[var(--accent-text)]">Today</span> : topic.latest_added_at ? formatDate(topic.latest_added_at) : null}
+                      {topic.latest_added_at ? formatDate(topic.latest_added_at) : null}
                     </span>
                   </button>
                 </li>
@@ -256,7 +258,7 @@ export function TopicsLibrary({ data, query, onChanged }: { data: TopicsV2; quer
                   </span>
                   <span className="block text-[14.5px] leading-snug font-medium text-foreground">{topic.title}</span>
                   {topic.dek ? <span className="mt-1 line-clamp-2 block font-serif text-[13.5px] leading-relaxed text-muted-foreground">{topic.dek}</span> : null}
-                  <span className="mt-1.5 block font-mono text-[11px] text-dim">{plural(topic.claim_count, 'claim')} · {plural(topic.source_count, 'source')}{topic.latest_added_at ? ` · added ${addedToday(topic) ? 'today' : formatDate(topic.latest_added_at)}` : ''}</span>
+                  <span className="mt-1.5 block font-mono text-[11px] text-dim">{plural(topic.claim_count, 'claim')} · {plural(topic.source_count, 'source')}{topic.latest_added_at ? ` · added ${formatDate(topic.latest_added_at)}` : ''}</span>
                 </Link>
               </li>
             ))}

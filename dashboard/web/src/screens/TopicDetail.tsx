@@ -6,7 +6,7 @@ import { IconBookmark, IconCheck, IconStar } from '../components/icons';
 import { TopicAnalysisSection, type CitedClaim } from '../components/TopicAnalysis';
 import { TopicAsk } from '../components/TopicAsk';
 import { categoryColor, categoryLabel, compact, formatDate, plural, sourceKind, titleCase } from '../lib/desk';
-import { byClaims, prepHref, topicHref, type TopicsV2 } from '../lib/topics';
+import { DEFAULT_SORT, prepHref, sorters, topicHref, type TopicsV2 } from '../lib/topics';
 import './topics.css';
 
 type Claim = {
@@ -149,7 +149,8 @@ export function TopicDetail() {
   const allOpen = groups.every((group) => isOpen(group.key));
   const list = useQuery<TopicsV2 | { version?: undefined }>(category ? '/topics' : null, [category]);
   const listed = list.data?.version === 2 ? list.data : null;
-  const siblings = useMemo(() => (listed && category ? listed.topics.filter((item) => item.category === category).sort(byClaims) : []), [listed, category]);
+  // Position and Next follow the order Browse lists a section in, newest additions first.
+  const siblings = useMemo(() => (listed && category ? listed.topics.filter((item) => item.category === category).sort(sorters[DEFAULT_SORT]) : []), [listed, category]);
   const at = siblings.findIndex((item) => item.tag === topic);
   const next = at >= 0 && at + 1 < siblings.length ? siblings[at + 1] : null;
   const entry = at >= 0 ? siblings[at] : null;
@@ -192,7 +193,7 @@ export function TopicDetail() {
     <section ref={page}>
       <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 font-mono text-[11.5px]">
         {category ? (
-          <Link className="text-dim hover:text-[var(--accent-text)]" to={`/?view=browse&category=${encodeURIComponent(category)}`}>← {categoryLabel(category)} topics</Link>
+          <Link className="text-dim hover:text-[var(--accent-text)]" to={`/?category=${encodeURIComponent(category)}`}>← {categoryLabel(category)} topics</Link>
         ) : (
           <Link className="text-dim hover:text-[var(--accent-text)]" to="/">← All topics</Link>
         )}

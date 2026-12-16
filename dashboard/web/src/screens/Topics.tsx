@@ -1,12 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Chip, ErrorState, LoadingRows, ViewHead } from '../components/Desk';
 import { useQuery } from '../lib/api';
 import { CATEGORIES } from '../lib/categories';
-import { plural, titleCase } from '../lib/desk';
-import { addedToday, type TopicsV2 } from '../lib/topics';
+import { formatDate, plural, titleCase } from '../lib/desk';
+import { lastAddition, type TopicsV2 } from '../lib/topics';
 import { TopicsLibrary } from './TopicsLibrary';
-import { TopicsToday } from './TopicsToday';
 
 type LegacyTopic = {
   tag: string;
@@ -40,51 +39,28 @@ export function Topics() {
  * Topics organized into the thirteen research categories
  * ------------------------------------------------------------------ */
 
-type View = 'today' | 'browse';
-/** Links from before the Today view carried these, and they open Browse. */
-const BROWSE_PARAMS = ['category', 'show', 'topic', 'unfiled', 'sort'];
-
 function CategoryTopics({ data, onChanged }: { data: TopicsV2; onChanged: () => void }) {
-  const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
-  const asked = params.get('view');
-  const view: View = query || asked === 'browse' || (asked !== 'today' && BROWSE_PARAMS.some((key) => params.has(key))) ? 'browse' : 'today';
   const claimTotal = useMemo(() => data.categories.reduce((total, item) => total + item.claim_count, 0), [data.categories]);
-  const todayCount = useMemo(() => data.topics.filter((topic) => addedToday(topic)).length, [data.topics]);
-
-  const choose = (next: View) => {
-    setSearch('');
-    if (next === 'today') setParams(new URLSearchParams(), { replace: true });
-    else setParams(new URLSearchParams({ view: 'browse' }), { replace: true });
-  };
+  // Sources arrive in batches, so the page says when claims last came in rather than counting today's.
+  const last = useMemo(() => lastAddition(data.topics), [data.topics]);
 
   return (
     <section>
-      <header className="mb-1 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="mb-1.5 text-[23px] font-medium tracking-tight text-foreground">Topics</h1>
-          <p className="max-w-[66ch] font-serif text-[15px] leading-relaxed text-pretty text-muted-foreground">
-            {plural(data.topics.length, 'topic')} and {plural(claimTotal, 'claim')} across {CATEGORIES.length} categories.
-            {todayCount ? ` ${plural(todayCount, 'topic')} gained claims today.` : ''}
-          </p>
-        </div>
-        <div className="desk-head-actions w-full sm:w-auto">
-          <input type="search" aria-label="Search topics" placeholder="Search topics" value={search} onChange={(event) => setSearch(event.target.value)} className={searchField} />
-        </div>
-      </header>
-      <div className="mb-6 flex items-end justify-between gap-4 border-b border-[var(--line)]">
-        <div role="group" aria-label="Topics view" className="flex gap-1">
-          {(['today', 'browse'] as const).map((item) => (
-            <button key={item} type="button" aria-pressed={view === item} onClick={() => choose(item)}
-              className={`-mb-px cursor-pointer border-b-2 px-3 py-2.5 text-[14px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--brass)] ${view === item ? 'border-[var(--brass)] text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
-              {item === 'today' ? 'Today' : 'Browse'}
-            </button>
-          ))}
-        </div>
-        {view === 'browse' ? <p className="mb-2.5 hidden font-mono text-[11px] text-dim xl:block">Keys: j / k move · Enter opens · b bookmarks</p> : null}
-      </div>
-      {view === 'today' ? <TopicsToday data={data} /> : <TopicsLibrary data={data} query={query} onChanged={onChanged} />}
+      <ViewHead
+        title="Topics"
+        actions={(
+          <div className="flex flex-col gap-1.5 sm:items-end">
+            <input type="search" aria-label="Search topics" placeholder="Search topics" value={search} onChange={(event) => setSearch(event.target.value)} className={searchField} />
+            <p className="hidden font-mono text-[11px] text-dim xl:block">Keys: j / k move · Enter opens · b bookmarks</p>
+          </div>
+        )}
+      >
+        {plural(data.topics.length, 'topic')} and {plural(claimTotal, 'claim')} across {CATEGORIES.length} categories.
+        {last ? <span className="block" data-testid="topics-last-added">Claims last added {formatDate(last.at)}, to {plural(last.topics, 'topic')}.</span> : null}
+      </ViewHead>
+      <TopicsLibrary data={data} query={query} onChanged={onChanged} />
     </section>
   );
 }

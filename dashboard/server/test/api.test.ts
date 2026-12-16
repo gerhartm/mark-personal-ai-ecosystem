@@ -178,6 +178,27 @@ describe('read routes', () => {
     expect(((await undo.json()) as any).error).toBe('nothing_to_undo');
   });
 
+  it('reports name spellings and changes nothing without a preview', async () => {
+    const status = await json('/api/prompt-controls/names');
+    expect(status.list.entries.length).toBeGreaterThan(0);
+    expect(status.list.names.length).toBeGreaterThan(0);
+    expect(status.proposal).toBeNull();
+    expect(status.last).toBeNull();
+    const send = (method: string, path: string, body: object) => fetch(`${BASE}${path}`, {
+      method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const apply = await send('POST', '/api/prompt-controls/names/apply', { accept: ['not-an-item'] });
+    expect(apply.status).toBe(409);
+    expect(((await apply.json()) as any).error).toBe('no_proposal');
+    const undo = await send('POST', '/api/prompt-controls/names/undo', {});
+    expect(undo.status).toBe(409);
+    expect(((await undo.json()) as any).error).toBe('nothing_to_undo');
+    const refused = await send('PUT', '/api/prompt-controls/names', { text: 'Nado → Nado' });
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as any).error).toBe('invalid_list');
+    expect((await json('/api/prompt-controls/names')).list.updated_at).toBeNull();
+  });
+
   it('returns preserved Ask history without generating placeholder answers', async () => {
     const history = await json('/api/ask/history');
     expect(Array.isArray(history.history)).toBe(true);

@@ -11,6 +11,8 @@ import './topics.css';
 type Claim = {
   event_id: string;
   evidence_quote?: string;
+  /** Names corrected from the transcript's spelling; the quote keeps the transcript's. */
+  spelling?: Array<{ wrong: string; right: string }>;
   position: number;
   text: string;
   primary_category: string;
@@ -204,6 +206,7 @@ export function TopicDetail() {
                 <article data-testid="topic-claim" id={`claim-${claim.event_id}-${claim.position}`} className={`mb-3 scroll-mt-24 border-b border-[var(--line)] pb-3 transition-shadow last:mb-0 last:border-0 last:pb-0 ${cited?.ref === `${claim.event_id}:${claim.position}` ? 'rounded-[4px] shadow-[0_0_0_2px_var(--brass)]' : ''}`} data-cited={cited?.ref === `${claim.event_id}:${claim.position}` ? 'true' : undefined} key={`${claim.event_id}-${claim.position}`}>
                   {newRefs.has(`${claim.event_id}:${claim.position}`) ? <p className="mb-1 font-mono text-[10.5px] tracking-[0.06em] text-[var(--accent-text)] uppercase" data-testid="topic-claim-new">New since you read</p> : null}
                   <p className="mb-[7px] font-serif text-[15px] leading-relaxed text-pretty text-foreground">{claim.text}</p>
+                  {claim.spelling?.length ? <p className="mb-1.5 font-mono text-[11px] text-dim" data-testid="topic-claim-spelling">Spelling corrected: {claim.spelling.map((pair) => `${pair.wrong} → ${pair.right}`).join(', ')}. Quotes keep the transcript's spelling.</p> : null}
                   {claim.evidence_quote ? <details className="mb-2 text-[13px] text-muted-foreground"><summary className="cursor-pointer">Supporting passage</summary><blockquote className="mt-2 border-l-2 border-[var(--brass)] pl-3">{claim.evidence_quote}</blockquote></details> : null}
                   <Link to={`/sources/${encodeURIComponent(claim.source_id)}`} className="mb-2 inline-block font-mono text-[11.5px] text-[var(--accent-text)] underline decoration-[var(--line-strong)] underline-offset-2 hover:decoration-current">Read retained source</Link>
                   {claim.source_url ? <a href={claim.source_url} target="_blank" rel="noreferrer" aria-label={`Open original source for ${claimSpeaker(claim)}`} className="block no-underline"><Provenance source={claimSpeaker(claim)} kind={sourceKind(claim.source_type)} when={formatDate(claim.subject_date)} /></a> : <Provenance source={claimSpeaker(claim)} kind={sourceKind(claim.source_type)} when={formatDate(claim.subject_date)} />}

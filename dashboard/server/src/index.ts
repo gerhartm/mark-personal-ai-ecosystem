@@ -77,7 +77,7 @@ import {
 } from './name-corrections.js';
 import { applyRepairs, repairsStatus, undoRepairs } from './text-repairs.js';
 import { discardTrial, queueTrial, startTrialWorker, TrialError, trialStatus } from './extraction-trial.js';
-import { FeedError, feedOverview, reconcileFeed, saveFeedSettings, startFeedWorker, startSend, tickOnSite } from './transcript-feed.js';
+import { FeedError, feedOverview, reconcileFeed, saveFeedSettings, setSkipped, startFeedWorker, startSend, tickOnSite } from './transcript-feed.js';
 import { queueTopicAnalysis, startTopicAnalysisWorker, topicAnalysisBusy, topicAnalysisStatus } from './topic-analysis-job.js';
 import { AiConfigurationError, aiConnection, OPENAI_CODE, saveAiRoutes, testAiRoute } from './ai-client.js';
 import { TopicOrganizationError, activeOrganizationV2, classifyHermesFailure, failureText, canUndoRebuild, estimateRebuildCalls, listRounds, liveClaimRefs, tidySummary, tidyTopics, undoTidy, undoTopicRebuild } from './topic-organization.js';
@@ -588,6 +588,13 @@ app.post('/api/feed/send', async (req, reply) => {
     return reply.code(202).send(await startSend(actor, req.body));
   } catch (error) {
     return feedFailure(reply, error, 'The episodes could not be sent.');
+  }
+});
+app.post('/api/feed/skip', async (req, reply) => {
+  try {
+    return await setSkipped(requestActor(req), req.body);
+  } catch (error) {
+    return feedFailure(reply, error, 'The episode could not be skipped.');
   }
 });
 app.post('/api/feed/tick-on-site', async (req, reply) => {

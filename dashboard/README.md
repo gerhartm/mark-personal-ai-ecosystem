@@ -805,13 +805,18 @@ columns A to H, finding each column by its header, and sorts every row:
 | Not finished | Status is not Done |
 | No transcript link | no Google Doc or PDF link |
 | Repeated row | the same video (or, without a video link, the same title) appears higher up |
+| Skipped | Mark chose to keep it off the site |
 | Sent | the feed has sent it and the import has not failed |
 | Already on the site | a source has the same video ID in its link or text, or the same title once case, punctuation and file extensions are ignored, or one title contains the other and the shorter is at least 24 letters |
 | Names to check | column H says "Check:" or "Names check failed" |
 | Ready | everything else |
 
 Send the next 25 takes the first ready rows in sheet order. A row with names
-to check waits until Mark presses Send anyway beside it. Each episode is
+to check waits until Mark presses Send anyway beside it. Any ready or held
+episode can be skipped instead (added 16 December 2026, for episodes that are
+not about crypto): it stays off the site until the skip is undone. Skips are
+kept on the site as `feed.skipped` in `app_settings`, so the sheet is not
+changed. Each episode is
 fetched one at a time: a Google Doc as plain text, a Word document or PDF as
 a file for the document importer (5 MB at most), and added to the Sources
 page's import queue as a transcript titled with the sheet's title, so it
@@ -823,11 +828,12 @@ and can be sent again; a refused key or missing access stops the batch. Every
 and writes YES in column G for each one that became a source, finding the
 row again by its video or title. Already on the site lists the rows the site
 holds whose column G is not YES, with a button that marks them YES. Sends,
-sheet changes and settings are audited (`feed.send`, `feed.tick_on_site`,
-`feed.settings`); the last 600 sent rows are kept as `feed.state` in
+skips, sheet changes and settings are audited (`feed.send`, `feed.skip`,
+`feed.unskip`, `feed.tick_on_site`, `feed.settings`); the last 600 sent rows are kept as `feed.state` in
 `app_settings`. Routes: `GET /api/feed` (`?refresh=1` reads the sheet again),
 `PUT /api/feed/settings` with `{ "sheet" }`, `POST /api/feed/send` with
-`{ "count" }` or `{ "keys" }`, and `POST /api/feed/tick-on-site`.
+`{ "count" }` or `{ "keys" }`, `POST /api/feed/skip` with `{ "key", "skip" }`,
+and `POST /api/feed/tick-on-site`.
 
 ## Deliberate boundaries
 

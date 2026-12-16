@@ -23,8 +23,8 @@ type Feed = {
   items: Item[];
   error: string | null;
   overview: null | {
-    rows: number; ready: number; held: number; on_site: number; sent: number; added: number; not_done: number; no_file: number; repeat: number;
-    next: Row[]; held_rows: Row[]; on_site_rows: Row[];
+    rows: number; ready: number; held: number; on_site: number; sent: number; added: number; not_done: number; no_file: number; repeat: number; skipped: number;
+    next: Row[]; ready_rows: Row[]; held_rows: Row[]; on_site_rows: Row[]; skipped_rows: Row[];
   };
 };
 
@@ -69,6 +69,12 @@ export function TranscriptFeedPanel() {
     }
   };
   const refresh = () => call(`${PATH}?refresh=1`, {}, () => 'Read the sheet again.');
+  const skip = (row: Row, value: boolean) => call(`${PATH}/skip`, { method: 'POST', body: JSON.stringify({ key: row.key, skip: value }) },
+    () => value ? `Skipped “${row.title}”. It stays off the site until you undo it.` : `“${row.title}” can be sent again.`);
+  const skipButton = (row: Row) => (
+    <button type="button" className="ml-2 font-mono text-[11px] text-dim underline underline-offset-2 hover:text-foreground disabled:opacity-50" disabled={sending}
+      onClick={() => skip(row, true)} aria-label={`Skip ${row.title}`}>Skip</button>
+  );
   const overview = data.overview;
   const nextCount = overview ? Math.min(data.batch, overview.ready) : 0;
 
@@ -100,7 +106,7 @@ export function TranscriptFeedPanel() {
         <div className="space-y-3">
           <p className="font-mono text-[11px] leading-relaxed text-muted-foreground" data-testid="feed-counts">
             {plural(overview.ready, 'episode')} ready to send · {overview.held} with names to check · {overview.on_site} already on the site · {overview.sent} sent · {overview.added} marked YES
-            {overview.not_done ? ` · ${overview.not_done} not finished` : ''}{overview.no_file ? ` · ${overview.no_file} without a transcript link` : ''}{overview.repeat ? ` · ${plural(overview.repeat, 'repeated row')}` : ''}
+            {overview.not_done ? ` · ${overview.not_done} not finished` : ''}{overview.no_file ? ` · ${overview.no_file} without a transcript link` : ''}{overview.repeat ? ` · ${plural(overview.repeat, 'repeated row')}` : ''}{overview.skipped ? ` · ${overview.skipped} skipped` : ''}
           </p>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -118,11 +124,18 @@ export function TranscriptFeedPanel() {
             <button type="button" className="desk-button secondary" disabled={sending} onClick={refresh}>Read the sheet again</button>
           </div>
 
-          {overview.next.length ? (
+          {overview.ready_rows.length ? (
             <details>
-              <summary className="cursor-pointer font-mono text-[11px] text-[var(--accent-text)]">Next to send ({overview.next.length})</summary>
-              <ol className="mt-2 space-y-1 font-serif text-[13px] text-muted-foreground">
-                {overview.next.map((row) => <li key={row.key}>Row {row.row}: {row.title}</li>)}
+              <summary className="cursor-pointer font-mono text-[11px] text-[var(--accent-text)]">Ready to send ({overview.ready_rows.length}; the first {nextCount} go next)</summary>
+              <p className="mt-2 font-mono text-[10.5px] text-dim">Skip an episode to keep it off the site. Skipping changes nothing in the sheet and can be undone below.</p>
+              <ol className="mt-2 space-y-1 font-serif text-[13px] text-muted-foreground" data-testid="feed-ready">
+                {overview.ready_rows.map((row, index) => (
+                  <li key={row.key}>
+                    Row {row.row}: {row.title}
+                    {index < nextCount ? <span className="ml-2 font-mono text-[10.5px] text-[var(--sage)]">next</span> : null}
+                    {skipButton(row)}
+                  </li>
+                ))}
               </ol>
             </details>
           ) : null}
@@ -139,9 +152,25 @@ export function TranscriptFeedPanel() {
                       onClick={() => call(`${PATH}/send`, { method: 'POST', body: JSON.stringify({ keys: [row.key] }) }, () => `Sending “${row.title}”.`)}>
                       Send anyway
                     </button>
+                    {skipButton(row)}
                   </li>
                 ))}
               </ul>
+            </details>
+          ) : null}
+
+          {overview.skipped_rows.length ? (
+            <details>
+              <summary className="cursor-pointer font-mono text-[11px] text-[var(--accent-text)]">Skipped ({overview.skipped_rows.length})</summary>
+              <ol className="mt-2 space-y-1 font-serif text-[13px] text-muted-foreground" data-testid="feed-skipped">
+                {overview.skipped_rows.map((row) => (
+                  <li key={row.key}>
+                    Row {row.row}: {row.title}
+                    <button type="button" className="ml-2 font-mono text-[11px] text-[var(--accent-text)] underline underline-offset-2 disabled:opacity-50" disabled={sending}
+                      onClick={() => skip(row, false)} aria-label={`Undo skipping ${row.title}`}>Undo</button>
+                  </li>
+                ))}
+              </ol>
             </details>
           ) : null}
 

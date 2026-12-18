@@ -1395,3 +1395,12 @@ This is an append-only operational record. Newest entries go at the bottom. Neve
 - Verification at 23:12 UTC: kernel 6.8.0-155-generic; no failed systemd units; the 8 GiB swap file active; `cloudflared` active; the same ten containers running as before; the dashboard's loopback health check ok with media available; no restart pending.
 - Not done: the 97 package updates the login message lists (8 of them security updates) and the offered 26.04 release upgrade are left for a separate, planned change. `coolify-realtime` is still to be looked into.
 - Rollback: none needed. If the new kernel misbehaves, 6.8.0-147 can be chosen from the boot menu in the netcup console.
+
+## 2026-12-18 UTC: Package updates installed; coolify-realtime found absent
+
+- Operator: Mark, with Claude preparing the steps. Done after the reboot and after the five sample analysis pages had finished, with no job running.
+- Before: a database copy, `pre-updates-20261218T232004Z` in the dashboard's backups folder, taken at 23:20:04 UTC with the RUNBOOK's Python method (its check output was not captured).
+- `coolify-realtime`: `docker start` and `docker inspect` both reported no such container, so it does not exist on the host rather than being stopped. It only drives live updates in Coolify's own pages; Intel Desk, Hermes and OpenViking do not use it. It is left absent for now, and the RUNBOOK's checks expect five Coolify containers until it is recreated.
+- Updates: `apt-get upgrade`, keeping existing configuration files and with needrestart only listing services, installed the pending updates except one package that it held back. Docker Engine went from 29.7.0 to 29.10.2 (with the Compose plugin and systemd updates among the rest); restarting Docker restarted every container.
+- Verification: Docker 29.10.2; the same containers running as before; the dashboard's loopback health check ok with media available; no failed units; no restart pending. needrestart deferred restarts of dbus, systemd-logind, ModemManager, upower and unattended-upgrades, which pick up the new libraries at the next reboot.
+- Rollback: none needed; the database copy above is the recovery point taken just before.

@@ -50,7 +50,7 @@ Healthy current-state expectations:
 - No failed systemd units.
 - Root SSH is key-only and password authentication is off.
 - UFW is active.
-- All six Coolify platform containers are running and healthy.
+- The five Coolify platform containers (`coolify`, `coolify-db`, `coolify-redis`, `coolify-proxy` and `coolify-sentinel`) are running and healthy. `coolify-realtime` was not present on 18 December 2026; it only drives live updates in Coolify's own pages, and nothing else uses it.
 - Hermes is running with its dashboard bound only to `127.0.0.1:9119`.
 - No Hermes listener exists on the server's public address, and TCP `8642` is closed.
 
@@ -80,7 +80,7 @@ curl -I --max-time 10 http://127.0.0.1:8000
 
 Expected:
 
-- `coolify`, `coolify-db`, `coolify-redis`, `coolify-realtime`, `coolify-proxy`, and `coolify-sentinel` are running.
+- `coolify`, `coolify-db`, `coolify-redis`, `coolify-proxy`, and `coolify-sentinel` are running (`coolify-realtime` too, once it is recreated; it was absent on 18 December 2026).
 - Health-capable containers become healthy.
 - Local HTTP returns a redirect to the login/setup flow.
 

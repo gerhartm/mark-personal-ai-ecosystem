@@ -815,17 +815,24 @@ Compatibility review (16 December 2026):
 
 Before pressing Switch, take a consistent copy of the database. Undo in the
 panel is the normal way back; the copy is for a failure the panel cannot undo.
-Check that `sqlite3` is installed first (`command -v sqlite3`):
+The host has no `sqlite3` command, so the copy uses Python's built-in SQLite
+backup, the same method the release helper uses for its own pre-release copy:
 
 ```bash
 ts=$(date -u +%Y%m%dT%H%M%SZ)
 install -d -m 700 /srv/mark-v2/crypto-dashboard/backups/pre-reextract-switch-$ts
-sqlite3 /srv/mark-v2/crypto-dashboard/data/crypto-intelligence.db \
-  ".backup '/srv/mark-v2/crypto-dashboard/backups/pre-reextract-switch-$ts/crypto-intelligence.db'"
-sqlite3 /srv/mark-v2/crypto-dashboard/backups/pre-reextract-switch-$ts/crypto-intelligence.db "PRAGMA quick_check;"
+python3 - /srv/mark-v2/crypto-dashboard/backups/pre-reextract-switch-$ts/crypto-intelligence.db <<'EOF'
+import sqlite3, sys
+with sqlite3.connect('file:/srv/mark-v2/crypto-dashboard/data/crypto-intelligence.db?mode=ro', uri=True) as db:
+    with sqlite3.connect(sys.argv[1]) as copy:
+        db.backup(copy)
+        print(copy.execute('PRAGMA quick_check').fetchone()[0])
+EOF
 ```
 
-Expected result: `ok`. After the switch, the source page of a switched source
+Expected result: `ok`. Switch waits while Topics is filing new claims, which
+can take a few minutes after a large import; it goes through between filing
+runs. After the switch, the source page of a switched source
 lists only the new claims, `GET /api/brief` reports `replaced_claims`, and
 `PRAGMA integrity_check` and `PRAGMA foreign_key_check` stay clean. Then
 rebuild Topics; filing new claims into the old topics waits until then.

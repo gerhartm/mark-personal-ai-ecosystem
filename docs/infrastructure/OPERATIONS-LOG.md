@@ -1386,3 +1386,12 @@ This is an append-only operational record. Newest entries go at the bottom. Neve
 - Checked on the live site at 18:59 UTC, after Mark signed in again (the session had passed its 12 hours): the largest Stablecoins topics are specific and named (for example "Sebastien Derivaux: Stablecoin growth needs utility, while RWA reserves need buffers", 15 claims from 6 sources); Lighter and Pump.fun are spelled right in topic titles; search finds the corrected claim "Santi argued that bringing Cobie into Coinbase…", and "Kobe" remains only inside verbatim transcript quotes, which corrections never change. About 120 titles credit "guests", "a guest" or "a speaker" rather than a name.
 - Analysis pages: the six pages written before the rebuild belong to topics that no longer exist; all 542 topics now show no analysis page until one is written.
 - Rollback: Undo last rebuild restores the Topics from before it.
+
+## 2026-12-18 UTC: Server rebooted for pending updates
+
+- Operator: Mark, with Claude preparing the steps. Done after the re-extraction, the Topics rebuild and the docs release had finished.
+- Before: the pending restart was for `libc6`, `linux-image-6.8.0-155-generic`, `linux-base` and `dbus`, on kernel 6.8.0-147. Running containers: `coolify`, `coolify-db`, `coolify-proxy`, `coolify-redis`, `coolify-sentinel`, `crypto-auth`, `crypto-dashboard`, `forkedbrain`, Hermes and OpenViking. `coolify-realtime`, which the quick health check expects, was already not running.
+- 23:08:55 UTC: `reboot`. The public health endpoint of the Crypto dashboard answered ok about a minute later.
+- Verification at 23:12 UTC: kernel 6.8.0-155-generic; no failed systemd units; the 8 GiB swap file active; `cloudflared` active; the same ten containers running as before; the dashboard's loopback health check ok with media available; no restart pending.
+- Not done: the 97 package updates the login message lists (8 of them security updates) and the offered 26.04 release upgrade are left for a separate, planned change. `coolify-realtime` is still to be looked into.
+- Rollback: none needed. If the new kernel misbehaves, 6.8.0-147 can be chosen from the boot menu in the netcup console.

@@ -209,13 +209,6 @@ export function getEvent(id: string) {
 
   const pins = all('SELECT pin_key, mode, summary, model, created_at FROM pin_summaries WHERE event_id = ?', id);
 
-  const quiz = all(
-    `SELECT q.id, q.question_text, q.question_type, q.category, q.session_id
-       FROM quiz_event_links l JOIN quiz_questions q ON q.id = l.owner_id
-      WHERE l.owner_type = 'question' AND l.event_id = ?`,
-    id,
-  );
-
   const themes = all(
     'SELECT t.id, t.title, te.position FROM theme_events te JOIN themes t ON t.id = te.theme_id WHERE te.event_id = ?',
     id,
@@ -233,7 +226,7 @@ export function getEvent(id: string) {
   const presentation = eventPresentation({ ...event, insights, editorial });
   // A claim replaced when its source was read again still opens, and says so.
   const replaced = replacedAt(id);
-  return { ...event, editorial, replaced, source, insights, tags, secondary, entities, dates, connections, notes, pins, quiz, themes, media, related, presentation };
+  return { ...event, editorial, replaced, source, insights, tags, secondary, entities, dates, connections, notes, pins, themes, media, related, presentation };
 }
 
 /** The preserved relatedness rule: two or more shared entities. */
@@ -623,9 +616,6 @@ export function brief() {
       `SELECT count(*) c FROM events e WHERE NOT EXISTS (SELECT 1 FROM note_revisions n WHERE n.event_id = e.id) AND ${notReplaced('e.id')}`,
     )!.c,
     outsideTheme: counts.events - themeCoverage,
-    neverQuizzed: one<{ c: number }>(
-      `SELECT count(*) c FROM events e WHERE e.id NOT IN (SELECT event_id FROM quiz_event_links) AND ${notReplaced('e.id')}`,
-    )!.c,
     unresolvedConnections: one<{ c: number }>(
       'SELECT count(*) c FROM event_connections WHERE resolved = 0',
     )!.c,
@@ -810,33 +800,6 @@ export function getDraft(id: string) {
     id,
   );
   return { ...draft, revisions };
-}
-
-export function listQuizSessions() {
-  return all(
-    `SELECT s.*, (SELECT count(*) FROM quiz_questions q WHERE q.session_id = s.id) AS questions,
-            (SELECT count(*) FROM quiz_answers a WHERE a.session_id = s.id) AS answers
-       FROM quiz_sessions s ORDER BY s.created_at DESC`,
-  );
-}
-
-export function getQuizSession(id: string) {
-  const session = one('SELECT * FROM quiz_sessions WHERE id = ?', id);
-  if (!session) return null;
-  const questions = all(
-    'SELECT * FROM quiz_questions WHERE session_id = ? ORDER BY question_number',
-    id,
-  ).map((q) => ({
-    ...q,
-    answer: one('SELECT * FROM quiz_answers WHERE question_id = ?', q.id) ?? null,
-    events: all(
-      `SELECT l.event_id, e.summary, e.primary_category FROM quiz_event_links l
-         LEFT JOIN events e ON e.id = l.event_id
-        WHERE l.owner_type='question' AND l.owner_id = ? ORDER BY l.position`,
-      q.id,
-    ),
-  }));
-  return { ...session, questions };
 }
 
 export function listConversations() {

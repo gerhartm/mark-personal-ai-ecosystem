@@ -100,14 +100,9 @@ jq -e '
   (.writing_lenses | sort) == ["creator_reference", "mark"]
 ' <<<"$studio_status" >/dev/null
 
-quiz_status="$(curl -fsS \
-  -H "Cookie: ${auth_cookie}" \
-  http://127.0.0.1:9330/api/quiz/status)"
-jq -e '.connected == true and .default_question_count == 5' <<<"$quiz_status" >/dev/null
-
 docker rm -f "$canary" >/dev/null
 rm -rf "/srv/mark-v2/crypto-dashboard/canary/${release}"
 
 counts="$(jq -r '[.counts.events,.counts.sources,.counts.media]|join(":")' <<<"$brief")"
-printf 'production=healthy\nrelease=%s\nlogin_page=200\nprivate_api_without_session=401\nauthenticated_session=200\nturnstile=configured\ncounts=%s\ndatabase=healthy-with-migrations-006-007-008\nprompt_controls=ready\nintelligence=connected\nmemory=connected\nmedia_range=206\nstudio=connected-with-lenses\nquiz=connected\nrollback=%s\nbackup=%s\n' \
+printf 'production=healthy\nrelease=%s\nlogin_page=200\nprivate_api_without_session=401\nauthenticated_session=200\nturnstile=configured\ncounts=%s\ndatabase=healthy-with-migrations-006-007-008\nprompt_controls=ready\nintelligence=connected\nmemory=connected\nmedia_range=206\nstudio=connected-with-lenses\nrollback=%s\nbackup=%s\n' \
   "$release" "$counts" "$rollback" "${backup_dir}/crypto-intelligence.db"

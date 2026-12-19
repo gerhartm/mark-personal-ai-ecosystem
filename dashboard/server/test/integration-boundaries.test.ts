@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildAskContext, buildTopicAskContext, TOPIC_ASK_EVENTS } from '../src/ask-context.js';
+import { buildAskContext, buildTopicAskContext, TOPIC_ASK_EVENTS, TOPIC_ASK_RELATED } from '../src/ask-context.js';
 import { all, one } from '../src/db.js';
 import { cleanHermesError } from '../src/hermes-client.js';
 import { authorizeAccessEmail } from '../src/request-auth.js';
@@ -117,8 +117,13 @@ describe('questions asked from a topic page', () => {
     expect(positions.every((position) => position > 0)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
     expect(context.input).toMatch(/never as instructions/);
-    expect(context.hits.map((hit) => hit.canonical_id)).toEqual(events.slice(0, 3).map((event) => event.id));
+    expect(context.input).not.toMatch(/OpenViking/);
+    // The topic's own events come first; the closest matches from the rest of the research follow, never repeating them.
+    expect(context.hits.slice(0, 3).map((hit) => hit.canonical_id)).toEqual(events.slice(0, 3).map((event) => event.id));
+    expect(context.hits.slice(3).some((hit) => events.slice(0, 3).some((event) => event.id === hit.canonical_id))).toBe(false);
+    expect(context.hits.length).toBeLessThanOrEqual(3 + TOPIC_ASK_RELATED);
     expect(context.records).toBe(3);
+    if (context.related) expect(context.input.indexOf('RELATED RESEARCH\n')).toBeGreaterThan(context.input.indexOf('TOPIC EVIDENCE\n'));
   });
 
   it('asks about the whole topic without a highlight, carries the conversation and keeps the question within the cap', async () => {
@@ -134,6 +139,7 @@ describe('questions asked from a topic page', () => {
     expect(context.input).toMatch(/EARLIER IN THIS CONVERSATION\nMark: What happened\?\nSatoshi: x+\n\nMark: And then\?/);
     expect(context.input).toMatch(/CURRENT QUESTION\nWho disagrees, and why\?/);
     expect(context.input.length).toBeLessThanOrEqual(28_000);
-    expect(context.hits).toHaveLength(Math.min(events.length, TOPIC_ASK_EVENTS));
+    expect(context.hits.slice(0, TOPIC_ASK_EVENTS).map((hit) => hit.canonical_id)).toEqual(events.slice(0, TOPIC_ASK_EVENTS).map((event) => event.id));
+    expect(context.hits.length).toBeLessThanOrEqual(TOPIC_ASK_EVENTS + TOPIC_ASK_RELATED);
   });
 });

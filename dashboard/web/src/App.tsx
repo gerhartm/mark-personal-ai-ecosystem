@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useState } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { Shell } from './components/Shell';
 import { Skeleton } from './components/primitives';
 import { Topics } from './screens/Topics';
@@ -11,6 +11,7 @@ import { Sources, RetainedSource } from './screens/Sources';
 import { SavedWork, LegacySavedWork } from './screens/SavedWork';
 import { ControlCenter } from './screens/ControlCenter';
 import { Login, SessionChecking, WorkspaceOpening } from './screens/Login';
+import { useQuery } from './lib/api';
 import './styles/login.css';
 
 type SessionState = 'checking' | 'authenticated' | 'unauthenticated' | 'opening' | 'unavailable';
@@ -75,6 +76,8 @@ export default function App() {
           <Route path="/saved" element={<SavedWork />} />
           <Route path="/saved/:id" element={<LegacySavedWork />} />
           <Route path="/control-center" element={<ControlCenter />} />
+          <Route path="/source/:id" element={<SourceLink />} />
+          <Route path="/event/:id" element={<EventLink />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
@@ -84,4 +87,21 @@ export default function App() {
 
 function NotFound() {
   return <Navigate to="/" replace />;
+}
+
+/**
+ * Ask answers cite records as /source/<id> and /event/<id>. Both open the
+ * source's page; a claim opens the source it came from.
+ */
+function SourceLink() {
+  const { id = '' } = useParams();
+  return <Navigate to={`/sources/${encodeURIComponent(id)}`} replace />;
+}
+
+function EventLink() {
+  const { id = '' } = useParams();
+  const event = useQuery<{ source_id?: string }>(`/events/${encodeURIComponent(id)}`, [id]);
+  if (event.loading && !event.data) return <Skeleton rows={3} height={48} />;
+  const source = event.data?.source_id;
+  return <Navigate to={source ? `/sources/${encodeURIComponent(source)}` : '/'} replace />;
 }

@@ -27,7 +27,7 @@ function aroundOf(range: Range) {
 
 /**
  * Ask about a topic page. Highlighting text inside `scope` shows an Ask button
- * beside it; the question and Hermes's answer open in a side panel (a bottom
+ * beside it; the question and the answer open in a side panel (a bottom
  * sheet on narrow screens) that keeps the page in view. "Ask about this topic"
  * opens the same panel for the whole topic, or for the current highlight, so
  * it also works from the keyboard. Every answer is saved to Ask history.
@@ -123,7 +123,7 @@ export function TopicAsk({ tag, title, scope }: { tag: string; title: string; sc
       setTurns((current) => current.map((turn, index) => index === current.length - 1 ? { ...turn, answer: reply.answer || reply.message || '', results: reply.results ?? [] } : turn));
       invalidate('/ask/history');
     } catch (failure) {
-      setTurns((current) => current.map((turn, index) => index === current.length - 1 ? { ...turn, error: failure instanceof Error ? failure.message : 'Hermes could not answer that question.' } : turn));
+      setTurns((current) => current.map((turn, index) => index === current.length - 1 ? { ...turn, error: failure instanceof Error ? failure.message : 'The AI could not answer that question.' } : turn));
       setQuestion(asked);
     } finally {
       setBusy(false);

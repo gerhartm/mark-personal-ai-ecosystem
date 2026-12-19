@@ -106,10 +106,5 @@ jq -e '
   (.writing_lenses | sort) == ["creator_reference", "mark"]
 ' <<<"$studio_status" >/dev/null
 
-quiz_status="$(curl -fsS \
-  -H "Cookie: ${auth_cookie}" \
-  http://127.0.0.1:9332/api/quiz/status)"
-jq -e '.connected == true and .default_question_count == 5' <<<"$quiz_status" >/dev/null
-
 counts="$(jq -r '[.counts.events,.counts.sources,.counts.media]|join(":")' <<<"$brief")"
-printf 'canary=healthy\nlogin_page=200\nprivate_api_without_session=401\nauthenticated_session=200\nturnstile=configured\ncounts=%s\ndatabase=healthy-with-migrations-006-007-008\nprompt_controls=ready\ninternal_sync_without_secret=401\nintelligence=connected\nmemory=connected\nstudio=connected-with-lenses\nquiz=connected\npaid_model_calls=0\n' "$counts"
+printf 'canary=healthy\nlogin_page=200\nprivate_api_without_session=401\nauthenticated_session=200\nturnstile=configured\ncounts=%s\ndatabase=healthy-with-migrations-006-007-008\nprompt_controls=ready\ninternal_sync_without_secret=401\nintelligence=connected\nmemory=connected\nstudio=connected-with-lenses\npaid_model_calls=0\n' "$counts"

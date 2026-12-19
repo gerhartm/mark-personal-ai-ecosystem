@@ -17,9 +17,10 @@ primary screens are:
   real stored events and distinct supporting-source reference counts.
 - **Prep:** readable theses, supporting points, evidence, counterarguments, and
   source context generated from a question and selected corpus topics.
-- **Haseeb bot** and **Tarun bot:** tweets and blog posts in Haseeb's or
-  Tarun's voice, written from every Chopping Block episode on the site and the
-  wider research, with checked citations (see "Haseeb and Tarun bots").
+- **Haseeb bot** and **Tarun bot:** Mark's own tweets and blog posts with
+  Haseeb's or Tarun's lines, quirks, expertise and opinions from every Chopping
+  Block episode on the site folded in, the borrowed lines listed under each
+  draft, and checked citations (see "Haseeb and Tarun bots").
 
 **Sources and imports** and **Saved work** are utility links alongside Control
 center. Sources accepts batches of article URLs, pasted text, text/transcript
@@ -755,35 +756,55 @@ the other jobs, without the agent's memory search.
 
 ### Haseeb and Tarun bots
 
-The bots write tweets and blog posts in Haseeb Qureshi's or Tarun Chitra's
-voice from every Chopping Block episode on the site, rather than from a small
-hand-picked reference set (changed 18 December 2026, approved by Mark). An
-episode is any source whose title, label or channel says Chopping Block, so new
-episodes count as soon as they are on the site. Each request:
+The bots draft Mark's own tweets and blog posts on the premise he gives, working
+in Haseeb Qureshi's or Tarun Chitra's actual lines, quirks, expertise and
+opinions from every Chopping Block episode on the site, folded in as Mark's own
+phrasing without credit (Mark's direction on 19 December 2026: the drafts are
+for him to adopt lines and opinions from, and he does not publish them). Until
+then the bots wrote as the creator, and before 18 December they wrote from a
+small hand-picked reference set. An episode is any source whose title, label or
+channel says Chopping Block, so new episodes count as soon as they are on the
+site. Each request:
 
 1. reads the episodes' transcripts from the site's own search copy (the memory
    service only when a source has none), splits them into speaker turns at the
-   `[Name]` labels, and keeps the creator's own turns, cut into passages of whole
-   sentences and without repeats when an episode is stored twice;
+   `[Name]` labels, and keeps the creator's own turns: the longer ones cut into
+   passages of whole sentences, and the short ones from quick exchanges (50 to
+   159 characters, at least eight words) kept as remarks, where his quips
+   usually are, each with the end of what someone else said just before it
+   (`in_reply_to`); repeats are dropped when an episode is stored twice;
 2. picks the passages that best match the subject, no more than three from one
    episode, then one substantial passage from each of the most recent episodes
-   not yet used, so the voice comes through even on a subject the show barely
-   covered (about 14,000 characters in all);
+   not yet used (about 14,000 characters), and the remarks that match the
+   subject or come from the episodes that discussed it most, no more than eight
+   from one episode (about 3,500 characters);
 3. adds the claims the site took from those episodes that match the subject
    (about 8,000 characters) and the wider research on the subject (about 12,000);
 4. sends it to the "Haseeb and Tarun bots" job (`crypto_creators`) with the
    format, tone, length and Mark's page instructions.
 
-The creator's passages are marked `creator_voice`, the episodes' claims
-`show_claim` and the wider research `research`; facts come from the records,
-never from the voice alone. The checks are unchanged: exact count and length,
-no hashtags or emoji, every citation an ID in the evidence and every quote an
-exact excerpt, with one correction before a draft is refused. A transcript turn
-counts only when its label is the creator's first or full name, so an episode
-whose speakers are labelled "Speaker 0" and "Speaker 1" adds nothing until its
-names are matched. The bot page shows how many episodes have the creator's own
-words (`GET /api/creator/material?creator=Haseeb`). Revision 0 of a draft is
-credited to the model that wrote it, such as `OpenAI gpt-6.2-astra`.
+The creator's words are marked `creator_voice` (`passages` and `remarks`), the
+episodes' claims `show_claim` and the wider research `research`; facts come from
+the records, never from the voice alone. The instructions ask for the post to
+carry his memorable lines (word for word or lightly adapted), the opinions he
+actually holds as the post's own position, and his expertise: Haseeb's way of
+arguing, and Tarun's technical, quantitative framing. His own work, such as a
+paper he wrote, counts as his opinion. The tone presets shape how a draft sounds
+without replacing his phrasing.
+
+Each output lists the lines it borrowed (`borrowed`: the record, his exact
+words and how the post used them): at least one per tweet, and two, three or
+four per short, medium or long blog post. The page shows them under each draft
+as "Lines from Haseeb" or "Lines from Tarun". The checks: exact count and
+length, no hashtags or emoji, every citation an ID in the evidence and every
+quote an exact excerpt, every borrowed line the creator's exact words from his
+passages or remarks (never from `in_reply_to`), with one correction before a
+draft is refused. A transcript turn counts only when its label is the creator's
+first or full name, so an episode whose speakers are labelled "Speaker 0" and
+"Speaker 1" adds nothing until its names are matched. The bot page shows how
+many episodes have the creator's own words
+(`GET /api/creator/material?creator=Haseeb`). Revision 0 of a draft is credited
+to the model that wrote it, such as `OpenAI gpt-6.2-astra`.
 
 ### AI connection
 

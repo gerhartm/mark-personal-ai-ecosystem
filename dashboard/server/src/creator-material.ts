@@ -6,10 +6,10 @@ import { eventRecord } from './studio.js';
 /**
  * Material for the Haseeb and Tarun bots: every Chopping Block episode on the
  * site. Each request searches the episodes' transcripts for the creator's own
- * words on the subject, plus the claims the site took from those episodes, so a
- * draft is written from what Haseeb or Tarun actually said on the show rather
- * than from a small hand-picked reference set. New episodes count as soon as
- * they are on the site.
+ * words on the subject (longer passages, and the short remarks from quick
+ * exchanges where his quips usually are), plus the claims the site took from
+ * those episodes, so Mark's draft can fold in what Haseeb or Tarun actually said
+ * on the show. New episodes count as soon as they are on the site.
  */
 
 export const CREATORS = {
@@ -21,6 +21,8 @@ export type CreatorName = keyof typeof CREATORS;
 export type Turn = { speaker: string; text: string };
 export type Episode = { source_id: string; title: string; captured_at: string; content: string };
 export type Passage = { source_id: string; title: string; captured_at: string; text: string };
+/** A short line of his from a quick exchange, with what someone else said just before it. */
+export type Remark = Passage & { in_reply_to?: string };
 
 /** A speaker label alone on its line, like "[Haseeb]", "[Tarun Chitra]" or "[Speaker 2]". */
 const LABEL = /^\[((?:[A-Z][\p{L}.'’-]*)(?: [A-Z][\p{L}.'’-]*){0,3}|Speaker \d+)\]$/u;
@@ -28,6 +30,10 @@ const LABEL = /^\[((?:[A-Z][\p{L}.'’-]*)(?: [A-Z][\p{L}.'’-]*){0,3}|Speaker 
 const CUE = /\[[a-z][^\]\n]{0,60}\]/g;
 const PASSAGE_CHARS = 1_200;
 const MIN_PASSAGE = 160;
+/** Shorter turns are remarks: long enough to say something (50 characters, 8 words), too short to be a passage. */
+const MIN_REMARK = 50;
+const MIN_REMARK_WORDS = 8;
+const REPLY_CONTEXT = 160;
 
 /** Splits a transcript into speaker turns, joining consecutive turns by the same speaker. */
 export function speakerTurns(content: string): Turn[] {
@@ -91,6 +97,40 @@ export function creatorPassages(episodes: Episode[], creator: CreatorName): Pass
   return passages;
 }
 
+/** The end of a turn, at most about `maximum` characters, starting at a word. */
+function tail(text: string, maximum: number) {
+  if (text.length <= maximum) return text;
+  const cut = text.slice(-maximum);
+  return `…${cut.slice(cut.indexOf(' ') + 1)}`;
+}
+
+/**
+ * The creator's short turns in quick exchanges, where quips usually are. A turn
+ * under the passage length was dropped before 19 Dec 2026; each remark now
+ * keeps the end of what another speaker said just before it, so it makes sense
+ * on its own.
+ */
+export function creatorRemarks(episodes: Episode[], creator: CreatorName): Remark[] {
+  const seen = new Set<string>();
+  const remarks: Remark[] = [];
+  for (const episode of episodes) {
+    const turns = speakerTurns(episode.content);
+    turns.forEach((turn, index) => {
+      if (!isCreator(turn.speaker, creator)) return;
+      const text = turn.text;
+      if (text.length < MIN_REMARK || text.length >= MIN_PASSAGE || text.split(/\s+/).length < MIN_REMARK_WORDS) return;
+      const key = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+      if (seen.has(key)) return;
+      seen.add(key);
+      const before = turns[index - 1];
+      const remark: Remark = { source_id: episode.source_id, title: episode.title, captured_at: episode.captured_at, text };
+      if (before && !isCreator(before.speaker, creator)) remark.in_reply_to = tail(before.text, REPLY_CONTEXT);
+      remarks.push(remark);
+    });
+  }
+  return remarks;
+}
+
 const STOP_WORDS = new Set(`the and for are but not you all any can has have had was were why how what when where who whom whose
 will with from about this that these those into than then them they their there here just like more most much many some such very
 really also only over under does did doing done should would could its our out own same she his her him one two get got make made
@@ -147,6 +187,41 @@ export function choosePassages(passages: Passage[], focus: string, budget = 14_0
     take(item.index);
   }
   return [...chosen].sort((a, b) => a - b).map((index) => passages[index]);
+}
+
+/** The episodes whose passages match the request, best first (by their best passage). */
+export function episodeRanks(passages: Passage[], focus: string) {
+  const score = scorer(passages.map((passage) => passage.text), searchTerms(focus));
+  const best = new Map<string, number>();
+  passages.forEach((passage, index) => {
+    const value = score(index);
+    if (value > (best.get(passage.source_id) ?? 0)) best.set(passage.source_id, value);
+  });
+  return new Map([...best.entries()].sort((a, b) => b[1] - a[1]).map(([sourceId], rank) => [sourceId, rank]));
+}
+
+/**
+ * Picks his remarks for one request: those that match the request first, then
+ * the ones from the episodes that discussed it most, since a quip in the middle
+ * of the right conversation rarely repeats its words. At most eight from one
+ * episode, until the budget is spent.
+ */
+export function chooseRemarks(remarks: Remark[], focus: string, ranks: Map<string, number>, budget = 3_500): Remark[] {
+  const score = scorer(remarks.map((remark) => remark.text), searchTerms(focus));
+  const ranked = remarks.map((remark, index) => ({ remark, index, score: score(index), rank: ranks.get(remark.source_id) ?? Number.MAX_SAFE_INTEGER }))
+    .filter((item) => item.score > 0 || ranks.has(item.remark.source_id))
+    .sort((a, b) => b.score - a.score || a.rank - b.rank || b.remark.captured_at.localeCompare(a.remark.captured_at) || a.index - b.index);
+  const chosen = new Set<number>();
+  const perEpisode = new Map<string, number>();
+  let size = 0;
+  for (const item of ranked) {
+    const length = item.remark.text.length + (item.remark.in_reply_to?.length ?? 0) + 30;
+    if (size + length > budget || (perEpisode.get(item.remark.source_id) ?? 0) >= 8) continue;
+    chosen.add(item.index);
+    size += length;
+    perEpisode.set(item.remark.source_id, (perEpisode.get(item.remark.source_id) ?? 0) + 1);
+  }
+  return [...chosen].sort((a, b) => a - b).map((index) => remarks[index]);
 }
 
 /** Every Chopping Block episode on the site, newest first, matched by its title, label or channel. */
@@ -219,27 +294,37 @@ export type VoiceRecord = {
   captured_at: string;
   speaker: string;
   passages: string[];
+  /** His short lines; `in_reply_to` is someone else's words, never his. */
+  remarks: Array<{ text: string; in_reply_to?: string }>;
 };
+
+/** Only his own words in a voice record, for checking that a borrowed line is really his. */
+export const creatorWords = (record: Pick<VoiceRecord, 'passages' | 'remarks'>) =>
+  [...(record.passages ?? []), ...(record.remarks ?? []).map((remark) => remark.text)].join('\n');
 
 /** Everything the bot writes from for one request: the creator's words, the show's claims, and how many episodes they came from. */
 export async function creatorMaterial(creator: CreatorName, focus: string) {
   const episodes = await choppingBlockEpisodes();
   const passages = creatorPassages(episodes, creator);
   const chosen = choosePassages(passages, focus);
+  const remarks = chooseRemarks(creatorRemarks(episodes, creator), focus, episodeRanks(passages, focus));
   const bySource = new Map<string, VoiceRecord>();
-  for (const passage of chosen) {
-    const record = bySource.get(passage.source_id) ?? {
-      id: passage.source_id,
+  const recordFor = (item: Passage) => {
+    const record = bySource.get(item.source_id) ?? {
+      id: item.source_id,
       kind: 'source' as const,
       context_role: 'creator_voice' as const,
-      title: passage.title,
-      captured_at: passage.captured_at,
+      title: item.title,
+      captured_at: item.captured_at,
       speaker: CREATORS[creator].fullName,
       passages: [],
+      remarks: [],
     };
-    record.passages.push(passage.text);
-    bySource.set(passage.source_id, record);
-  }
+    bySource.set(item.source_id, record);
+    return record;
+  };
+  for (const passage of chosen) recordFor(passage).passages.push(passage.text);
+  for (const remark of remarks) recordFor(remark).remarks.push(remark.in_reply_to ? { text: remark.text, in_reply_to: remark.in_reply_to } : { text: remark.text });
   const voice = [...bySource.values()];
   const claims = showClaims(episodes.map((episode) => episode.source_id), focus);
   return {

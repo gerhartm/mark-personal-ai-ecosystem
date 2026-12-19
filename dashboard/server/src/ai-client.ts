@@ -111,6 +111,17 @@ const USAGE_DAYS = 30;
 /** Waiting between checks on a background answer, the longest an answer may stay queued, and per-job time limits. */
 export const openAITiming = { pollMs: 4_000, queuedLimitMs: 5 * 60_000, httpTimeoutMs: 60_000 };
 const OPENAI_TIME_LIMIT: Record<string, number> = { crypto_claims: 15 * 60_000, crypto_topics: 25 * 60_000, crypto_analysis: 30 * 60_000, crypto_creators: 5 * 60_000, crypto_ask: 3 * 60_000 };
+/** Jobs a person waits on, checked every second instead of every four, so an answer shows soon after it is ready (Ask, 18 Dec 2026, approved by Mark). */
+const QUICK_POLL_MS: Record<string, number> = { crypto_ask: 1_000 };
+
+/**
+ * The wait before checking a background answer again. After a failed check it
+ * is the normal pace, so a short network drop is ridden out as before.
+ */
+export function pollDelay(task?: string, networkErrors = 0) {
+  const quick = task ? QUICK_POLL_MS[task] : undefined;
+  return quick === undefined || networkErrors > 0 ? openAITiming.pollMs : Math.min(quick, openAITiming.pollMs);
+}
 
 export class AiConfigurationError extends Error {
   constructor(message: string) {
@@ -269,7 +280,7 @@ export async function generate(input: string, options: AiGenerationOptions): Pro
   const model = route.model ?? DEFAULT_ROUTE.model;
   const reasoning = route.reasoning ?? DEFAULT_ROUTE.reasoning;
   try {
-    const answer = await generateWithOpenAI(input, { instructions: options.instructions ?? [], model, reasoning, timeoutMs: OPENAI_TIME_LIMIT[options.task] ?? 20 * 60_000 });
+    const answer = await generateWithOpenAI(input, { instructions: options.instructions ?? [], model, reasoning, timeoutMs: OPENAI_TIME_LIMIT[options.task] ?? 20 * 60_000, task: options.task });
     recordUsage(options.task, { ok: true, via: 'openai', model, seconds: (Date.now() - started) / 1000, ...answer.usage });
     return answer.text;
   } catch (error) {
@@ -368,7 +379,7 @@ export function outputText(response: OpenAIResponse) {
 export const JSON_REQUEST = 'Answer with the JSON object the instructions describe.';
 export const withJsonRequest = (input: string) => (/json/i.test(input) ? input : `${input}\n\n${JSON_REQUEST}`);
 
-export async function generateWithOpenAI(input: string, options: { instructions: string[]; model: string; reasoning: string; timeoutMs: number }) {
+export async function generateWithOpenAI(input: string, options: { instructions: string[]; model: string; reasoning: string; timeoutMs: number; task?: string }) {
   const started = Date.now();
   const created = await openAIRequest<OpenAIResponse>('/responses', {
     method: 'POST',
@@ -391,7 +402,7 @@ export async function generateWithOpenAI(input: string, options: { instructions:
       await openAIRequest(`/responses/${created.id}/cancel`, { method: 'POST' }).catch(() => undefined);
       throw new Error(`OpenAI request timeout: no answer after ${Math.round(elapsed / 60_000)} minutes (${response.status}).`);
     }
-    await pause(openAITiming.pollMs);
+    await pause(pollDelay(options.task, networkErrors));
     try {
       response = await openAIRequest<OpenAIResponse>(`/responses/${created.id}`, { method: 'GET' });
       networkErrors = 0;

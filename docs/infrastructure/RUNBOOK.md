@@ -50,7 +50,7 @@ Healthy current-state expectations:
 - No failed systemd units.
 - Root SSH is key-only and password authentication is off.
 - UFW is active.
-- All six Coolify platform containers are running and healthy.
+- The five Coolify platform containers (`coolify`, `coolify-db`, `coolify-redis`, `coolify-proxy` and `coolify-sentinel`) are running and healthy. `coolify-realtime` was not present on 18 December 2026; it only drives live updates in Coolify's own pages, and nothing else uses it.
 - Hermes is running with its dashboard bound only to `127.0.0.1:9119`.
 - No Hermes listener exists on the server's public address, and TCP `8642` is closed.
 
@@ -80,7 +80,7 @@ curl -I --max-time 10 http://127.0.0.1:8000
 
 Expected:
 
-- `coolify`, `coolify-db`, `coolify-redis`, `coolify-realtime`, `coolify-proxy`, and `coolify-sentinel` are running.
+- `coolify`, `coolify-db`, `coolify-redis`, `coolify-proxy`, and `coolify-sentinel` are running (`coolify-realtime` too, once it is recreated; it was absent on 18 December 2026).
 - Health-capable containers become healthy.
 - Local HTTP returns a redirect to the login/setup flow.
 
@@ -309,6 +309,8 @@ Rollback: `hermes config unset auxiliary.crypto_topics` (and the same for `crypt
 Approved by Mark on 12 November 2026 as a deliberate exception to "Hermes is the single central brain": the Crypto site may call OpenAI directly for its long batch jobs, topic sorting (`crypto_topics`) and analysis pages (`crypto_analysis`). Measured reason: Hermes ends any one-off answer that shows no progress for 60 seconds (above), which forced medium reasoning, small batches and split requests, and its fallback to the main model fails these tasks; the newest Hermes release (v0.23.1) and its development branch keep the same 60-second limit for `llm.oneshot`. Hermes remains the brain for everything else: Satoshi and Telegram, memory, Ask, Studio, Prep, Quiz and claim extraction are unchanged.
 
 Extended by Mark on 16 December 2026: claim extraction (`crypto_claims`) is a third job in the same panel, with the same route, model and reasoning choices, so the model that reads new sources can be chosen before a large batch of podcast transcripts is processed. Its default is Hermes, which runs it on the main model as before; on OpenAI direct a call may take up to 15 minutes. Control Center's Try extraction runs claim extraction again on one source already on the site, through OpenAI direct with a chosen model, and shows the result beside the stored claims; it saves nothing to the research and its calls are not counted in the job's usage. Switching claim extraction back to Hermes in the panel undoes the route; Try extraction needs nothing undone. The same day the model list gained `gpt-6.2-astra`, `gpt-6.2-sol` and `gpt-6.1-terra`, OpenAI's current models, for every job and for Try extraction, so extraction can be compared on them; no job's default changed. Removing a model from the list leaves any job already set to it unchanged until its route is saved again, so switch such a job first.
+
+Extended by Mark on 18 December 2026, who asked for as much as possible to move to OpenAI directly: the Haseeb and Tarun bots (`crypto_creators`) and Ask on topic pages (`crypto_ask`) are two more jobs in the panel. Both default to OpenAI direct with `gpt-6.2-astra`, at medium reasoning for the bots and low for Ask, because a person waits for each answer; the site gives up on a bot draft after 5 minutes and on an answer after 3, and checks for a finished answer every second rather than every four. The bots read every Chopping Block episode on the site for each request instead of Studio's Creator Reference lens, and Ask adds the closest matches from the rest of the research in place of the Hermes agent's memory search. Without a key, or switched back to Hermes in the panel, both get one answer from Hermes's model like the other jobs, without the agent's tools. The old site's Quiz was removed from the backend in the same change; its tables and 15 past sessions stay in the database. Satoshi and Telegram, Studio, Prep, capture and YouTube transcripts stay on Hermes.
 
 How it works: the site sends each request to OpenAI's Responses API in background mode (`background: true`, `store: true` so a long answer can still be read, answer requested as JSON, with every input saying "JSON" as OpenAI's JSON mode requires), checks back every few seconds until it finishes, then deletes the stored copy. There is no 60-second limit; the site cancels a request still queued after 5 minutes or unfinished after 25 minutes (topics) or 30 minutes (analysis). Analysis pages are written four at a time on this route and one at a time through Hermes. Control Center's AI connection panel shows whether the key is present, sets each job's route (OpenAI direct or Hermes), model and reasoning level, tests a route with a small request, and shows each job's calls, failures and tokens for the last seven days. Without a key, jobs set to OpenAI direct go through Hermes and the panel says so. A failed direct call is reported, never retried through Hermes.
 
@@ -718,13 +720,13 @@ With a valid application session, require:
 - a disposable-canary `POST /api/intelligence/refresh` returns a non-empty
   briefing with at least one verified HTTP or HTTPS source
 - media streaming supports byte ranges and returns HTTP `206`
-- Ask returns `mode=hermes`, `state=connected`, a non-empty answer, and at least one canonical evidence record
+- Ask returns `mode=answered`, `state=connected`, a non-empty answer, and at least one canonical evidence record (`mode=hermes` before 18 December 2026)
 - `GET /api/ingestion` reports `configured=true` and `connected=true`
 - Capture accepts URL and pasted-text requests only after OpenViking accepts them, skips exact duplicates, and records no local source on provider failure
 - Satoshi Crypto registration reports two persistent `ready` proof jobs, rejects missing or invalid service credentials, keeps one canonical source on replay, and remains available after dashboard and ForkedBrain restarts
 - `GET /api/studio/status` reports `connected=true`, exactly the six supported draft formats, and the `mark` and `creator_reference` writing lenses
 - Studio generation is exercised only in the disposable release canary: require a non-empty Hermes draft, the selected writing lens in the immediate and stored responses, at least one resolvable canonical citation, revision `0`, an appended revision `1`, and an unchanged production draft count
-- `GET /api/quiz/status` reports `connected=true`; Quiz generation and grading are exercised only in the disposable release canary and must return exactly three evidence-linked questions, one complete feedback record per answer, and no production quiz write
+- Quiz was removed on 18 December 2026: `/api/quiz/*` answers 404, and the quiz tables keep their rows
 - database `PRAGMA integrity_check` is `ok` and `PRAGMA foreign_key_check` returns no rows
 
 Capture uses OpenViking's native URL/text acquisition path and Hermes's native

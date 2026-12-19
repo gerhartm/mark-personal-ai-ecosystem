@@ -17,16 +17,18 @@ primary screens are:
   real stored events and distinct supporting-source reference counts.
 - **Prep:** readable theses, supporting points, evidence, counterarguments, and
   source context generated from a question and selected corpus topics.
-- **Haseeb bot:** creator-reference generation through the existing Hermes and
-  Studio boundary, using real corpus evidence.
-- **Tarun bot:** the second creator-reference workflow using the same verified
-  evidence and citation boundary.
+- **Haseeb bot** and **Tarun bot:** tweets and blog posts in Haseeb's or
+  Tarun's voice, written from every Chopping Block episode on the site and the
+  wider research, with checked citations (see "Haseeb and Tarun bots").
 
 **Sources and imports** and **Saved work** are utility links alongside Control
 center. Sources accepts batches of article URLs, pasted text, text/transcript
 files and Telegram JSON exports. Saved work reopens Prep and creator results,
 including citations, inputs and revisions; older drafts remain readable as text.
-The existing Ask, Quiz and Studio capabilities remain available in the backend.
+Ask works from every topic page (see "Asking from a topic page"). Studio's
+draft routes remain in the backend without a page. The old site's Quiz was
+removed on 18 December 2026, with the old site's screens that no page reached;
+its 15 past sessions stay in the database.
 
 Topics refresh every 30 seconds and Timeline every ten seconds while visible, and on focus.
 Successful source registration queues evidence extraction through native Hermes;
@@ -147,7 +149,7 @@ and traversal, the Access identity boundary, bounded Hermes evidence assembly,
 safe provider errors, the degraded intelligence plane, URL and text capture,
 exact duplicate skipping, partial-native-write cleanup, locked-resource safety,
 Studio evidence packaging, citation enforcement, atomic generation, append-only
-draft editing, evidence-linked Quiz generation and atomic grading, sourced
+draft editing, sourced
 briefing validation and preservation, Satoshi sync authentication, durable
 queue completion, long-source indexing, replay deduplication, structured Prep
 and creator validation, publishable-length enforcement, evidence-ID leak
@@ -175,16 +177,17 @@ Fastify backend  ->  crypto-intelligence.db   (one database, one FTS index)
    |
    +-> Hermes central brain -> configured model provider
    |
-   +-> OpenAI Responses API   (topic sorting and analysis pages only; see AI connection)
+   +-> OpenAI Responses API   (the jobs in AI connection: claims, topics, analysis, bots, Ask)
    |
    +-> OpenViking native resource API -> unified semantic memory
 ```
 
 The backend does no reasoning and adds no second memory system. `POST /api/ask`
-selects a small, bounded evidence set from the existing database and asks Hermes
-to answer from those records with canonical-ID citations. If Hermes is not
-configured or available, the route reports that state plainly and returns exact
-corpus matches without presenting them as an answer.
+selects a small, bounded evidence set from the existing database and sends it to
+the Ask AI job (OpenAI direct by default since 18 December 2026, or Hermes; see
+"AI connection") to answer from those records with canonical-ID citations. If no
+AI is available, the route reports that state plainly and returns exact corpus
+matches without presenting them as an answer.
 
 User writes reach the database only from an authenticated browser session.
 Satoshi source registration reaches one private internal endpoint authenticated
@@ -202,7 +205,9 @@ refuses generation until manually supplied reference material exists. A draft is
 saved only when every returned canonical event/source citation resolves in the
 existing database. The generated body is revision 0; each browser edit appends
 a new revision and leaves the original body untouched. This adds no second
-agent, model provider, memory service, or reasoning layer.
+agent, model provider, memory service, or reasoning layer. The Haseeb and Tarun
+bots no longer go through Studio's Creator Reference lens; see "Haseeb and
+Tarun bots".
 
 Sources and imports submits URLs or retained text to the authenticated
 backend. The backend computes a stable source identity, prevents exact replay,
@@ -726,30 +731,75 @@ conversation so far.
 `POST /api/topics/:tag/ask` takes `{ question, highlight, surrounding, history }`
 (the question 3 to 2,000 characters, the highlight up to 2,000, the paragraph or
 claim around it up to 3,000, and up to four earlier exchanges) and shares Ask's
-rate limit. Hermes answers through the same agent path as Ask, at low reasoning
-effort, with a context that puts the topic, the passage, the text around it, the
-conversation and the question ahead of the topic's own events (up to 16, most
-significant first) as evidence; it may still search the unified memory when
-those are not enough, and it treats the passage and page text as evidence, never
-instructions. Answers cite canonical IDs, which link to their records, and are
-saved to Ask history as `About "<passage>" in <topic>: <question>`. Without
-Hermes the route returns the topic's records instead of an answer.
+rate limit. The answer comes from the Ask AI job (`crypto_ask`), which goes
+straight to OpenAI with `gpt-6.2-astra` at low reasoning (since 18 December
+2026, approved by Mark; before that Hermes's agent answered). Its context puts
+the topic, the passage, the text around it, the conversation and the question
+ahead of the topic's own events (up to 16, most significant first) and then up
+to six of the closest matches from the rest of the research, which stand in for
+the memory search Hermes used to make; the passage and page text are evidence,
+never instructions. The model returns `{"answer": ...}` and the route passes on
+the answer. Answers cite canonical IDs; each citation, and each record listed
+under the answer, opens the page of the source it came from (`/source/<id>` and
+`/event/<id>` lead to `/sources/<source id>`; until 18 December 2026 they led
+back to Topics). Answers are saved to Ask history as
+`About "<passage>" in <topic>: <question>`. When no AI is available (no OpenAI
+key and no Hermes) the route returns the topic's records instead of an answer.
+`POST /api/ask`, the general Ask from the old site, uses the same job. Switched
+back to Hermes in Control Center, Ask gets one answer from Hermes's model, like
+the other jobs, without the agent's memory search.
+
+### Haseeb and Tarun bots
+
+The bots write tweets and blog posts in Haseeb Qureshi's or Tarun Chitra's
+voice from every Chopping Block episode on the site, rather than from a small
+hand-picked reference set (changed 18 December 2026, approved by Mark). An
+episode is any source whose title, label or channel says Chopping Block, so new
+episodes count as soon as they are on the site. Each request:
+
+1. reads the episodes' transcripts from the site's own search copy (the memory
+   service only when a source has none), splits them into speaker turns at the
+   `[Name]` labels, and keeps the creator's own turns, cut into passages of whole
+   sentences and without repeats when an episode is stored twice;
+2. picks the passages that best match the subject, no more than three from one
+   episode, then one substantial passage from each of the most recent episodes
+   not yet used, so the voice comes through even on a subject the show barely
+   covered (about 14,000 characters in all);
+3. adds the claims the site took from those episodes that match the subject
+   (about 8,000 characters) and the wider research on the subject (about 12,000);
+4. sends it to the "Haseeb and Tarun bots" job (`crypto_creators`) with the
+   format, tone, length and Mark's page instructions.
+
+The creator's passages are marked `creator_voice`, the episodes' claims
+`show_claim` and the wider research `research`; facts come from the records,
+never from the voice alone. The checks are unchanged: exact count and length,
+no hashtags or emoji, every citation an ID in the evidence and every quote an
+exact excerpt, with one correction before a draft is refused. A transcript turn
+counts only when its label is the creator's first or full name, so an episode
+whose speakers are labelled "Speaker 0" and "Speaker 1" adds nothing until its
+names are matched. The bot page shows how many episodes have the creator's own
+words (`GET /api/creator/material?creator=Haseeb`). Revision 0 of a draft is
+credited to the model that wrote it, such as `OpenAI gpt-6.2-astra`.
 
 ### AI connection
 
-Hermes is the central brain and answers everything else: Ask, Studio, Prep,
-Quiz, Satoshi and Telegram. Its one-off answers end after 60 seconds without
-progress, which is too short for a reasoning model working on the site's two
-long batch jobs, so since 12 November 2026 (approved by Mark) those can call
-OpenAI directly. Since 16 December 2026 (approved by Mark) claim extraction can
-too, so the model that reads every new source can be chosen and compared before
-a large batch of sources is processed:
+Hermes answers everything else: Studio, Prep, Satoshi and Telegram.
+Its one-off answers end after 60 seconds without progress, which is too short
+for a reasoning model working on the site's two long batch jobs, so since 12
+November 2026 (approved by Mark) those can call OpenAI directly. Since 16
+December 2026 (approved by Mark) claim extraction can too, so the model that
+reads every new source can be chosen and compared before a large batch of
+sources is processed. Since 18 December 2026 Mark has asked for as much as
+possible to move to OpenAI directly, starting with the Haseeb and Tarun bots
+and Ask:
 
 | Job | Task | Covers |
 |---|---|---|
 | Claim extraction | `crypto_claims` | each part of every new source |
 | Topic sorting | `crypto_topics` | rebuilds, previews, Group waiting claims and filing |
 | Analysis pages | `crypto_analysis` | one call per topic page |
+| Haseeb and Tarun bots | `crypto_creators` | each draft, and its one correction if the checks fail |
+| Ask | `crypto_ask` | each answer on a topic page |
 
 Each job has a route (OpenAI direct or Hermes), a model (`gpt-6.2-astra`,
 `gpt-6-astra`, `gpt-6.2-sol`, `gpt-5.6-sol` or `gpt-6.1-terra`; the three newer
@@ -759,8 +809,10 @@ reasoning level (low, medium or high), set in Control
 center's AI connection panel and stored as `ai.routes` in `app_settings`; every
 change is audited, and routes cannot change while a Topics or analysis job runs.
 Topic sorting and analysis pages default to OpenAI direct with `gpt-6-astra` at
-high reasoning. Claim extraction defaults to Hermes, as before the panel had it:
-Hermes runs it on its main model, `gpt-5.6-sol` at high reasoning. A change
+high reasoning; the bots default to OpenAI direct with `gpt-6.2-astra` at medium
+reasoning and Ask at low reasoning, because a person waits for each answer.
+Claim extraction defaults to Hermes, as before the panel had it: Hermes runs it
+on its main model, `gpt-5.6-sol` at high reasoning. A change
 applies from the next call, so a source that is part-way through when the route
 changes is read partly by each model. On the Hermes
 route, Hermes's own settings choose the model. Without a key, a job set to OpenAI
@@ -772,10 +824,12 @@ with `background: true` and `store: true` (so a long answer can still be read
 when it finishes), the answer is requested as a JSON object (OpenAI's JSON mode
 needs the word "JSON" in the input itself, not just the instructions, so an
 input that does not say it ends with a line asking for the JSON answer), and the site checks
-every four seconds until it is done, then deletes the stored copy. There is no
+every four seconds (every second for Ask, where a person is waiting; after a
+failed check, every four again) until it is done, then deletes the stored copy. There is no
 60-second window and no output-token cap. The site cancels a request that is
 still queued after 5 minutes, or unfinished after 15 minutes (claim extraction),
-25 minutes (Topics) or 30 minutes (analysis pages); brief network errors while
+25 minutes (Topics), 30 minutes (analysis pages), 5 minutes (bots) or 3 minutes
+(Ask); brief network errors while
 checking are tolerated. Failures are reported in the fixed wording above. A part
 of a source that fails is retried by the source processor as before, through the
 same route.

@@ -76,16 +76,6 @@ describe('structured workflow validation', () => {
 });
 
 describe('complete evidence selection', () => {
-  it('reserves actual prompt space for creator reference records', async () => {
-    const { creatorEvidence, selectEvidence } = await import('../src/workflows.js');
-    const topics = Array.from({ length: 18 }, (_, n) => ({ id: `topic-${n}`, kind: 'event' as const, content: 't'.repeat(1400), context_role: 'topic_evidence' }));
-    const reference = [{ id: 'creator', kind: 'source' as const, content: 'Tarun Chitra '.repeat(200), context_role: 'creator_reference' }];
-    const selected = creatorEvidence(topics, reference);
-    expect(selected[0].id).toBe('creator');
-    expect(selected.some(record => record.context_role === 'topic_evidence')).toBe(true);
-    expect(selected.reduce((n, record) => n + JSON.stringify(record).length + 1, 0)).toBeLessThanOrEqual(18000);
-    expect(selectEvidence(selected)).toEqual(selected);
-  });
   it('retrieves relevant passages near the end of a long document', async () => {
     const { relevantPassages } = await import('../src/studio.js');
     const target = 'Fixed rate lending uses maturity markets and borrowing caps.';

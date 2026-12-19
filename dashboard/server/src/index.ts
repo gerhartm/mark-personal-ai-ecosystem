@@ -5,8 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { dirname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MEDIA_ROOT, audit, all, one, run } from './db.js';
-import { buildAskContext, buildTopicAskContext } from './ask-context.js';
-import { cleanHermesError, runHermesAgent } from './hermes-client.js';
+import { buildAskContext, buildTopicAskContext, answerQuestion, askConnected } from './ask-context.js';
+import { cleanHermesError } from './hermes-client.js';
 import {
   CaptureInputError,
   captureSource,
@@ -46,12 +46,6 @@ import {
   savePromptControl,
 } from './prompt-controls.js';
 import {
-  QuizInputError,
-  createQuizSession,
-  gradeQuizSession,
-  quizStatus,
-} from './quiz.js';
-import {
   TelegramSyncError,
   enqueueTelegramSource,
   recentTelegramSyncJobs,
@@ -84,6 +78,7 @@ import {
 import { FeedError, feedOverview, reconcileFeed, saveFeedSettings, setSkipped, startFeedWorker, startSend, tickOnSite } from './transcript-feed.js';
 import { queueTopicAnalysis, startTopicAnalysisWorker, topicAnalysisBusy, topicAnalysisStatus } from './topic-analysis-job.js';
 import { AiConfigurationError, aiConnection, OPENAI_CODE, saveAiRoutes, testAiRoute } from './ai-client.js';
+import { CREATORS, creatorMaterialSummary, type CreatorName } from './creator-material.js';
 import { TopicOrganizationError, activeOrganizationV2, classifyHermesFailure, failureText, canUndoRebuild, estimateRebuildCalls, listRounds, liveClaimRefs, tidySummary, tidyTopics, undoTidy, undoTopicRebuild } from './topic-organization.js';
 import { TopicReadingError, updateReading } from './topic-reading.js';
 import { RESEARCH_EVENT } from './editorial-store.js';
@@ -802,13 +797,6 @@ app.get('/api/drafts/:id', async (req, reply) => {
 
 app.get('/api/studio/status', async () => studioStatus());
 
-app.get('/api/quiz/sessions', async () => ({ sessions: t.listQuizSessions() }));
-app.get('/api/quiz/status', async () => quizStatus());
-app.get('/api/quiz/sessions/:id', async (req, reply) => {
-  const session = t.getQuizSession((req.params as { id: string }).id);
-  return session ?? reply.code(404).send({ error: 'not_found' });
-});
-
 app.get('/api/conversations', async () => ({ sessions: t.listConversations() }));
 app.get('/api/conversations/:id', async (req, reply) => {
   const session = t.getConversation((req.params as { id: string }).id);
@@ -889,7 +877,6 @@ app.delete('/api/views/:id', async (req) => {
 const askAttempts = new Map<string, number[]>();
 const captureAttempts = new Map<string, number[]>();
 const studioAttempts = new Map<string, number[]>();
-const quizAttempts = new Map<string, number[]>();
 
 function isAskRateLimited(key: string) {
   const now = Date.now();
@@ -917,55 +904,6 @@ function isStudioRateLimited(key: string) {
   studioAttempts.set(key, recent);
   return false;
 }
-
-function isQuizRateLimited(key: string) {
-  const now = Date.now();
-  const recent = (quizAttempts.get(key) ?? []).filter((time) => time > now - 60_000);
-  if (recent.length >= 6) return true;
-  recent.push(now);
-  quizAttempts.set(key, recent);
-  return false;
-}
-
-app.post('/api/quiz/sessions', async (req, reply) => {
-  const actor = requestActor(req);
-  const remote = String(req.headers['cf-connecting-ip'] ?? req.ip);
-  if (isQuizRateLimited(`${actor}:${remote}`)) {
-    return reply.code(429).send({ error: 'rate_limited', message: 'Please wait before generating another quiz.' });
-  }
-  try {
-    return await createQuizSession(req.body as any, actor);
-  } catch (error) {
-    if (error instanceof QuizInputError) {
-      return reply.code(error.status).send({ error: error.code, message: error.message });
-    }
-    return reply.code(503).send({
-      error: 'hermes_unavailable',
-      message: cleanHermesError(error instanceof Error ? error.message : error),
-    });
-  }
-});
-
-app.post('/api/quiz/sessions/:id/answers', async (req, reply) => {
-  const actor = requestActor(req);
-  const remote = String(req.headers['cf-connecting-ip'] ?? req.ip);
-  if (isQuizRateLimited(`${actor}:${remote}`)) {
-    return reply.code(429).send({ error: 'rate_limited', message: 'Please wait before submitting another quiz.' });
-  }
-  try {
-    const { id } = req.params as { id: string };
-    const body = req.body as { answers?: any[] };
-    return await gradeQuizSession(id, body?.answers ?? [], actor);
-  } catch (error) {
-    if (error instanceof QuizInputError) {
-      return reply.code(error.status).send({ error: error.code, message: error.message });
-    }
-    return reply.code(503).send({
-      error: 'hermes_unavailable',
-      message: cleanHermesError(error instanceof Error ? error.message : error),
-    });
-  }
-});
 
 app.post('/api/studio/drafts', async (req, reply) => {
   const actor = requestActor(req);
@@ -1005,6 +943,13 @@ app.post('/api/prep', async (req, reply) => {
   }
 });
 
+/** How many Chopping Block episodes have the creator's own words, for the bot page. */
+app.get('/api/creator/material', async (req, reply) => {
+  const creator = String((req.query as { creator?: string }).creator ?? '') as CreatorName;
+  if (!(creator in CREATORS)) return reply.code(400).send({ error: 'invalid_creator', message: 'Choose Haseeb or Tarun.' });
+  return creatorMaterialSummary(creator);
+});
+
 app.post('/api/creator', async (req, reply) => {
   const actor = requestActor(req);
   const remote = String(req.headers['cf-connecting-ip'] ?? req.ip);
@@ -1017,10 +962,8 @@ app.post('/api/creator', async (req, reply) => {
     if (error instanceof StudioInputError) {
       return reply.code(error.status).send({ error: error.code, message: error.message });
     }
-    return reply.code(503).send({
-      error: 'hermes_unavailable',
-      message: cleanHermesError(error instanceof Error ? error.message : error),
-    });
+    // The bots call the AI job on its route (OpenAI direct by default); only fixed descriptions are shown.
+    return reply.code(503).send({ error: 'ai_unavailable', message: failureText(classifyHermesFailure(error)) });
   }
 });
 
@@ -1086,25 +1029,20 @@ app.post('/api/ask', async (req, reply) => {
     : [];
   audit(actor, 'ask', undefined, { length: question.length, source_count: sourceIds.length });
 
-  const connected = Boolean(process.env.HERMES_BASE_URL);
-  if (!connected) {
+  if (!askConnected()) {
     const results = question ? t.search(question, 12).results : [];
     return {
       mode: 'degraded',
       state: 'intelligence_plane_not_connected',
       message:
-        'Hermes is not connected in this environment, so no answer is generated. These are exact lexical matches from the corpus, not an answer.',
+        'No AI is connected in this environment, so no answer is generated. These are exact lexical matches from the corpus, not an answer.',
       question,
       results,
     };
   }
   const context = await buildAskContext(question, sourceIds);
   try {
-    const answer = (await runHermesAgent(context.input, {
-      title: 'Crypto Intelligence question',
-      reasoningEffort: 'low',
-      timeoutMs: 180_000,
-    })).text;
+    const answer = await answerQuestion(context);
     const askedAt = new Date().toISOString();
     const id = randomUUID();
     run(
@@ -1113,7 +1051,7 @@ app.post('/api/ask', async (req, reply) => {
       id, askedAt, actor, question, answer, JSON.stringify(sourceIds), JSON.stringify(context.hits),
     );
     return {
-      mode: 'hermes',
+      mode: 'answered',
       state: 'connected',
       answer,
       message: answer,
@@ -1127,8 +1065,8 @@ app.post('/api/ask', async (req, reply) => {
   } catch (error) {
     return reply.code(503).send({
       mode: 'error',
-      state: 'hermes_unavailable',
-      message: cleanHermesError(error instanceof Error ? error.message : error),
+      state: 'ai_unavailable',
+      message: failureText(classifyHermesFailure(error)),
       question,
       results: context.hits,
     });
@@ -1181,21 +1119,17 @@ app.post('/api/topics/:tag/ask', async (req, reply) => {
     question, highlight, history, surrounding: oneLine(body.surrounding, 3_000),
     topic: { title, dek: oneLine(detail?.topic_dek, 400), events: ranked },
   });
-  if (!process.env.HERMES_BASE_URL) {
+  if (!askConnected()) {
     return {
       mode: 'degraded',
       state: 'intelligence_plane_not_connected',
-      message: 'Hermes is not connected in this environment, so no answer is generated. These are the topic\'s records.',
+      message: 'No AI is connected in this environment, so no answer is generated. These are the topic\'s records and the closest related research, not an answer.',
       question,
       results: context.hits,
     };
   }
   try {
-    const answer = (await runHermesAgent(context.input, {
-      title: 'Crypto Intelligence question',
-      reasoningEffort: 'low',
-      timeoutMs: 180_000,
-    })).text;
+    const answer = await answerQuestion(context);
     const askedAt = new Date().toISOString();
     const id = randomUUID();
     // Saved with its topic and passage, so Ask history reads on its own.
@@ -1208,21 +1142,21 @@ app.post('/api/topics/:tag/ask', async (req, reply) => {
       id, askedAt, actor, stored, answer, JSON.stringify([]), JSON.stringify(context.hits),
     );
     return {
-      mode: 'hermes',
+      mode: 'answered',
       state: 'connected',
       answer,
       message: answer,
       question,
       results: context.hits,
-      evidence_count: context.records,
+      evidence_count: context.records + context.related,
       history_id: id,
       asked_at: askedAt,
     };
   } catch (error) {
     return reply.code(503).send({
       mode: 'error',
-      state: 'hermes_unavailable',
-      message: cleanHermesError(error instanceof Error ? error.message : error),
+      state: 'ai_unavailable',
+      message: failureText(classifyHermesFailure(error)),
       question,
       results: context.hits,
     });

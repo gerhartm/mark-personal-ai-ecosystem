@@ -3,16 +3,17 @@ import { audit, one, run } from './db.js';
 import { generateWithHermes, type HermesGenerationOptions } from './hermes-client.js';
 
 /**
- * Where the site's long AI jobs run.
+ * Where the site's AI jobs run.
  *
- * Hermes is the central brain and answers everything by default, but its
- * one-shot calls end any answer that shows no progress for 60 seconds, which a
- * reasoning model working on a large request often needs. Topic sorting and
- * analysis pages can therefore go straight to OpenAI instead: the request runs
- * in OpenAI's background mode and the site checks back until it is done, with
- * no 60-second limit. Each job's route, model and reasoning level are chosen in
- * Control Center. Without an OpenAI key every job goes through Hermes, and a
- * failed direct call is reported, never quietly sent elsewhere.
+ * Hermes was the central brain and answered everything, but its one-shot calls
+ * end any answer that shows no progress for 60 seconds, which a reasoning model
+ * working on a large request often needs, and it cannot pick a model per job.
+ * Claim extraction, topic sorting, analysis pages, the Haseeb and Tarun bots and
+ * Ask can therefore go straight to OpenAI instead: the request runs in OpenAI's
+ * background mode and the site checks back until it is done, with no 60-second
+ * limit. Each job's route, model and reasoning level are chosen in Control
+ * Center. Without an OpenAI key every job goes through Hermes, and a failed
+ * direct call is reported, never quietly sent elsewhere.
  */
 /** Why an AI call (through Hermes or OpenAI) produced no answer. Only these fixed descriptions are shown; provider messages never are. */
 export type HermesFailure = 'timeout' | 'empty' | 'quota' | 'rate_limit' | 'auth' | 'connection' | 'error';
@@ -64,6 +65,8 @@ export const AI_JOBS = [
   { task: 'crypto_claims', label: 'Claim extraction', detail: 'Pulling claims out of each new source, part by part' },
   { task: 'crypto_topics', label: 'Topic sorting', detail: 'Filing new claims, grouping waiting claims, rebuilds and previews' },
   { task: 'crypto_analysis', label: 'Analysis pages', detail: 'One call per topic page' },
+  { task: 'crypto_creators', label: 'Haseeb and Tarun bots', detail: 'Drafts in their voice from every Chopping Block episode' },
+  { task: 'crypto_ask', label: 'Ask', detail: 'Answers to questions asked from a topic page' },
 ] as const;
 export type AiTask = (typeof AI_JOBS)[number]['task'];
 /** OpenAI models a job or a trial can use. gpt-6.2-astra, gpt-6.2-sol and gpt-6.1-terra added 16 Dec 2026 (approved by Mark). */
@@ -93,7 +96,13 @@ const DEFAULT_ROUTE: AiRoute = { via: 'openai', model: 'gpt-6-astra', reasoning:
  * Claim extraction stays on Hermes, which runs it on its main model, until
  * Mark picks a model after comparing them with Try extraction.
  */
-const DEFAULT_ROUTES: Partial<Record<AiTask, AiRoute>> = { crypto_claims: { via: 'hermes', model: 'gpt-5.6-sol', reasoning: 'high' } };
+const DEFAULT_ROUTES: Partial<Record<AiTask, AiRoute>> = {
+  crypto_claims: { via: 'hermes', model: 'gpt-5.6-sol', reasoning: 'high' },
+  // The bots moved off Hermes on 18 Dec 2026 (approved by Mark); a person waits for these, so medium reasoning.
+  crypto_creators: { via: 'openai', model: 'gpt-6.2-astra', reasoning: 'medium' },
+  // Ask moved off Hermes on 18 Dec 2026 (approved by Mark); answers should come back quickly.
+  crypto_ask: { via: 'openai', model: 'gpt-6.2-astra', reasoning: 'low' },
+};
 export const defaultRoute = (task: AiTask): AiRoute => DEFAULT_ROUTES[task] ?? DEFAULT_ROUTE;
 const ROUTES_KEY = 'ai.routes';
 const USAGE_KEY = 'ai.usage';
@@ -101,7 +110,18 @@ const USAGE_DAYS = 30;
 
 /** Waiting between checks on a background answer, the longest an answer may stay queued, and per-job time limits. */
 export const openAITiming = { pollMs: 4_000, queuedLimitMs: 5 * 60_000, httpTimeoutMs: 60_000 };
-const OPENAI_TIME_LIMIT: Record<string, number> = { crypto_claims: 15 * 60_000, crypto_topics: 25 * 60_000, crypto_analysis: 30 * 60_000 };
+const OPENAI_TIME_LIMIT: Record<string, number> = { crypto_claims: 15 * 60_000, crypto_topics: 25 * 60_000, crypto_analysis: 30 * 60_000, crypto_creators: 5 * 60_000, crypto_ask: 3 * 60_000 };
+/** Jobs a person waits on, checked every second instead of every four, so an answer shows soon after it is ready (Ask, 18 Dec 2026, approved by Mark). */
+const QUICK_POLL_MS: Record<string, number> = { crypto_ask: 1_000 };
+
+/**
+ * The wait before checking a background answer again. After a failed check it
+ * is the normal pace, so a short network drop is ridden out as before.
+ */
+export function pollDelay(task?: string, networkErrors = 0) {
+  const quick = task ? QUICK_POLL_MS[task] : undefined;
+  return quick === undefined || networkErrors > 0 ? openAITiming.pollMs : Math.min(quick, openAITiming.pollMs);
+}
 
 export class AiConfigurationError extends Error {
   constructor(message: string) {
@@ -260,7 +280,7 @@ export async function generate(input: string, options: AiGenerationOptions): Pro
   const model = route.model ?? DEFAULT_ROUTE.model;
   const reasoning = route.reasoning ?? DEFAULT_ROUTE.reasoning;
   try {
-    const answer = await generateWithOpenAI(input, { instructions: options.instructions ?? [], model, reasoning, timeoutMs: OPENAI_TIME_LIMIT[options.task] ?? 20 * 60_000 });
+    const answer = await generateWithOpenAI(input, { instructions: options.instructions ?? [], model, reasoning, timeoutMs: OPENAI_TIME_LIMIT[options.task] ?? 20 * 60_000, task: options.task });
     recordUsage(options.task, { ok: true, via: 'openai', model, seconds: (Date.now() - started) / 1000, ...answer.usage });
     return answer.text;
   } catch (error) {
@@ -359,7 +379,7 @@ export function outputText(response: OpenAIResponse) {
 export const JSON_REQUEST = 'Answer with the JSON object the instructions describe.';
 export const withJsonRequest = (input: string) => (/json/i.test(input) ? input : `${input}\n\n${JSON_REQUEST}`);
 
-export async function generateWithOpenAI(input: string, options: { instructions: string[]; model: string; reasoning: string; timeoutMs: number }) {
+export async function generateWithOpenAI(input: string, options: { instructions: string[]; model: string; reasoning: string; timeoutMs: number; task?: string }) {
   const started = Date.now();
   const created = await openAIRequest<OpenAIResponse>('/responses', {
     method: 'POST',
@@ -382,7 +402,7 @@ export async function generateWithOpenAI(input: string, options: { instructions:
       await openAIRequest(`/responses/${created.id}/cancel`, { method: 'POST' }).catch(() => undefined);
       throw new Error(`OpenAI request timeout: no answer after ${Math.round(elapsed / 60_000)} minutes (${response.status}).`);
     }
-    await pause(openAITiming.pollMs);
+    await pause(pollDelay(options.task, networkErrors));
     try {
       response = await openAIRequest<OpenAIResponse>(`/responses/${created.id}`, { method: 'GET' });
       networkErrors = 0;

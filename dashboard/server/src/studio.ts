@@ -81,7 +81,7 @@ export function validateStudioInput(value: StudioDraftInput) {
   return { template, focus, dateFrom, dateTo, writingLens, sourceIds };
 }
 
-function eventRecord(id: string) {
+export function eventRecord(id: string) {
   const event = tools.getEvent(id) as any;
   if (!event) return null;
   return {

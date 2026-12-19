@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { audit, db, one } from './db.js';
+import { effectiveRoute, generate } from './ai-client.js';
+import { CREATORS, creatorMaterial } from './creator-material.js';
 import { runHermesAgent } from './hermes-client.js';
 import { getPageInstructions } from './prompt-controls.js';
 import {
@@ -110,12 +112,12 @@ export function parseHermesJson<T>(raw: string): T {
   const start = cleaned.indexOf('{');
   const end = cleaned.lastIndexOf('}');
   if (start < 0 || end <= start) {
-    throw new StudioInputError('invalid_generation', 'Hermes returned an unreadable result, so it was not saved.', 503);
+    throw new StudioInputError('invalid_generation', 'The AI returned an unreadable result, so it was not saved.', 503);
   }
   try {
     return JSON.parse(cleaned.slice(start, end + 1)) as T;
   } catch {
-    throw new StudioInputError('invalid_generation', 'Hermes returned malformed structured content, so it was not saved.', 503);
+    throw new StudioInputError('invalid_generation', 'The AI returned malformed structured content, so it was not saved.', 503);
   }
 }
 
@@ -130,12 +132,6 @@ export function selectEvidence(records: EvidenceRecord[], maximum = 18_000) {
 }
 
 const evidencePayload = (records: EvidenceRecord[]) => records.map(record => JSON.stringify(record)).join('\n');
-
-export function creatorEvidence(topic: EvidenceRecord[], creator: EvidenceRecord[]) {
-  const reference = selectEvidence(creator.slice(0, 4), 7_000);
-  const ids = new Set(reference.map(record => record.id));
-  return [...reference, ...selectEvidence(topic.filter(record => !ids.has(record.id)), 11_000)];
-}
 
 export function saveWorkflowResult(kind: 'prep' | 'creator', result: PrepBrief | CreatorDraft, input: unknown) {
   db.prepare('INSERT INTO workflow_results(draft_id,revision,kind,response_json,input_json,created_at) VALUES (?,?,?,?,?,?)')
@@ -206,6 +202,8 @@ function saveWorkflowDraft(options: {
   actor: string;
   evidenceCount: number;
   draftId?: string;
+  /** Who wrote revision 0: Hermes for Prep, the model on the route for the bots. */
+  author?: string;
 }) {
   if (options.draftId) {
     const revision = appendStudioRevision(options.draftId, options.body, options.actor);
@@ -221,7 +219,7 @@ function saveWorkflowDraft(options: {
     ).run(id, options.template, options.focus, options.body, createdAt, createdAt);
     db.prepare(
       'INSERT INTO draft_revisions (draft_id, revision, body, author, created_at) VALUES (?, 0, ?, ?, ?)',
-    ).run(id, options.body, 'Hermes', createdAt);
+    ).run(id, options.body, options.author ?? 'Hermes', createdAt);
     db.prepare('INSERT OR REPLACE INTO generation_meta (key, value) VALUES (?, ?)')
       .run(`draft_lens:${id}`, options.lens);
     audit(options.actor, 'draft.generate.structured', id, {
@@ -459,42 +457,41 @@ function creatorBody(outputs: CreatorOutput[]) {
   ]).join('\n\n');
 }
 
+/**
+ * A Haseeb or Tarun draft. The bot writes from every Chopping Block episode on
+ * the site: the creator's own words that match the subject, the claims taken
+ * from those episodes, and the wider research for facts the show did not cover
+ * (see creator-material.ts). It calls the "Haseeb and Tarun bots" AI job, which
+ * goes straight to OpenAI unless Control Center sends it through Hermes.
+ */
 export async function generateCreatorDraft(value: CreatorInput, actor: string): Promise<CreatorDraft> {
   const input = creatorInput(value);
-  const context = await buildStudioContext({
-    template_type: input.format === 'tweet' ? 'x_post' : 'linkedin_post',
-    focus: input.prompt,
-    writing_lens: 'creator_reference',
-    source_ids: [],
-  });
-  const creatorFullName = input.creator === 'Haseeb' ? 'Haseeb Qureshi' : 'Tarun Chitra';
-  const creatorContext = await buildStudioContext({
-    template_type: input.format === 'tweet' ? 'x_post' : 'linkedin_post',
-    focus: `${creatorFullName} views opinions language argument structure`,
-    writing_lens: 'creator_reference',
-    source_ids: [],
-  });
-  const creatorNeedle = normalized(creatorFullName);
-  const creatorFirstName = normalized(input.creator);
-  const creatorRecords = (creatorContext.evidenceRecords as EvidenceRecord[])
-    .filter((record) => {
-      const serialized = normalized(JSON.stringify(record));
-      return serialized.includes(creatorNeedle) || serialized.includes(creatorFirstName);
-    })
-    .map((record) => ({ ...record, context_role: 'creator_reference' }));
-  if (!creatorRecords.length) {
-    throw new StudioInputError('creator_reference_unavailable', `${input.creator} source material is not available in Creator Reference memory yet.`, 422);
+  const fullName = CREATORS[input.creator].fullName;
+  const material = await creatorMaterial(input.creator, input.prompt);
+  if (!material.voice.length) {
+    throw new StudioInputError('creator_material_unavailable', `No Chopping Block episodes with ${input.creator}'s own words are on the site yet.`, 422);
   }
-  const records = creatorEvidence(
-    (context.evidenceRecords as EvidenceRecord[]).map(record => ({ ...record, context_role: 'topic_evidence' })),
-    creatorRecords,
-  );
-  if (!records.some(record => record.context_role === 'creator_reference')) {
-    throw new StudioInputError('creator_reference_unavailable', 'Creator material could not fit in the evidence context.', 422);
+  let research: EvidenceRecord[] = [];
+  try {
+    const context = await buildStudioContext({
+      template_type: input.format === 'tweet' ? 'x_post' : 'linkedin_post',
+      focus: input.prompt,
+      writing_lens: 'creator_reference',
+      source_ids: [],
+    });
+    const taken = new Set<string>([...material.voice, ...material.claims].map((record) => record.id));
+    research = selectEvidence((context.evidenceRecords as EvidenceRecord[])
+      .filter((record) => !taken.has(record.id))
+      .map((record) => ({ ...record, context_role: 'research' })), 12_000);
+  } catch (error) {
+    // The show's own material is enough to write from when the wider research has nothing on the subject.
+    if (!(error instanceof StudioInputError && error.code === 'evidence_unavailable')) throw error;
   }
+  const records = [...material.voice, ...material.claims, ...research] as EvidenceRecord[];
+
   const voiceRules = input.creator === 'Haseeb'
-    ? 'Use Haseeb Qureshi material from the Creator Reference memory. Be direct, analytical, mechanism-first, and willing to correct a lazy consensus view. Do not imitate private or unsupported personal details.'
-    : 'Use Tarun Chitra material from the Creator Reference memory. Be calm, first-principles, and precise about incentives, power, legitimacy, and who captures value. Do not imitate private or unsupported personal details.';
+    ? 'Be direct, analytical, mechanism-first, and willing to correct a lazy consensus view.'
+    : 'Be calm, first-principles, and precise about incentives, power, legitimacy, and who captures value.';
   const toneRules: Record<CreatorTone, string> = {
     contrarian: 'Open by correcting the lazy consensus view.',
     analytical: 'Name the mechanism and explain who captures value.',
@@ -502,46 +499,40 @@ export async function generateCreatorDraft(value: CreatorInput, actor: string): 
     earnest: 'State the real belief plainly with no posturing.',
     punchy: 'Compress to one clear idea and stop.',
   };
-  const prompt = [
-    '/creator-reference /humanized-content',
-    `Create ${input.count} ${input.format === 'tweet' ? 'tweet' : 'blog post'} output${input.count === 1 ? '' : 's'} about: ${input.prompt}`,
-    `Creator: ${input.creator}. Use the records marked creator_reference below and search the unified Creator Reference memory before writing. The supplied creator records are valid reference material, so do not claim the creator is unavailable.`,
-    voiceRules,
+  const instructions = [
+    `You write as ${fullName} would, for Mark Gerhart's private research site. Records marked creator_voice are ${fullName}'s own words on The Chopping Block podcast, taken from the episode transcripts: use them for his voice, his phrasing and the positions he actually holds. Records marked show_claim are claims the site took from those episodes, and records marked research are the wider research on the site. Facts come from the records, never from the voice alone.`,
+    `${voiceRules} Never put words in his mouth: leave out any position he has not taken in the material, and any private or personal detail.`,
     `MARK'S PAGE INSTRUCTIONS\n${getPageInstructions(input.creator === 'Haseeb' ? 'haseeb' : 'tarun')}`,
     `Tone: ${input.tone}. ${toneRules[input.tone]}`,
     input.customTone ? `Additional tone instruction that overrides the preset when they conflict: ${input.customTone}` : '',
     `Length: ${input.length}. ${creatorLengthRule(input.format, input.length)}`,
+    'Writing rules: make this feel like content a real person would publish. No emoji, no hashtags, no generic call to action, no LinkedIn filler, and no invented quotations or positions. Keep facts grounded in the supplied evidence. Never broaden a source claim into a related but unsupported claim.',
+    'Evidence rules: each output must cite at least one exact ID from the evidence. Every citation needs a plain-language inference. A quote is optional, but if included it must be an exact substring from that evidence record. Put evidence IDs only in the citations array. Never place an evidence ID, citation marker, or Works cited line inside publishable text.',
+    'Return only valid JSON with this shape: {"outputs":[{"text":"finished content","angle":"short angle name","citations":[{"id":"exact evidence ID","quote":null,"inference":"what this evidence contributed"}]}]}. Blog bodies may use Markdown subheadings beginning with ##, but the title stays in angle. Do not wrap the JSON in Markdown.',
+  ].filter(Boolean);
+  const request = [
+    `Create ${input.count} ${input.format === 'tweet' ? 'tweet' : 'blog post'} output${input.count === 1 ? '' : 's'} about: ${input.prompt}`,
     input.feedback ? `Revision feedback: ${input.feedback}` : '',
     input.priorOutput.length ? `Revise these prior drafts while keeping everything the feedback did not criticize intact:\n${input.priorOutput.map((text, index) => `PRIOR ${index + 1}\n${text}`).join('\n\n')}` : '',
-    'Writing rules: make this feel like content a real person would publish. No emoji, no hashtags, no generic call to action, no LinkedIn filler, and no invented quotations or positions. Keep facts grounded in the supplied Crypto evidence. Creator memory controls voice and supported framing, not factual invention. Never broaden a source claim into a related but unsupported claim.',
-    'Evidence rules: each output must cite at least one exact ID from the evidence below. Every citation needs a plain-language inference. A quote is optional, but if included it must be an exact substring from that evidence record. Put evidence IDs only in the citations array. Never place an evidence ID, citation marker, or Works cited line inside publishable text.',
-    'Return only valid JSON with this shape: {"outputs":[{"text":"finished content","angle":"short angle name","citations":[{"id":"exact evidence ID","quote":null,"inference":"what this evidence contributed"}]}]}. Blog bodies may use Markdown subheadings beginning with ##, but the title stays in angle. Do not wrap the JSON in Markdown.',
     `CORPUS EVIDENCE\n${evidencePayload(records)}`,
   ].filter(Boolean).join('\n\n');
 
-  const generate = (text: string) => runHermesAgent(text, {
-    title: `${input.creator} creator draft`,
-    reasoningEffort: 'low',
-    timeoutMs: 180_000,
-  });
-  let rawText = (await generate(prompt)).text;
-  if (rawText.includes('CREATOR_REFERENCE_UNAVAILABLE')) {
-    throw new StudioInputError('creator_reference_unavailable', `${input.creator} source material is not available in Creator Reference memory yet.`, 422);
-  }
+  const write = (text: string) => generate(text, { task: 'crypto_creators', instructions });
+  let rawText = await write(request);
   let raw = parseHermesJson<RawCreator>(rawText);
   let issues = creatorIssues(raw, records, input);
   if (issues.length) {
-    rawText = (await generate([
-      prompt,
+    rawText = await write([
+      request,
       'Correct the previous JSON once. Keep valid content and everything not criticized, fix every issue below, and return only corrected JSON.',
       issues.map((issue) => `* ${issue}`).join('\n'),
       `PREVIOUS JSON\n${rawText}`,
-    ].join('\n\n'))).text;
+    ].join('\n\n'));
     raw = parseHermesJson<RawCreator>(rawText);
     issues = creatorIssues(raw, records, input);
   }
   if (issues.length) {
-    throw new StudioInputError('format_validation_failed', 'Hermes could not produce publishable, fully sourced content in the requested format, so it was not saved.', 503);
+    throw new StudioInputError('format_validation_failed', 'The AI could not produce publishable, fully sourced content in the requested format, so it was not saved.', 503);
   }
 
   const outputs: CreatorOutput[] = (raw.outputs as any[]).map((item) => ({
@@ -552,6 +543,7 @@ export async function generateCreatorDraft(value: CreatorInput, actor: string): 
       source: sourceCard(citation.id) as EvidenceCard,
     })),
   }));
+  const route = effectiveRoute('crypto_creators');
   return db.transaction(() => {
   const saved = saveWorkflowDraft({
     template: input.format === 'tweet' ? 'x_post' : 'linkedin_post',
@@ -561,6 +553,7 @@ export async function generateCreatorDraft(value: CreatorInput, actor: string): 
     actor,
     evidenceCount: records.length,
     draftId: input.draftId || undefined,
+    author: route.via === 'openai' ? `OpenAI ${route.model}` : 'Hermes',
   });
   const result = { ...saved, creator: input.creator, format: input.format, outputs };
   saveWorkflowResult('creator', result, input);

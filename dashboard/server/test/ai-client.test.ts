@@ -161,6 +161,20 @@ describe('the direct OpenAI route', () => {
     expect(openai.calls.some((call) => call.path === '/responses/resp_1/cancel')).toBe(true);
   });
 
+  it('checks a waiting Ask answer every second, and backs off to the normal pace after a failed check', () => {
+    const saved = ai.openAITiming.pollMs;
+    ai.openAITiming.pollMs = 4_000;
+    try {
+      expect(ai.pollDelay('crypto_ask')).toBe(1_000);
+      expect(ai.pollDelay('crypto_ask', 1)).toBe(4_000);
+      expect(ai.pollDelay('crypto_topics')).toBe(4_000);
+      expect(ai.pollDelay('crypto_creators')).toBe(4_000);
+      expect(ai.pollDelay()).toBe(4_000);
+    } finally {
+      ai.openAITiming.pollMs = saved;
+    }
+  });
+
   it('reads the answer text from message items only', () => {
     expect(ai.outputText(completed('{"x":1}') as any)).toBe('{"x":1}');
     expect(ai.outputText({ id: 'r', status: 'completed', output: [{ type: 'reasoning' }] } as any)).toBe('');

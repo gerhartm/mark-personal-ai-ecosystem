@@ -116,7 +116,7 @@ describe('read routes', () => {
 
   it('reports the AI connection without exposing a key, and refuses an unknown model', async () => {
     const connection = await json('/api/ai/connection');
-    expect(connection.jobs.map((job: any) => job.task)).toEqual(['crypto_claims', 'crypto_topics', 'crypto_analysis']);
+    expect(connection.jobs.map((job: any) => job.task)).toEqual(['crypto_claims', 'crypto_topics', 'crypto_analysis', 'crypto_creators', 'crypto_ask']);
     // Claim extraction stays on Hermes until it is switched.
     expect(connection.jobs[0].route).toEqual({ via: 'hermes', model: 'gpt-5.6-sol', reasoning: 'high' });
     // These checks run without an OpenAI key, so every job goes through Hermes.
@@ -187,7 +187,7 @@ describe('read routes', () => {
     });
     const asked = await ask(`/api/topics/${encodeURIComponent(tag)}/ask`, { question: 'What is the evidence for this?', highlight: 'a highlighted passage' });
     expect(asked.status).toBe(200);
-    // These checks run without Hermes, so the route returns the topic's records instead of an answer.
+    // These checks run without an AI connected, so the route returns the topic's records instead of an answer.
     const body: any = await asked.json();
     expect(body.mode).toBe('degraded');
     expect(body.results.length).toBeGreaterThan(0);
@@ -292,7 +292,6 @@ describe('read routes', () => {
 
   it('returns preserved product history', async () => {
     expect((await json('/api/drafts')).drafts.length).toBe(41);
-    expect((await json('/api/quiz/sessions')).sessions.length).toBe(15);
     expect((await json('/api/conversations')).sessions.length).toBe(13);
     expect((await json('/api/media')).assets.length).toBe(89);
   });

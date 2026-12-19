@@ -28,7 +28,7 @@ type Output = { text: string; angle: string; citations: Citation[] };
 type CreatorResult = { id: string; revision: number; outputs: Output[]; format: CreatorFormat };
 
 export function CreatorBot({ creator }: { creator: 'Haseeb' | 'Tarun' }) {
-  const brief = useQuery<any>('/brief');
+  const material = useQuery<{ episodes: number }>(`/creator/material?creator=${creator}`);
   const [prompt, setPrompt] = useState('');
   const [format, setFormat] = useState<CreatorFormat>('tweet');
   const [count, setCount] = useState('3');
@@ -116,7 +116,11 @@ export function CreatorBot({ creator }: { creator: 'Haseeb' | 'Tarun' }) {
             <OptionRow label="Length" values={LENGTHS} active={length} setActive={setLength} />
             <button type="button" onClick={() => run()} disabled={busy || !prompt.trim()}>{busy ? 'Writing…' : 'Generate'}</button>
           </div>
-          <p className="creator-count">{brief.data?.counts?.sources ?? 0} sources in corpus</p>
+          <p className="creator-count">
+            {material.data
+              ? `Writes from ${material.data.episodes} Chopping Block episode${material.data.episodes === 1 ? '' : 's'} with ${creator}'s own words`
+              : 'Reading the Chopping Block episodes…'}
+          </p>
         </div>
 
         <div className="creator-bot-card creator-output">
@@ -124,7 +128,7 @@ export function CreatorBot({ creator }: { creator: 'Haseeb' | 'Tarun' }) {
           {error ? <p className="creator-error" role="alert">{error}</p> : null}
           {stale && !busy && outputs.length ? <p role="status" className="mb-3 rounded-[5px] border border-dashed border-[var(--brass)] px-3 py-2 text-[13px] text-muted-foreground">You changed the prompt or settings since this draft. Generate to write a new one, or revise this one below.</p> : null}
           {!outputs.length && !busy ? <p className="creator-empty">Nothing generated yet — write a prompt above and hit Generate.</p> : null}
-          {busy && !outputs.length ? <p className="creator-empty">Pulling voice from corpus…</p> : null}
+          {busy && !outputs.length ? <p className="creator-empty">Reading {creator} on The Chopping Block…</p> : null}
           {outputs.map((output, index) => (
             <article data-testid="creator-draft" className="mb-2.5 rounded-[7px] border border-[var(--line)] bg-card px-[14px] py-[13px] transition-colors last:mb-0 hover:border-[var(--brass)]" key={`${output.angle}-${index}`}>
               <div className="mb-2 flex items-center gap-2">

@@ -264,4 +264,72 @@ describe('Haseeb and Tarun drafts', () => {
     expect(ai.aiConnection().jobs.map((job) => job.task)).toContain('crypto_creators');
     expect(ai.aiRoutes().crypto_creators).toEqual({ via: 'openai', model: 'gpt-6.2-astra', reasoning: 'medium' });
   });
+
+  it('writes the second side on the second model, Sol by default, and keeps the pair key', async () => {
+    const ai = await import('../src/ai-client.js');
+    const bots = ai.aiConnection().jobs.find((job) => job.task === 'crypto_creators') as any;
+    expect(bots.second).toEqual({ via: 'openai', model: 'gpt-5.6-sol', reasoning: 'medium' });
+    expect(ai.aiConnection().jobs.filter((job) => 'second' in job).map((job) => job.task)).toEqual(['crypto_creators']);
+    expect(ai.sideBySideModels('crypto_creators')).toEqual({ main: 'gpt-6.2-astra', second: 'gpt-5.6-sol' });
+
+    const tweet = 'Zorblax turning on its fee switch is a distribution story. The venue that owns the user keeps the margin; the matching engine is the part nobody will remember.';
+    openai.text = JSON.stringify({ outputs: [{
+      text: tweet,
+      angle: 'Distribution wins',
+      citations: [{ id: SOURCE, quote: null, inference: 'Haseeb made this argument about Zorblax on the show.' }],
+      marks: [{ span: 'The venue that owns the user keeps the margin', from: 'view', id: SOURCE, basis: 'the venue that owns the user keeps the margin' }],
+    }] });
+    const before = openai.calls.length;
+    const draft = await workflows.generateCreatorDraft({
+      creator: 'Haseeb', format: 'tweet', count: 1, tone: 'contrarian', length: 'medium', prompt: 'the Zorblax fee switch', side: 'second', pair: 'pair-0123456789',
+    }, 'mark');
+    const request = openai.calls.slice(before).find((call) => call.method === 'POST' && call.path === '/responses')!;
+    expect(request.body).toMatchObject({ model: 'gpt-5.6-sol', reasoning: { effort: 'medium' } });
+    expect(draft).toMatchObject({ side: 'second', model: 'gpt-5.6-sol' });
+    expect(database.one<{ author: string }>('SELECT author FROM draft_revisions WHERE draft_id = ? AND revision = 0', draft.id)!.author).toBe('OpenAI gpt-5.6-sol');
+    const saved = JSON.parse(database.one<{ input_json: string }>('SELECT input_json FROM workflow_results WHERE draft_id = ?', draft.id)!.input_json);
+    expect(saved).toMatchObject({ side: 'second', pair: 'pair-0123456789' });
+
+    const main = await workflows.generateCreatorDraft({
+      creator: 'Haseeb', format: 'tweet', count: 1, tone: 'contrarian', length: 'medium', prompt: 'the Zorblax fee switch', pair: 'not a key!',
+    }, 'mark');
+    expect(main).toMatchObject({ side: 'main', model: 'gpt-6.2-astra' });
+    expect(JSON.parse(database.one<{ input_json: string }>('SELECT input_json FROM workflow_results WHERE draft_id = ?', main.id)!.input_json).pair).toBe('');
+  });
+
+  it('turns the second model off or changes it from Control Center, checking everything before saving', async () => {
+    const ai = await import('../src/ai-client.js');
+    const jobs = ai.aiRoutes();
+    expect(() => ai.saveAiConnection('mark', { jobs, second: { crypto_ask: { via: 'openai', model: 'gpt-5.6-sol', reasoning: 'low' } } })).toThrow(/no second model/);
+    expect(() => ai.saveAiConnection('mark', { jobs, second: { crypto_creators: { via: 'hermes', model: 'gpt-5.6-sol', reasoning: 'low' } } })).toThrow(/OpenAI direct/);
+    expect(() => ai.saveAiConnection('mark', { jobs: { ...jobs, crypto_ask: { ...jobs.crypto_ask, model: 'gpt-9' } }, second: { crypto_creators: null } })).toThrow(/Choose one of these models/);
+    expect(ai.secondRoutes().crypto_creators).toEqual({ via: 'openai', model: 'gpt-5.6-sol', reasoning: 'medium' });
+
+    ai.saveAiConnection('mark', { jobs, second: { crypto_creators: null } });
+    expect(ai.secondRoutes().crypto_creators).toBeNull();
+    expect(ai.sideBySideModels('crypto_creators')).toEqual({ main: 'gpt-6.2-astra', second: null });
+    await expect(workflows.generateCreatorDraft({
+      creator: 'Haseeb', format: 'tweet', count: 1, tone: 'contrarian', length: 'medium', prompt: 'the Zorblax fee switch', side: 'second',
+    }, 'mark')).rejects.toMatchObject({ code: 'second_model_off', status: 409 });
+
+    ai.saveAiConnection('mark', { jobs, second: { crypto_creators: { via: 'openai', model: 'gpt-6.1-terra', reasoning: 'high' } } });
+    expect(ai.secondRoutes().crypto_creators).toEqual({ via: 'openai', model: 'gpt-6.1-terra', reasoning: 'high' });
+    // A save without second models leaves them as they are.
+    ai.saveAiConnection('mark', { jobs });
+    expect(ai.secondRoutes().crypto_creators).toEqual({ via: 'openai', model: 'gpt-6.1-terra', reasoning: 'high' });
+    ai.saveAiConnection('mark', { jobs, second: { crypto_creators: { via: 'openai', model: 'gpt-5.6-sol', reasoning: 'medium' } } });
+  });
+
+  it('counts the two halves of a side-by-side draft once against the draft limit', async () => {
+    const { PairAllowance } = await import('../src/pair-allowance.js');
+    const pairs = new PairAllowance(1_000);
+    expect(pairs.isSecond('pair-a', 0)).toBe(false);
+    pairs.counted('pair-a', 0);
+    expect(pairs.isSecond('pair-a', 10)).toBe(true);
+    expect(pairs.isSecond('pair-a', 20)).toBe(false);
+    pairs.counted('pair-b', 0);
+    expect(pairs.isSecond('pair-b', 1_000)).toBe(false);
+    pairs.counted('', 0);
+    expect(pairs.isSecond('', 1)).toBe(false);
+  });
 });

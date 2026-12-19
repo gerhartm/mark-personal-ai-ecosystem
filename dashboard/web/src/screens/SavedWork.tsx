@@ -23,7 +23,9 @@ export function useWorkflowRestore(restore: (result: any, input: any) => void) {
 export function WorkflowHistory({ id, query }: { id?: string; query: ReturnType<typeof useQuery<any>> }) {
   const [params, setParams] = useSearchParams();
   const versions = query.data?.revisions ?? [];
-  return <div className="workspace-utilities mb-4"><div className="utility-actions"><Link to="/saved">Saved work</Link>{id ? <span className="utility-muted">Saved automatically</span> : null}{versions.length > 1 ? <label>Revision <select aria-label="Saved revision" value={params.get('revision') ?? versions[0].revision} onChange={e => setParams({ saved: id || '', revision: e.target.value })}>{versions.map((item: any) => <option key={item.revision} value={item.revision}>{item.revision + 1}</option>)}</select></label> : null}</div>{query.error ? <ErrorState error={query.error} retry={query.refetch} /> : null}{params.get('saved') && !query.data && query.loading ? <p>Opening saved work...</p> : null}</div>;
+  // Other parameters stay, so a side-by-side pair keeps its second draft when the revision changes.
+  const pick = (revision: string) => setParams((current) => { const next = new URLSearchParams(current); next.set('saved', id || ''); next.set('revision', revision); return next; });
+  return <div className="workspace-utilities mb-4"><div className="utility-actions"><Link to="/saved">Saved work</Link>{id ? <span className="utility-muted">Saved automatically</span> : null}{versions.length > 1 ? <label>Revision <select aria-label="Saved revision" value={params.get('revision') ?? versions[0].revision} onChange={e => pick(e.target.value)}>{versions.map((item: any) => <option key={item.revision} value={item.revision}>{item.revision + 1}</option>)}</select></label> : null}</div>{query.error ? <ErrorState error={query.error} retry={query.refetch} /> : null}{params.get('saved') && !query.data && query.loading ? <p>Opening saved work...</p> : null}</div>;
 }
 
 export function SavedWork() {
@@ -31,11 +33,34 @@ export function SavedWork() {
   const [filter, setFilter] = useState('');
   if (query.loading && !query.data) return <LoadingRows />;
   if (query.error) return <ErrorState error={query.error} retry={query.refetch} />;
-  const rows = (query.data?.results ?? []).filter((row: any) => `${row.focus} ${row.creator || ''} ${row.template_type}`.toLowerCase().includes(filter.toLowerCase()));
+  const rows = (query.data?.results ?? []).filter((row: any) => `${row.focus} ${row.creator || ''} ${row.template_type} ${row.model || ''}`.toLowerCase().includes(filter.toLowerCase()));
+  const groups = pairedRows(rows);
   return <section className="workspace-utilities"><ViewHead title="Saved work">Your briefs, writing drafts and revisions remain available after you leave or refresh.</ViewHead><input aria-label="Find saved work" placeholder="Find a brief or draft" value={filter} onChange={e => setFilter(e.target.value)} />
     {!rows.length ? <p className="mt-6">No saved work matches this search.</p> : null}
-    {rows.map((row: any) => <article className="utility-row" key={row.id}><div><Link to={row.kind === 'prep' ? `/prep?saved=${row.id}` : row.kind === 'creator' ? `/${row.creator?.toLowerCase()}?saved=${row.id}` : `/saved/${row.id}`}>{row.focus || 'Saved draft'}</Link><p className="utility-muted">{row.creator ? `${row.creator} · ` : ''}{row.kind === 'creator' ? row.format === 'blog' ? 'blog post' : 'tweet' : row.kind === 'prep' ? 'preparation brief' : row.template_type.replace(/_/g, ' ')} · saved {formatDate(row.updated_at)}{row.revision != null ? ` · ${row.revision + 1} revisions` : ''}</p></div></article>)}
+    {groups.map(([row, other]) => <article className="utility-row" key={row.id} data-testid={other ? 'saved-pair' : undefined}><div><Link to={row.kind === 'prep' ? `/prep?saved=${row.id}` : row.kind === 'creator' ? `/${row.creator?.toLowerCase()}?saved=${row.id}${other ? `&also=${other.id}` : ''}` : `/saved/${row.id}`}>{row.focus || 'Saved draft'}</Link><p className="utility-muted">{row.creator ? `${row.creator} · ` : ''}{row.kind === 'creator' ? row.format === 'blog' ? 'blog post' : 'tweet' : row.kind === 'prep' ? 'preparation brief' : row.template_type.replace(/_/g, ' ')}{other ? ` · ${[row.model, other.model].filter(Boolean).join(' and ') || 'two models'} side by side` : ''} · saved {formatDate(row.updated_at)}{row.revision != null ? ` · ${Math.max(row.revision, other?.revision ?? 0) + 1} revisions` : ''}</p></div></article>)}
   </section>;
+}
+
+/**
+ * Both sides of a side-by-side bot draft share a pair key: they are listed
+ * once, the first model's draft first, and open together on the bot page.
+ */
+function pairedRows(rows: any[]): Array<[any, any?]> {
+  const groups: any[][] = [];
+  const byPair = new Map<string, any[]>();
+  for (const row of rows) {
+    const group = row.kind === 'creator' && row.pair ? byPair.get(row.pair) : undefined;
+    if (group) { group.push(row); continue; }
+    const fresh = [row];
+    if (row.kind === 'creator' && row.pair) byPair.set(row.pair, fresh);
+    groups.push(fresh);
+  }
+  return groups.flatMap((group) => {
+    const first = group.find((row) => row.side !== 'second') ?? group[0];
+    const other = group.find((row) => row !== first && row.side !== first.side);
+    const rest = group.filter((row) => row !== first && row !== other).map((row): [any] => [row]);
+    return [other ? [first, other] as [any, any] : [first] as [any], ...rest];
+  });
 }
 
 export function LegacySavedWork() {

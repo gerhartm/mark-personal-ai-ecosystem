@@ -36,7 +36,8 @@ import {
   draftCitations,
   studioStatus,
 } from './studio.js';
-import { generateCreatorDraft, generatePrepBrief } from './workflows.js';
+import { generateCreatorDraft, generatePrepBrief, PAIR_KEY } from './workflows.js';
+import { PairAllowance } from './pair-allowance.js';
 import {
   PromptControlError,
   getPromptControl,
@@ -77,7 +78,7 @@ import {
 } from './reextraction.js';
 import { FeedError, feedOverview, reconcileFeed, saveFeedSettings, setSkipped, startFeedWorker, startSend, tickOnSite } from './transcript-feed.js';
 import { queueTopicAnalysis, startTopicAnalysisWorker, topicAnalysisBusy, topicAnalysisStatus } from './topic-analysis-job.js';
-import { AiConfigurationError, aiConnection, OPENAI_CODE, saveAiRoutes, testAiRoute } from './ai-client.js';
+import { AiConfigurationError, aiConnection, OPENAI_CODE, saveAiConnection, sideBySideModels, testAiRoute } from './ai-client.js';
 import { CREATORS, creatorMaterialSummary, type CreatorName } from './creator-material.js';
 import { TopicOrganizationError, activeOrganizationV2, classifyHermesFailure, failureText, canUndoRebuild, estimateRebuildCalls, listRounds, liveClaimRefs, tidySummary, tidyTopics, undoTidy, undoTopicRebuild } from './topic-organization.js';
 import { TopicReadingError, updateReading } from './topic-reading.js';
@@ -317,7 +318,8 @@ app.post('/api/imports', { bodyLimit: 8_000_000 }, async (req, reply) => {
 });
 app.post('/api/imports/:id/retry', async (req) => ({ retried: retryImport(Number((req.params as any).id)) }));
 app.get('/api/workflows', async () => ({ results: all(`SELECT d.id,d.focus,d.template_type,d.updated_at,
-  w.kind,w.revision,json_extract(w.response_json,'$.creator') AS creator,json_extract(w.response_json,'$.format') AS format
+  w.kind,w.revision,json_extract(w.response_json,'$.creator') AS creator,json_extract(w.response_json,'$.format') AS format,
+  json_extract(w.response_json,'$.model') AS model,json_extract(w.input_json,'$.side') AS side,json_extract(w.input_json,'$.pair') AS pair
   FROM content_drafts d LEFT JOIN workflow_results w ON w.draft_id=d.id
   AND w.revision=(SELECT max(revision) FROM workflow_results WHERE draft_id=d.id) ORDER BY d.updated_at DESC`) }));
 app.get('/api/workflows/:id', async (req, reply) => {
@@ -533,7 +535,7 @@ app.put('/api/ai/connection', async (req, reply) => {
     return reply.code(409).send({ error: 'jobs_running', message: 'Wait for the running Topics or analysis job to finish before changing the AI connection.' });
   }
   try {
-    saveAiRoutes(requestActor(req), (req.body as { jobs?: unknown } | undefined)?.jobs);
+    saveAiConnection(requestActor(req), req.body as { jobs?: unknown; second?: unknown } | undefined);
     return aiConnection();
   } catch (error) {
     if (error instanceof AiConfigurationError) return reply.code(400).send({ error: 'invalid_route', message: error.message });
@@ -943,18 +945,24 @@ app.post('/api/prep', async (req, reply) => {
   }
 });
 
-/** How many Chopping Block episodes have the creator's own words, for the bot page. */
+/** How many episodes have the creator's own words, and the models the bot page writes on, for the bot page. */
 app.get('/api/creator/material', async (req, reply) => {
   const creator = String((req.query as { creator?: string }).creator ?? '') as CreatorName;
   if (!(creator in CREATORS)) return reply.code(400).send({ error: 'invalid_creator', message: 'Choose Haseeb or Tarun.' });
-  return creatorMaterialSummary(creator);
+  return { ...(await creatorMaterialSummary(creator)), models: sideBySideModels('crypto_creators') };
 });
 
+// The two halves of a side-by-side draft count once against the draft limit.
+const creatorPairs = new PairAllowance();
 app.post('/api/creator', async (req, reply) => {
   const actor = requestActor(req);
   const remote = String(req.headers['cf-connecting-ip'] ?? req.ip);
-  if (isStudioRateLimited(`${actor}:${remote}`)) {
-    return reply.code(429).send({ error: 'rate_limited', message: 'Please wait before generating another draft.' });
+  const pair = String((req.body as { pair?: unknown } | undefined)?.pair ?? '');
+  if (!creatorPairs.isSecond(PAIR_KEY.test(pair) ? pair : '')) {
+    if (isStudioRateLimited(`${actor}:${remote}`)) {
+      return reply.code(429).send({ error: 'rate_limited', message: 'Please wait before generating another draft.' });
+    }
+    creatorPairs.counted(PAIR_KEY.test(pair) ? pair : '');
   }
   try {
     return await generateCreatorDraft(req.body as any, actor);

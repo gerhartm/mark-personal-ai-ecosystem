@@ -57,6 +57,34 @@
 .creator-citation small { display: block; margin-top: 5px; color: var(--desk-dim); font: 11px 'JetBrains Mono', monospace; }
 .creator-citation a { display: inline-block; margin-top: 5px; color: var(--desk-accent); font: 11px 'JetBrains Mono', monospace; text-decoration: none; }
 
+/* Side by side: one column per model, a scratch pad for the picked lines, and an Add button over selected words. */
+.creator-bot-wrap + .creator-bot-wide,
+.creator-bot-wrap + .creator-bot-wrap { margin-top: 24px; }
+.creator-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; align-items: start; }
+.creator-column { min-width: 0; }
+.creator-column-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--desk-rule); }
+.creator-column-head b { color: var(--desk-heading); font: 500 16px/1.3 'Newsreader Variable', Georgia, serif; }
+.creator-column-head small { margin-left: auto; color: var(--desk-dim); font: 11px 'JetBrains Mono', monospace; }
+.creator-column-error { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 10px; border: 1px dashed var(--desk-danger); border-radius: 5px; padding: 8px 10px; }
+.creator-column-error p { margin: 0; color: var(--desk-danger); font: 11.5px/1.5 'JetBrains Mono', monospace; }
+.creator-column-error button { margin-left: auto; flex-shrink: 0; border: 1px solid var(--desk-rule-strong); border-radius: 4px; background: transparent; color: var(--desk-heading); padding: 3px 9px; font: 11px 'JetBrains Mono', monospace; cursor: pointer; }
+.creator-column-error button:disabled { opacity: .4; cursor: default; }
+.creator-cited { margin-top: 12px; border-top: 1px dashed var(--desk-rule); padding-top: 8px; }
+.creator-cited summary { color: var(--desk-dim); font: 11px 'JetBrains Mono', monospace; letter-spacing: .09em; text-transform: uppercase; cursor: pointer; }
+.creator-your-post { position: sticky; bottom: 0; z-index: 20; margin-top: 16px; border: 2px solid var(--cat-gold); border-radius: 7px; background: var(--desk-panel); padding: 8px 14px; box-shadow: 0 -10px 28px -18px rgba(0, 0, 0, .45); }
+.creator-your-post-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.creator-your-post-actions button { border: 1px solid var(--desk-rule-strong); border-radius: 4px; background: transparent; color: var(--desk-muted); padding: 4px 10px; font: 11px 'JetBrains Mono', monospace; cursor: pointer; }
+.creator-your-post-actions button:hover:not(:disabled) { border-color: var(--cat-gold); color: var(--desk-heading); }
+.creator-your-post-count { color: var(--desk-dim); font: 11px 'JetBrains Mono', monospace; }
+.creator-your-post-added { color: var(--accent-text); font: 11px 'JetBrains Mono', monospace; }
+.creator-your-post textarea { display: block; width: 100%; max-height: 30vh; margin: 6px 0 2px; resize: vertical; border: 1px solid var(--desk-rule); border-radius: 5px; background: var(--desk-panel-2); color: var(--desk-heading); padding: 9px 12px; font: 14px/1.6 'Newsreader Variable', Georgia, serif; outline: none; }
+.creator-your-post textarea:focus { border-color: var(--cat-gold); }
+.creator-your-post-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.creator-your-post-error { margin: 4px 0 0; color: var(--desk-danger); font: 11px 'JetBrains Mono', monospace; }
+.creator-your-post-actions button:disabled { opacity: .4; cursor: default; }
+.creator-your-post-actions button.is-primary { border-color: var(--cat-gold); color: var(--accent-text); }
+.creator-add-selection { position: fixed; z-index: 60; transform: translateX(-50%); border: 1px solid var(--cat-gold); border-radius: 4px; background: var(--desk-panel); color: var(--accent-text); padding: 5px 11px; font: 11.5px 'JetBrains Mono', monospace; white-space: nowrap; box-shadow: 0 6px 18px -6px rgba(0, 0, 0, .35); cursor: pointer; }
+
 @media (max-width: 520px) {
   .creator-last-row { align-items: stretch; flex-direction: column; }
   .creator-last-row > button { min-height: 44px; }

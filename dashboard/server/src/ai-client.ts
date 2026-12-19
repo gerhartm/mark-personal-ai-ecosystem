@@ -104,7 +104,19 @@ const DEFAULT_ROUTES: Partial<Record<AiTask, AiRoute>> = {
   crypto_ask: { via: 'openai', model: 'gpt-6.2-astra', reasoning: 'low' },
 };
 export const defaultRoute = (task: AiTask): AiRoute => DEFAULT_ROUTES[task] ?? DEFAULT_ROUTE;
+/**
+ * Jobs that can also write on a second model, shown side by side with the
+ * first. The bots, 19 Dec 2026 (asked for by Mark): Sol next to Astra, so he
+ * can take the best lines from each. The second model is always OpenAI direct.
+ */
+export const SIDE_BY_SIDE_TASKS = ['crypto_creators'] as const;
+export type SideBySideTask = (typeof SIDE_BY_SIDE_TASKS)[number];
+const DEFAULT_SECOND_ROUTES: Record<SideBySideTask, AiRoute | null> = {
+  crypto_creators: { via: 'openai', model: 'gpt-5.6-sol', reasoning: 'medium' },
+};
+const isSideBySideTask = (value: unknown): value is SideBySideTask => SIDE_BY_SIDE_TASKS.includes(value as SideBySideTask);
 const ROUTES_KEY = 'ai.routes';
+const SECOND_ROUTES_KEY = 'ai.second';
 const USAGE_KEY = 'ai.usage';
 const USAGE_DAYS = 30;
 
@@ -146,24 +158,74 @@ export function aiRoutes(): Record<AiTask, AiRoute> {
   return Object.fromEntries(AI_JOBS.map((job) => [job.task, { ...defaultRoute(job.task), ...(saved[job.task] ?? {}) }])) as Record<AiTask, AiRoute>;
 }
 
-/** Validates and saves every job's route; an unknown model or reasoning level is refused, not guessed. */
-export function saveAiRoutes(actor: string, input: unknown) {
+/** One route as sent by Control Center; an unknown model or reasoning level is refused, not guessed. */
+function parseRoute(value: any): AiRoute {
+  const via = value?.via;
+  const model = value?.model;
+  const reasoning = value?.reasoning;
+  if (via !== 'openai' && via !== 'hermes') throw new AiConfigurationError('Choose OpenAI direct or Hermes.');
+  if (!AI_MODELS.includes(model)) throw new AiConfigurationError(`Choose one of these models: ${AI_MODELS.join(', ')}.`);
+  if (!AI_REASONING.includes(reasoning)) throw new AiConfigurationError('Choose low, medium or high reasoning.');
+  return { via, model, reasoning };
+}
+
+function nextRoutes(input: unknown) {
   if (!input || typeof input !== 'object') throw new AiConfigurationError('Send a route for each job.');
-  const current = aiRoutes();
-  const next = { ...current };
+  const next = { ...aiRoutes() };
   for (const [task, value] of Object.entries(input as Record<string, any>)) {
     if (!isTask(task)) throw new AiConfigurationError(`Unknown job: ${task}.`);
-    const via = value?.via;
-    const model = value?.model;
-    const reasoning = value?.reasoning;
-    if (via !== 'openai' && via !== 'hermes') throw new AiConfigurationError('Choose OpenAI direct or Hermes.');
-    if (!AI_MODELS.includes(model)) throw new AiConfigurationError(`Choose one of these models: ${AI_MODELS.join(', ')}.`);
-    if (!AI_REASONING.includes(reasoning)) throw new AiConfigurationError('Choose low, medium or high reasoning.');
-    next[task] = { via, model, reasoning };
+    next[task] = parseRoute(value);
   }
+  return next;
+}
+
+function nextSecondRoutes(input: unknown) {
+  if (!input || typeof input !== 'object') throw new AiConfigurationError('Send the second model for each job that has one.');
+  const next = { ...secondRoutes() };
+  for (const [task, value] of Object.entries(input as Record<string, any>)) {
+    if (!isSideBySideTask(task)) throw new AiConfigurationError(`${isTask(task) ? 'This job has no second model' : 'Unknown job'}: ${task}.`);
+    if (value === null) { next[task] = null; continue; }
+    const route = parseRoute(value);
+    if (route.via !== 'openai') throw new AiConfigurationError('The second model runs on OpenAI direct.');
+    next[task] = route;
+  }
+  return next;
+}
+
+/** Validates and saves every job's route. */
+export function saveAiRoutes(actor: string, input: unknown) {
+  const current = aiRoutes();
+  const next = nextRoutes(input);
   run('INSERT OR REPLACE INTO app_settings(key,value) VALUES (?,?)', ROUTES_KEY, JSON.stringify(next));
   audit(actor, 'ai.routes', ROUTES_KEY, { before: current, after: next });
   return next;
+}
+
+/** The second model of each side-by-side job, or null where it is turned off. */
+export function secondRoutes(): Record<SideBySideTask, AiRoute | null> {
+  let saved: Record<string, unknown> = {};
+  try {
+    saved = JSON.parse(one<{ value: string }>('SELECT value FROM app_settings WHERE key=?', SECOND_ROUTES_KEY)?.value ?? '{}');
+  } catch {
+    saved = {};
+  }
+  return Object.fromEntries(SIDE_BY_SIDE_TASKS.map((task) => [task, task in saved ? saved[task] ?? null : DEFAULT_SECOND_ROUTES[task]])) as Record<SideBySideTask, AiRoute | null>;
+}
+
+/**
+ * Saves what Control Center sends: every job's route, and the second models.
+ * Both are checked before either is written, so a refused value changes nothing.
+ */
+export function saveAiConnection(actor: string, body: { jobs?: unknown; second?: unknown } | undefined) {
+  const routes = nextRoutes(body?.jobs);
+  const second = body?.second === undefined ? null : nextSecondRoutes(body.second);
+  const before = { routes: aiRoutes(), second: secondRoutes() };
+  run('INSERT OR REPLACE INTO app_settings(key,value) VALUES (?,?)', ROUTES_KEY, JSON.stringify(routes));
+  audit(actor, 'ai.routes', ROUTES_KEY, { before: before.routes, after: routes });
+  if (second) {
+    run('INSERT OR REPLACE INTO app_settings(key,value) VALUES (?,?)', SECOND_ROUTES_KEY, JSON.stringify(second));
+    audit(actor, 'ai.second', SECOND_ROUTES_KEY, { before: before.second, after: second });
+  }
 }
 
 /* ------------------------------------------------------------------ *
@@ -188,12 +250,25 @@ const apiBase = () => (process.env.OPENAI_BASE_URL?.trim() || 'https://api.opena
 
 type EffectiveRoute = { via: 'openai' | 'hermes'; model?: string; reasoning?: string; reason: '' | 'no_key' };
 
-/** Which route a job will take right now: a direct route without a key falls back to Hermes, and says so. */
-export function effectiveRoute(task: string | undefined): EffectiveRoute {
-  if (!isTask(task)) return { via: 'hermes', reason: '' };
-  const route = aiRoutes()[task];
+/** Where a route goes right now: a direct route without a key falls back to Hermes, and says so. */
+export function routeNow(route: AiRoute): EffectiveRoute {
   if (route.via === 'openai' && !openAIConfigured()) return { via: 'hermes', model: route.model, reasoning: route.reasoning, reason: 'no_key' };
   return { ...route, reason: '' };
+}
+
+/** Which route a job will take right now. */
+export function effectiveRoute(task: string | undefined): EffectiveRoute {
+  if (!isTask(task)) return { via: 'hermes', reason: '' };
+  return routeNow(aiRoutes()[task]);
+}
+
+/** A route's short name for the screens: the OpenAI model, or Hermes. */
+export const routeLabel = (route: EffectiveRoute) => (route.via === 'openai' && route.model ? route.model : 'Hermes');
+
+/** The models a side-by-side job writes on right now: its own, and the second one or null. */
+export function sideBySideModels(task: SideBySideTask) {
+  const second = secondRoutes()[task];
+  return { main: routeLabel(effectiveRoute(task)), second: second ? routeLabel(routeNow(second)) : null };
 }
 
 /* ------------------------------------------------------------------ *
@@ -233,6 +308,7 @@ function recordUsage(task: string, entry: { ok: boolean; via: string; model?: st
 /** Each job's route, what it will actually use, and its calls and tokens over the last seven days. */
 export function aiConnection() {
   const routes = aiRoutes();
+  const second = secondRoutes();
   const usage = readUsage();
   const since = new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10);
   return {
@@ -245,6 +321,8 @@ export function aiConnection() {
       return {
         ...job,
         route: routes[job.task],
+        // Only side-by-side jobs carry a second model: null when it is off.
+        ...(isSideBySideTask(job.task) ? { second: second[job.task] } : {}),
         effective: effectiveRoute(job.task).via,
         week: { calls: sum('calls'), failures: sum('failures'), input: sum('input'), output: sum('output'), reasoning: sum('reasoning'), seconds: sum('seconds') },
         last: usage[job.task]?.last ?? null,
@@ -257,7 +335,8 @@ export function aiConnection() {
  * Calls
  * ------------------------------------------------------------------ */
 
-export type AiGenerationOptions = HermesGenerationOptions & { task: string };
+/** A route given here replaces the job's saved one for this call (a side-by-side job's second model); usage still counts for the job. */
+export type AiGenerationOptions = HermesGenerationOptions & { task: string; route?: AiRoute };
 
 /**
  * Sends one request along the job's route and returns the answer text. Errors
@@ -265,7 +344,7 @@ export type AiGenerationOptions = HermesGenerationOptions & { task: string };
  * rate limit, credits, connection), so retries and splitting work on both routes.
  */
 export async function generate(input: string, options: AiGenerationOptions): Promise<string> {
-  const route = effectiveRoute(options.task);
+  const route = options.route ? routeNow(options.route) : effectiveRoute(options.task);
   const started = Date.now();
   if (route.via === 'hermes') {
     try {

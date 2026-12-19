@@ -9,6 +9,8 @@ type Job = {
   label: string;
   detail: string;
   route: Route;
+  /** Only on jobs that can write on a second model, side by side with the first: null when it is off. */
+  second?: Route | null;
   effective: 'openai' | 'hermes';
   week: { calls: number; failures: number; input: number; output: number; reasoning: number; seconds: number };
   last: { at: string; ok: boolean; via: string; model?: string; seconds: number; error?: string } | null;
@@ -27,19 +29,27 @@ const selectClass = 'rounded-md border border-[var(--line-strong)] bg-[var(--pan
 export function AiConnectionPanel() {
   const connection = useQuery<Connection>('/ai/connection', [], 30_000);
   const [drafts, setDrafts] = useState<Record<string, Route>>({});
+  const [seconds, setSeconds] = useState<Record<string, Route | null>>({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [tests, setTests] = useState<Record<string, TestResult | 'running'>>({});
   const data = connection.data;
-  useEffect(() => { if (data) setDrafts((current) => (Object.keys(current).length ? current : Object.fromEntries(data.jobs.map((job) => [job.task, job.route])))); }, [data]);
+  const savedSeconds = (jobs: Job[]) => Object.fromEntries(jobs.filter((job) => job.second !== undefined).map((job) => [job.task, job.second ?? null]));
+  useEffect(() => {
+    if (!data) return;
+    setDrafts((current) => (Object.keys(current).length ? current : Object.fromEntries(data.jobs.map((job) => [job.task, job.route]))));
+    setSeconds((current) => (Object.keys(current).length ? current : savedSeconds(data.jobs)));
+  }, [data]);
   if (!data) return null;
-  const changed = data.jobs.some((job) => JSON.stringify(drafts[job.task] ?? job.route) !== JSON.stringify(job.route));
+  const secondOf = (job: Job) => (job.task in seconds ? seconds[job.task] : job.second ?? null);
+  const changed = data.jobs.some((job) => JSON.stringify(drafts[job.task] ?? job.route) !== JSON.stringify(job.route)
+    || (job.second !== undefined && JSON.stringify(secondOf(job)) !== JSON.stringify(job.second)));
 
   const save = async () => {
     setSaving(true);
     setMessage(null);
     try {
-      await api('/ai/connection', { method: 'PUT', body: JSON.stringify({ jobs: drafts }) });
+      await api('/ai/connection', { method: 'PUT', body: JSON.stringify({ jobs: drafts, second: Object.fromEntries(data.jobs.filter((job) => job.second !== undefined).map((job) => [job.task, secondOf(job)])) }) });
       invalidate('/ai/connection');
       await connection.refetch();
       setMessage({ text: 'Saved. The next AI call uses the new setting.' });
@@ -75,6 +85,8 @@ export function AiConnectionPanel() {
         {data.jobs.map((job) => {
           const draft = drafts[job.task] ?? job.route;
           const set = (patch: Partial<Route>) => setDrafts((current) => ({ ...current, [job.task]: { ...draft, ...patch } }));
+          const second = secondOf(job);
+          const setSecond = (value: Route | null) => setSeconds((current) => ({ ...current, [job.task]: value }));
           const result = tests[job.task];
           const average = job.week.calls ? Math.round(job.week.seconds / job.week.calls) : 0;
           return (
@@ -96,8 +108,21 @@ export function AiConnectionPanel() {
                   {result === 'running' ? 'Testing' : 'Test'}
                 </button>
               </div>
+              {job.second !== undefined ? (
+                <div className="mt-2 flex flex-wrap items-center gap-2" data-testid={`ai-second-${job.task}`}>
+                  <span className="font-mono text-[11px] text-dim">Side by side with</span>
+                  <select aria-label={`${job.label} second model`} className={selectClass} value={second ? second.model : 'off'} onChange={(event) => setSecond(event.target.value === 'off' ? null : { via: 'openai', model: event.target.value, reasoning: second?.reasoning ?? 'medium' })}>
+                    <option value="off">Off</option>
+                    {data.models.map((model) => <option key={model} value={model}>{model}</option>)}
+                  </select>
+                  <select aria-label={`${job.label} second reasoning`} className={selectClass} value={second?.reasoning ?? 'medium'} disabled={!second} onChange={(event) => second && setSecond({ ...second, reasoning: event.target.value })}>
+                    {data.reasoning.map((level) => <option key={level} value={level}>{level} reasoning</option>)}
+                  </select>
+                </div>
+              ) : null}
               <p className="mt-2 font-mono text-[11px] leading-relaxed text-muted-foreground" data-testid={`ai-effective-${job.task}`}>
                 Now using: {job.effective === 'openai' ? `OpenAI direct, ${job.route.model}, ${job.route.reasoning} reasoning` : job.route.via === 'openai' ? 'Hermes, until the OpenAI key is added' : 'Hermes, with the model set in Hermes'}
+                {job.second ? `; side by side with ${job.second.model}, ${job.second.reasoning} reasoning` : ''}
               </p>
               <p className="font-mono text-[11px] leading-relaxed text-dim">
                 Last 7 days: {plural(job.week.calls, 'call')}{job.week.failures ? `, ${job.week.failures} failed` : ''}{job.week.input ? ` · ${tokens(job.week.input)} tokens in, ${tokens(job.week.output)} out (${tokens(job.week.reasoning)} reasoning)` : ''}{average ? ` · about ${average} s per call` : ''}.
@@ -121,7 +146,7 @@ export function AiConnectionPanel() {
       {changed ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button type="button" className="desk-button secondary" disabled={saving} onClick={save}>{saving ? 'Saving' : 'Save AI connection'}</button>
-          <button type="button" className="font-mono text-[11px] text-dim" onClick={() => setDrafts(Object.fromEntries(data.jobs.map((job) => [job.task, job.route])))}>Cancel</button>
+          <button type="button" className="font-mono text-[11px] text-dim" onClick={() => { setDrafts(Object.fromEntries(data.jobs.map((job) => [job.task, job.route]))); setSeconds(savedSeconds(data.jobs)); }}>Cancel</button>
         </div>
       ) : null}
       {message ? <p className={`mt-3 font-mono text-[11px] ${message.error ? 'text-[var(--danger-text)]' : 'text-[var(--sage)]'}`} role={message.error ? 'alert' : 'status'}>{message.text}</p> : null}

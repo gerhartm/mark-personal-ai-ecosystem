@@ -18,9 +18,10 @@ primary screens are:
 - **Prep:** readable theses, supporting points, evidence, counterarguments, and
   source context generated from a question and selected corpus topics.
 - **Haseeb bot** and **Tarun bot:** Mark's own tweets and blog posts with
-  Haseeb's or Tarun's lines, quirks, expertise and opinions from every Chopping
-  Block episode on the site folded in, the borrowed lines listed under each
-  draft, and checked citations (see "Haseeb and Tarun bots").
+  Haseeb's or Tarun's lines, quirks, expertise and opinions from every episode
+  he speaks on folded in, written by two models side by side, with marks
+  showing what is his, checked citations, and a Your post area for collecting
+  the best lines from both (see "Haseeb and Tarun bots").
 
 **Sources and imports** and **Saved work** are utility links alongside Control
 center. Sources accepts batches of article URLs, pasted text, text/transcript
@@ -834,8 +835,26 @@ the page shows the quote. A transcript turn counts only when its label is the cr
 first or full name, so an episode whose speakers are labelled "Speaker 0" and
 "Speaker 1" adds nothing until its names are matched. The bot page shows how
 many episodes have the creator's own words
-(`GET /api/creator/material?creator=Haseeb`). Revision 0 of a draft is credited
-to the model that wrote it, such as `OpenAI gpt-6.2-astra`.
+(`GET /api/creator/material?creator=Haseeb`, which also names the models the
+page writes on). Revision 0 of a draft is credited to the model that wrote it,
+such as `OpenAI gpt-6.2-astra`.
+
+Side by side (since 19 December 2026, asked for by Mark so he can take the best
+lines from each model): the bot page asks the bots' own model and a second
+model at once and shows the two versions in columns, each filling as its model
+finishes. The second model is set next to the bots' route in Control center's
+AI connection panel ("Side by side with": `gpt-5.6-sol` at medium reasoning by
+default, always OpenAI direct, or Off for a single column) and stored as
+`ai.second` in `app_settings`. Each side is its own `POST /api/creator` request
+(`side` is `main` or `second`) and its own saved draft, credited to its model
+(`model` on the result); both carry the same `pair` key, and the two halves of
+a pair count once against the draft limit of four a minute. Saved work lists a
+pair once and opens both (`?saved=…&also=…`). Revise sends the same notes to
+both versions, and a side that fails shows its own error with Try again. Your
+post, under the columns, collects what Mark picks: select any words in either
+version and press "Add to your post", or Add a whole tweet or post. It can be
+edited, copies as plain text, and is kept in that browser for each bot, never
+on the server. Calls on both models count toward the bots' usage in the panel.
 
 ### AI connection
 
@@ -864,6 +883,8 @@ be compared on OpenAI's current models before the podcast backlog) and a
 reasoning level (low, medium or high), set in Control
 center's AI connection panel and stored as `ai.routes` in `app_settings`; every
 change is audited, and routes cannot change while a Topics or analysis job runs.
+The bots also have a second model, for the side-by-side page, stored as
+`ai.second` (see "Haseeb and Tarun bots").
 Topic sorting and analysis pages default to OpenAI direct with `gpt-6-astra` at
 high reasoning; the bots default to OpenAI direct with `gpt-6.2-astra` at medium
 reasoning and Ask at low reasoning, because a person waits for each answer.

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { audit, db, one } from './db.js';
-import { effectiveRoute, generate } from './ai-client.js';
+import { aiRoutes, generate, routeLabel, routeNow, secondRoutes } from './ai-client.js';
 import { CREATORS, creatorMaterial, creatorWords } from './creator-material.js';
 import { runHermesAgent } from './hermes-client.js';
 import { getPageInstructions } from './prompt-controls.js';
@@ -107,7 +107,12 @@ export interface CreatorDraft {
   creator: CreatorName;
   format: CreatorFormat;
   outputs: CreatorOutput[];
+  /** Which of the bots' two models wrote it ("main" is the job's own route), and that model's name. */
+  side?: CreatorSide;
+  model?: string;
 }
+
+export type CreatorSide = 'main' | 'second';
 
 export interface PrepInput {
   topic?: unknown;
@@ -126,6 +131,10 @@ export interface CreatorInput {
   feedback?: unknown;
   prior_output?: unknown;
   draft_id?: unknown;
+  /** "second" writes on the bots' second model, for the side-by-side page. */
+  side?: unknown;
+  /** The same key on both sides of one side-by-side request, so Saved work can show them together. */
+  pair?: unknown;
 }
 
 const trim = (value: unknown, limit: number) => String(value ?? '').trim().slice(0, limit);
@@ -404,6 +413,9 @@ export async function generatePrepBrief(value: PrepInput, actor: string): Promis
   })();
 }
 
+/** A side-by-side pair key as the bot page makes it (a UUID); anything else is ignored. */
+export const PAIR_KEY = /^[A-Za-z0-9-]{8,64}$/;
+
 function creatorInput(value: CreatorInput) {
   const creator = trim(value?.creator, 20) as CreatorName;
   const format = trim(value?.format, 20) as CreatorFormat;
@@ -427,8 +439,11 @@ function creatorInput(value: CreatorInput) {
   if (draftId && !one('SELECT id FROM content_drafts WHERE id = ?', draftId)) {
     throw new StudioInputError('not_found', 'The previous draft could not be found.', 404);
   }
-  return { creator, format, tone, length, prompt, count, customTone, feedback, priorOutput, draftId };
+  const side: CreatorSide = value?.side === 'second' ? 'second' : 'main';
+  const pair = PAIR_KEY.test(String(value?.pair ?? '')) ? String(value?.pair) : '';
+  return { creator, format, tone, length, prompt, count, customTone, feedback, priorOutput, draftId, side, pair };
 }
+
 
 type RawCreator = { outputs?: unknown };
 
@@ -543,6 +558,9 @@ function creatorBody(outputs: CreatorOutput[], creator: CreatorName) {
  */
 export async function generateCreatorDraft(value: CreatorInput, actor: string): Promise<CreatorDraft> {
   const input = creatorInput(value);
+  // The side-by-side page asks once per model: "main" is the job's own route, "second" the model set next to it.
+  const route = input.side === 'second' ? secondRoutes().crypto_creators : aiRoutes().crypto_creators;
+  if (!route) throw new StudioInputError('second_model_off', 'No second model is set for the bots. Choose one in Control center.', 409);
   const fullName = CREATORS[input.creator].fullName;
   const material = await creatorMaterial(input.creator, input.prompt);
   if (!material.voice.length) {
@@ -597,7 +615,7 @@ export async function generateCreatorDraft(value: CreatorInput, actor: string): 
     `CORPUS EVIDENCE\n${evidencePayload(records)}`,
   ].filter(Boolean).join('\n\n');
 
-  const write = (text: string) => generate(text, { task: 'crypto_creators', instructions });
+  const write = (text: string) => generate(text, { task: 'crypto_creators', instructions, route });
   let rawText = await write(request);
   let raw = parseHermesJson<RawCreator>(rawText);
   let issues = creatorIssues(raw, records, input);
@@ -639,7 +657,7 @@ export async function generateCreatorDraft(value: CreatorInput, actor: string): 
       source: mark.source,
     }));
   }
-  const route = effectiveRoute('crypto_creators');
+  const used = routeNow(route);
   return db.transaction(() => {
   const saved = saveWorkflowDraft({
     template: input.format === 'tweet' ? 'x_post' : 'linkedin_post',
@@ -649,9 +667,9 @@ export async function generateCreatorDraft(value: CreatorInput, actor: string): 
     actor,
     evidenceCount: records.length,
     draftId: input.draftId || undefined,
-    author: route.via === 'openai' ? `OpenAI ${route.model}` : 'Hermes',
+    author: used.via === 'openai' ? `OpenAI ${used.model}` : 'Hermes',
   });
-  const result = { ...saved, creator: input.creator, format: input.format, outputs };
+  const result = { ...saved, creator: input.creator, format: input.format, outputs, side: input.side, model: routeLabel(used) };
   saveWorkflowResult('creator', result, input);
   return result;
   })();

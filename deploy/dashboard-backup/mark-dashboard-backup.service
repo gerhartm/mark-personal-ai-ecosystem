@@ -1,0 +1,25 @@
+[Unit]
+Description=Copy the Intel Desk database and keep the newest 14 copies on this server
+ConditionPathExists=/usr/local/lib/mark-dashboard-backup/backup.py
+ConditionPathExists=/srv/mark-v2/crypto-dashboard/data/crypto-intelligence.db
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/mark-dashboard-backup/backup.py
+TimeoutStartSec=30min
+UMask=0077
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+ProtectSystem=strict
+# SQLite shares the live database's -shm file with the dashboard to read a consistent copy; the database itself is opened read-only.
+ReadWritePaths=/srv/mark-v2/crypto-dashboard/data /srv/mark-v2/crypto-dashboard/backups
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=512M
+TasksMax=16

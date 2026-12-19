@@ -119,8 +119,8 @@ export function CreatorBot({ creator }: { creator: 'Haseeb' | 'Tarun' }) {
           </div>
           <p className="creator-count">
             {material.data
-              ? `Works ${creator}'s lines and opinions from ${material.data.episodes} Chopping Block episode${material.data.episodes === 1 ? '' : 's'} into your post`
-              : 'Reading the Chopping Block episodes…'}
+              ? `Works ${creator}'s lines and opinions from ${material.data.episodes} episode${material.data.episodes === 1 ? '' : 's'} he speaks on into your post`
+              : 'Reading the episodes…'}
           </p>
         </div>
 
@@ -129,7 +129,7 @@ export function CreatorBot({ creator }: { creator: 'Haseeb' | 'Tarun' }) {
           {error ? <p className="creator-error" role="alert">{error}</p> : null}
           {stale && !busy && outputs.length ? <p role="status" className="mb-3 rounded-[5px] border border-dashed border-[var(--brass)] px-3 py-2 text-[13px] text-muted-foreground">You changed the prompt or settings since this draft. Generate to write a new one, or revise this one below.</p> : null}
           {!outputs.length && !busy ? <p className="creator-empty">Nothing generated yet — write a prompt above and hit Generate.</p> : null}
-          {busy && !outputs.length ? <p className="creator-empty">Reading {creator} on The Chopping Block…</p> : null}
+          {busy && !outputs.length ? <p className="creator-empty">Reading {creator}'s episodes…</p> : null}
           {outputs.map((output, index) => (
             <article data-testid="creator-draft" className="mb-2.5 rounded-[7px] border border-[var(--line)] bg-card px-[14px] py-[13px] transition-colors last:mb-0 hover:border-[var(--brass)]" key={`${output.angle}-${index}`}>
               <div className="mb-2 flex items-center gap-2">

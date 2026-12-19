@@ -758,13 +758,17 @@ the other jobs, without the agent's memory search.
 
 The bots draft Mark's own tweets and blog posts on the premise he gives, working
 in Haseeb Qureshi's or Tarun Chitra's actual lines, quirks, expertise and
-opinions from every Chopping Block episode on the site, folded in as Mark's own
-phrasing without credit (Mark's direction on 19 December 2026: the drafts are
-for him to adopt lines and opinions from, and he does not publish them). Until
-then the bots wrote as the creator, and before 18 December they wrote from a
-small hand-picked reference set. An episode is any source whose title, label or
-channel says Chopping Block, so new episodes count as soon as they are on the
-site. Each request:
+opinions from every episode on the site where he speaks, folded in as Mark's
+own phrasing without credit (Mark's direction on 19 December 2026: the drafts
+are for him to adopt lines and opinions from, and he does not publish them).
+Until then the bots wrote as the creator from Chopping Block episodes only, and
+before 18 December they wrote from a small hand-picked reference set. The
+episodes are every source whose title, label or channel says Chopping Block,
+and any other show whose transcript labels him by his full name, or by his
+first name where the show names him (his full or last name in its title,
+label, channel or opening), so another Tarun on someone else's show is not
+mixed in. New episodes and shows count as soon as they are on the site. Each
+request:
 
 1. reads the episodes' transcripts from the site's own search copy (the memory
    service only when a source has none), splits them into speaker turns at the
@@ -793,8 +797,17 @@ the records, never from the voice alone. The instructions ask for the post to
 carry his memorable lines (word for word or lightly adapted), the opinions he
 actually holds as the post's own position, and his expertise: Haseeb's way of
 arguing, and Tarun's technical, quantitative framing. His own work, such as a
-paper he wrote, counts as his opinion. The tone presets shape how a draft sounds
-without replacing his phrasing.
+paper he wrote, counts as his opinion. Where his material does not speak to
+the premise, or the premise is someone else's position, the draft reasons to a
+view the way he would (the moves described in Mark's page instructions) and
+makes it the post's own argument; only his exact words go in `borrowed`. The
+tone presets shape how a draft sounds without replacing his phrasing.
+
+Mark's page instructions for the two bots (Control Center, revision 3 from 19
+December 2026) describe how each host argues and how that should read in
+writing, by format and by tone preset. They describe habits rather than list
+positions, so the bots take their opinions from the episodes for each request
+and the profile does not go stale as shows are added.
 
 Each output lists the lines it borrowed (`borrowed`: the record, his exact
 words and how the post used them): at least one per tweet, and two, three or

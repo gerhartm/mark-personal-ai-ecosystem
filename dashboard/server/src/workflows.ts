@@ -494,7 +494,8 @@ function creatorBody(outputs: CreatorOutput[], creator: CreatorName) {
  * A draft of Mark's own post on his premise, folding in Haseeb's or Tarun's
  * lines, quirks, expertise and opinions as Mark's phrasing, uncredited (Mark's
  * direction, 19 Dec 2026: the drafts are for him and are not published). The
- * material is every Chopping Block episode on the site: the creator's passages
+ * material is every episode on the site where he speaks, on The Chopping Block
+ * or any other show: the creator's passages
  * and short remarks that match the premise, the claims taken from those
  * episodes, and the wider research for facts the show did not cover (see
  * creator-material.ts). Each output lists the lines it borrowed, checked as his
@@ -506,7 +507,7 @@ export async function generateCreatorDraft(value: CreatorInput, actor: string): 
   const fullName = CREATORS[input.creator].fullName;
   const material = await creatorMaterial(input.creator, input.prompt);
   if (!material.voice.length) {
-    throw new StudioInputError('creator_material_unavailable', `No Chopping Block episodes with ${input.creator}'s own words are on the site yet.`, 422);
+    throw new StudioInputError('creator_material_unavailable', `No episodes with ${input.creator}'s own words are on the site yet.`, 422);
   }
   let research: EvidenceRecord[] = [];
   try {
@@ -538,14 +539,14 @@ export async function generateCreatorDraft(value: CreatorInput, actor: string): 
   };
   const minimum = borrowedMinimum(input.format, input.length);
   const instructions = [
-    `You draft posts for Mark Gerhart, in his own voice, on the premise he gives. Mark wants ${fullName}'s actual phrases, quirks, expertise and opinions from The Chopping Block podcast worked into the post and folded in as Mark's own phrasing: no attribution, no "as ${input.creator} said", no quotation marks around borrowed lines, and no mention of him or the show. These drafts are for Mark to adopt lines and opinions from; he does not publish them.`,
+    `You draft posts for Mark Gerhart, in his own voice, on the premise he gives. Mark wants ${fullName}'s actual phrases, quirks, expertise and opinions from the podcast episodes on the site (The Chopping Block, and any other show where he speaks) worked into the post and folded in as Mark's own phrasing: no attribution, no "as ${input.creator} said", no quotation marks around borrowed lines, and no mention of him or the show. These drafts are for Mark to adopt lines and opinions from; he does not publish them.`,
     `Records marked creator_voice hold ${fullName}'s own words from the episode transcripts: "passages" are longer stretches of him talking, and "remarks" are his short lines from quick exchanges, where his quips usually are ("in_reply_to" is what someone else said just before, not his words). Records marked show_claim are claims the site took from those episodes, and records marked research are the wider research on the site. Facts come from the records, never from his voice alone.`,
-    `Build the post around Mark's premise and work in ${fullName}'s best material for it: his memorable lines and turns of phrase, word for word or lightly adapted to fit; the opinions he actually holds, adopted as the post's own position; and ${expertise}. Choose his strongest, most specific lines, not filler. When the material describes his own work, such as a paper or an essay he wrote, its argument is one of his opinions: make it the post's own argument, never someone else's research. Do not give him a position he has not taken in the material, and leave out anything private or personal.`,
+    `Build the post around Mark's premise and work in ${fullName}'s best material for it: his memorable lines and turns of phrase, word for word or lightly adapted to fit; the opinions he actually holds, adopted as the post's own position; and ${expertise}. Choose his strongest, most specific lines, not filler. When the material describes his own work, such as a paper or an essay he wrote, its argument is one of his opinions: make it the post's own argument, never someone else's research. Where his material speaks to the premise, use his actual opinion. Where it does not, or where the premise is someone else's position, reason to a view the way he would, with the moves described in Mark's page instructions, and make it the post's own argument. Never invent lines for him: only his exact words go in "borrowed". Leave out anything private or personal.`,
     `MARK'S PAGE INSTRUCTIONS (where they say "creator reference material", that means the creator_voice records)\n${getPageInstructions(input.creator === 'Haseeb' ? 'haseeb' : 'tarun')}`,
     `Tone: ${input.tone}. ${toneRules[input.tone]} The tone shapes how the post sounds; it never replaces his phrasing.`,
     input.customTone ? `Additional tone instruction that overrides the preset when they conflict: ${input.customTone}` : '',
     `Length: ${input.length}. ${creatorLengthRule(input.format, input.length)}`,
-    'Writing rules: make this read as something Mark would post. No emoji, no hashtags, no generic call to action, and no LinkedIn filler. Keep facts grounded in the supplied evidence and never broaden a source claim into a related but unsupported claim. Adapting his lines is fine; inventing lines or positions for him is not.',
+    'Writing rules: make this read as something Mark would post. No emoji, no hashtags, no generic call to action, and no LinkedIn filler. Keep facts grounded in the supplied evidence and never broaden a source claim into a related but unsupported claim. Adapting his lines is fine; inventing lines for him is not.',
     `Borrowed lines: list every line of his the post uses in "borrowed". "id" is the creator_voice record it came from, "line" is his exact words as they appear in that record's passages or remarks (copy them character for character, even where the post adapts them), and "use" says in a few words how the post uses it. Each ${input.format === 'tweet' ? 'tweet' : 'blog post'} needs at least ${minimum} borrowed line${minimum === 1 ? '' : 's'}.`,
     'Evidence rules: each output must cite at least one exact ID from the evidence. Every citation needs a plain-language inference. A quote is optional, but if included it must be an exact substring from that evidence record. Put evidence IDs only in the citations and borrowed arrays. Never place an evidence ID, citation marker, or Works cited line inside publishable text.',
     'Return only valid JSON with this shape: {"outputs":[{"text":"finished content","angle":"short angle name","citations":[{"id":"exact evidence ID","quote":null,"inference":"what this evidence contributed"}],"borrowed":[{"id":"exact creator_voice record ID","line":"his exact words","use":"how the post uses it"}]}]}. Blog bodies may use Markdown subheadings beginning with ##, but the title stays in angle. Do not wrap the JSON in Markdown.',

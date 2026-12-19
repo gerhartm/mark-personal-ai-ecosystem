@@ -1,11 +1,8 @@
 """The nightly database copy, against disposable SQLite databases in a temporary folder."""
-import json
 import os
 from pathlib import Path
 import sqlite3
 import stat
-import subprocess
-import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -108,28 +105,30 @@ class NightlyCopy(unittest.TestCase):
             b.run(self.live, self.root, 0, NOW)
 
 
-@unittest.skipUnless(hasattr(os, 'geteuid') and os.geteuid() == 0, 'needs root to change users')
-class RunsAsTheDatabaseOwner(unittest.TestCase):
-    def test_started_as_root_it_leaves_no_root_owned_file_beside_the_database(self):
+@unittest.skipUnless(hasattr(os, 'geteuid') and os.geteuid() == 0, 'needs root, as on the server')
+class RunsAsRoot(unittest.TestCase):
+    def test_leaves_no_root_owned_file_beside_the_database_and_keeps_the_copies_root_only(self):
         with tempfile.TemporaryDirectory() as name:
             folder = Path(name)
-            os.chmod(folder, 0o755)
+            os.chmod(folder, 0o700)  # like a root-only folder above the data, which the dashboard's user cannot enter
             data = folder / 'data'
             data.mkdir()
             live, writer = live_database(data)
             writer.close()  # the dashboard is not running: no -wal or -shm file yet
             for path in (data, live):
                 os.chown(path, 1001, 1001)
+            # What the first version left behind: the folder handed to the dashboard's user, and a half copy.
             root = folder / 'backups' / 'nightly'
-            run = subprocess.run([sys.executable, '-c', (
-                'import json, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import backup; '
-                'print(json.dumps(backup.run(Path(sys.argv[2]), Path(sys.argv[3]), 14)))'
-            ), str(Path(__file__).resolve().parent), str(live), str(root)], capture_output=True, text=True, check=True)
-            result = json.loads(run.stdout)
-            self.assertEqual(result['check'], 'ok')
-            self.assertEqual(Path(result['copy']).stat().st_uid, 1001)
-            self.assertEqual(root.stat().st_uid, 1001)
-            self.assertEqual([path.name for path in data.iterdir() if path.stat().st_uid == 0], [])
+            leftover = root / '.20261219T231000Z.partial'
+            leftover.mkdir(parents=True)
+            for path in (root, leftover):
+                os.chown(path, 1001, 1001)
+            result = b.run(live, root, 14, NOW)
+            self.assertEqual((result['check'], result['sources'], result['removed']), ('ok', 3, ['.20261219T231000Z.partial']))
+            self.assertEqual({path.name: path.stat().st_uid for path in data.iterdir()},
+                             {'crypto-intelligence.db': 1001, 'crypto-intelligence.db-wal': 1001, 'crypto-intelligence.db-shm': 1001})
+            self.assertEqual((root.stat().st_uid, stat.S_IMODE(root.stat().st_mode)), (0, 0o700))
+            self.assertEqual(Path(result['copy']).stat().st_uid, 0)
 
 
 if __name__ == '__main__':

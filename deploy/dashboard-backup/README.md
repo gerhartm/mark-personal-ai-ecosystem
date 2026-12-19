@@ -7,7 +7,7 @@ Every night at 10:17 UTC (2:17 a.m. in California) a systemd timer copies the li
 ## What a run does
 
 1. Refuses to start unless three times the database's size (with its write-ahead log) is free next to the copies.
-2. Drops from root to the database file's owner, the dashboard's user, so SQLite never leaves a root-owned `-wal` or `-shm` file that the dashboard could not open.
+2. Runs as root, like the release helper's own copy. If the dashboard is not running and SQLite has to create the database's `-wal` or `-shm` file, SQLite gives it the database file's owner (the dashboard's user), so the dashboard can always open it. The `nightly/` folder and its copies belong to root alone.
 3. Removes what an interrupted run left behind (`.<time>.partial` folders), then copies the live database read-only with SQLite's own backup API, the method the release helper and the runbook already use. The host has no `sqlite3` command, and the copy includes changes still in the write-ahead log.
 4. Turns the copy into one self-contained file (`journal_mode=DELETE`), runs `PRAGMA quick_check` and counts sources and events. A copy that fails the check is deleted, and the run fails.
 5. Renames the finished copy into place (folder `0700`, file `0600`) and deletes this job's copies beyond the newest 14.
@@ -27,7 +27,7 @@ The service runs with a read-only system except the data and backups folders, no
 SHA-256 of the reviewed files:
 
 ```text
-35267be62d70ca25239c33a4b3aa13094434afa69d66eb0683b63f52fcecdb30  backup.py
+24b9f62e8fcd80d1efd94d258e5d80d331d4009038a00f649816a0e6aff28291  backup.py
 4f9c23c4fcb13bf6581fb15d155c82e4f286e18e4a3b7ebcffa648aee158df17  mark-dashboard-backup.service
 980dbd759e8d17ee101d3c8ca2f936910b5033bb07414cb4075fb7979ac00937  mark-dashboard-backup.timer
 ```
@@ -42,7 +42,7 @@ src=https://raw.githubusercontent.com/gerhartm/mark-personal-ai-ecosystem/$c/dep
 tmp=$(mktemp -d)
 for f in backup.py mark-dashboard-backup.service mark-dashboard-backup.timer; do curl -fsSL "$src/$f" -o "$tmp/$f" || break; done
 (cd "$tmp" && sha256sum -c <<'EOF'
-35267be62d70ca25239c33a4b3aa13094434afa69d66eb0683b63f52fcecdb30  backup.py
+24b9f62e8fcd80d1efd94d258e5d80d331d4009038a00f649816a0e6aff28291  backup.py
 4f9c23c4fcb13bf6581fb15d155c82e4f286e18e4a3b7ebcffa648aee158df17  mark-dashboard-backup.service
 980dbd759e8d17ee101d3c8ca2f936910b5033bb07414cb4075fb7979ac00937  mark-dashboard-backup.timer
 EOF
@@ -90,5 +90,5 @@ The database that was replaced, with its write-ahead log, stays in the `pre-rest
 
 ## Verification
 
-- `python3 -m unittest -v test_backup.py` from this folder: six tests on disposable databases, passing on Python 3.11 and 3.13. They cover a copy of a write-ahead-log database whose rows were not yet checkpointed (all rows present, one self-contained file, modes `0600` and `0700`, the writer unaffected), keeping the newest copies while leaving other folders, files and a look-alike symbolic link alone, clearing an interrupted run, refusing a copy that fails its check, refusing without disk room or a database, and, started as root, running as the database's owner (UID 1001 in the test) with no root-owned file left beside the database.
+- `python3 -m unittest -v test_backup.py` from this folder: six tests on disposable databases, passing on Python 3.11 and 3.13. They cover a copy of a write-ahead-log database whose rows were not yet checkpointed (all rows present, one self-contained file, modes `0600` and `0700`, the writer unaffected), keeping the newest copies while leaving other folders, files and a look-alike symbolic link alone, clearing an interrupted run, refusing a copy that fails its check, refusing without disk room or a database, and, run as root with the dashboard stopped under a root-only folder, a copy that leaves the new `-wal` and `-shm` files with the database's owner (UID 1001 in the test), takes back a `nightly/` folder handed to that user, and clears its half copy.
 - `systemd-analyze verify` accepts both units; the timer's next run normalizes to `*-*-* 10:17:00 UTC`.

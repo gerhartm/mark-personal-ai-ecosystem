@@ -4,9 +4,10 @@
 Takes a consistent copy of the live SQLite database with SQLite's own backup
 API (the release helper's method; the host has no sqlite3 command), switches
 the copy to a single self-contained file, checks it, and keeps the newest
-KEEP copies. It opens the live database read-only, runs as the database's
-owner so SQLite never leaves files the dashboard cannot open, and deletes
-nothing outside its own nightly/ folder.
+KEEP copies. It runs as root like the release helper and opens the live
+database read-only; when SQLite running as root creates the database's -wal
+or -shm file, it gives it the database's owner, so the dashboard can always
+open it. It deletes nothing outside its own nightly/ folder.
 """
 import json
 import os
@@ -38,21 +39,11 @@ def ours(entry: Path, pattern: re.Pattern) -> bool:
     return entry.is_dir() and not entry.is_symlink() and bool(pattern.fullmatch(entry.name))
 
 
-def drop_to_owner(live: Path, root: Path) -> None:
-    """From here on, run as the database's owner (the dashboard's user), not root."""
-    info = live.stat()
-    if os.geteuid() != 0 or info.st_uid == 0:
-        return
-    os.chown(root, info.st_uid, info.st_gid)
-    for entry in root.iterdir():
-        if ours(entry, NAME) or ours(entry, PARTIAL):
-            for folder, _, files in os.walk(entry):
-                os.chown(folder, info.st_uid, info.st_gid)
-                for name in files:
-                    os.chown(os.path.join(folder, name), info.st_uid, info.st_gid)
-    os.setgroups([])
-    os.setgid(info.st_gid)
-    os.setuid(info.st_uid)
+def private(root: Path) -> None:
+    """The copies stay root's alone (the first version handed the folder to the dashboard's user)."""
+    if os.geteuid() == 0 and root.stat().st_uid != 0:
+        os.chown(root, 0, 0)
+    os.chmod(root, 0o700)
 
 
 def clear_partials(root: Path) -> list[str]:
@@ -116,7 +107,7 @@ def run(live: Path = LIVE, root: Path = ROOT, keep: int = KEEP, now: float | Non
     needed, free = 3 * database_bytes(live), shutil.disk_usage(root).free
     if free < needed:
         raise BackupError(f'Only {free} bytes are free for the copies and {needed} are needed; nothing was copied.')
-    drop_to_owner(live, root)
+    private(root)
     leftovers = clear_partials(root)
     stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(now))
     if (root / stamp).exists():

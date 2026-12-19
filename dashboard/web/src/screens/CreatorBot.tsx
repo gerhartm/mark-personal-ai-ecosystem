@@ -24,7 +24,8 @@ type Citation = {
     url: string;
   };
 };
-type Output = { text: string; angle: string; citations: Citation[] };
+type Borrowed = { id: string; line: string; use: string; source: { title: string; when: string } | null };
+type Output = { text: string; angle: string; citations: Citation[]; borrowed?: Borrowed[] };
 type CreatorResult = { id: string; revision: number; outputs: Output[]; format: CreatorFormat };
 
 export function CreatorBot({ creator }: { creator: 'Haseeb' | 'Tarun' }) {
@@ -88,7 +89,7 @@ export function CreatorBot({ creator }: { creator: 'Haseeb' | 'Tarun' }) {
       <WorkflowHistory id={result?.id} query={saved.query} />
       <div className="creator-bot-wrap">
         <div className="creator-bot-card">
-          <Eyebrow>{creator === 'Haseeb' ? 'What should he tweet about?' : 'What should he write about?'}</Eyebrow>
+          <Eyebrow>What's your post about?</Eyebrow>
           <textarea
             className="creator-prompt"
             rows={3}
@@ -118,7 +119,7 @@ export function CreatorBot({ creator }: { creator: 'Haseeb' | 'Tarun' }) {
           </div>
           <p className="creator-count">
             {material.data
-              ? `Writes from ${material.data.episodes} Chopping Block episode${material.data.episodes === 1 ? '' : 's'} with ${creator}'s own words`
+              ? `Works ${creator}'s lines and opinions from ${material.data.episodes} Chopping Block episode${material.data.episodes === 1 ? '' : 's'} into your post`
               : 'Reading the Chopping Block episodes…'}
           </p>
         </div>
@@ -137,6 +138,19 @@ export function CreatorBot({ creator }: { creator: 'Haseeb' | 'Tarun' }) {
                 <button className="rounded border border-[var(--line)] px-2 py-[3px] font-mono text-[11px] text-muted-foreground transition-colors hover:border-[var(--brass)] hover:text-foreground" type="button" onClick={() => copy(output.text, index)}>{copied === index ? 'Copied' : 'Copy'}</button>
               </div>
               {renderedFormat === 'blog' ? <BlogOutput text={output.text} /> : <p data-testid="creator-tweet" className="m-0 text-[15px] leading-[1.55] text-pretty text-foreground">{output.text}</p>}
+              {output.borrowed?.length ? (
+                <div data-testid="creator-borrowed" className="mt-3 border-t border-dashed border-[var(--line)] pt-2.5">
+                  <p className="m-0 mb-1.5 font-mono text-[11px] tracking-[0.09em] uppercase text-dim">Lines from {creator}</p>
+                  <ul className="m-0 list-none space-y-1.5 p-0">
+                    {output.borrowed.map((item, lineIndex) => (
+                      <li key={`${index}-${lineIndex}`} className="text-[13px] leading-relaxed text-muted-foreground">
+                        <span className="font-serif text-foreground">“{item.line}”</span>
+                        <span className="ml-1.5 font-mono text-[11px] text-dim">{item.use}{item.source?.title ? ` · ${compact(item.source.title, 70)}` : ''}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
             </article>
           ))}
           {outputs.length ? (

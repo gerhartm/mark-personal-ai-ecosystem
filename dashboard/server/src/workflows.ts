@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { audit, db, one } from './db.js';
 import { effectiveRoute, generate } from './ai-client.js';
-import { CREATORS, creatorMaterial } from './creator-material.js';
+import { CREATORS, creatorMaterial, creatorWords } from './creator-material.js';
 import { runHermesAgent } from './hermes-client.js';
 import { getPageInstructions } from './prompt-controls.js';
 import {
@@ -70,10 +70,20 @@ export interface PrepBrief {
   sources: EvidenceCard[];
 }
 
+/** One of the creator's lines a draft folded in: his exact words, the episode, and how the post used it. */
+export interface BorrowedLine {
+  id: string;
+  line: string;
+  use: string;
+  source: EvidenceCard | null;
+}
+
 export interface CreatorOutput {
   text: string;
   angle: string;
   citations: Array<WorkflowCitation & { source: EvidenceCard }>;
+  /** Missing on drafts made before 19 Dec 2026. */
+  borrowed?: BorrowedLine[];
 }
 
 export interface CreatorDraft {
@@ -420,6 +430,27 @@ const creatorLengthRule = (format: CreatorFormat, length: CreatorLength) => {
   }[length];
 };
 
+/** How many of his lines an output must fold in: one per tweet, more for longer blog posts. */
+export const borrowedMinimum = (format: CreatorFormat, length: CreatorLength) =>
+  format === 'tweet' ? 1 : { short: 2, medium: 3, long: 4 }[length];
+
+function borrowedIssues(borrowed: unknown, records: Map<string, EvidenceRecord>, label: string, minimum: number) {
+  const issues: string[] = [];
+  const items = Array.isArray(borrowed) ? borrowed : [];
+  if (items.length < minimum) issues.push(`${label} must list at least ${minimum} of his own line${minimum === 1 ? '' : 's'} in "borrowed".`);
+  items.forEach((item: any, index) => {
+    const record = records.get(trim(item?.id, 100)) as any;
+    const line = trim(item?.line, 300);
+    if (!record || record.context_role !== 'creator_voice') {
+      issues.push(`${label} borrowed line ${index + 1} must name the creator_voice record it came from.`);
+    } else if (line.length < 12 || !normalized(creatorWords(record)).includes(normalized(line))) {
+      issues.push(`${label} borrowed line ${index + 1} must be his exact words, copied from that record's passages or remarks (not from in_reply_to).`);
+    }
+    if (trim(item?.use, 300).length < 8) issues.push(`${label} borrowed line ${index + 1} needs a short note on how the post uses it.`);
+  });
+  return issues;
+}
+
 export function creatorIssues(raw: RawCreator, records: EvidenceRecord[], options: { format: CreatorFormat; length: CreatorLength; count: number }) {
   const issues: string[] = [];
   const outputs = Array.isArray(raw?.outputs) ? raw.outputs : [];
@@ -445,24 +476,30 @@ export function creatorIssues(raw: RawCreator, records: EvidenceRecord[], option
       issues.push(`${label} must keep internal evidence IDs out of the publishable copy.`);
     }
     issues.push(...citationIssues(item?.citations, recordsById, label));
+    issues.push(...borrowedIssues(item?.borrowed, recordsById, label, borrowedMinimum(options.format, options.length)));
   });
   return issues;
 }
 
-function creatorBody(outputs: CreatorOutput[]) {
+function creatorBody(outputs: CreatorOutput[], creator: CreatorName) {
   return outputs.flatMap((output) => [
     `## ${output.angle}`,
     output.text,
     `Evidence: ${output.citations.map((citation) => `[${citation.id}]`).join(' ')}`,
-  ]).join('\n\n');
+    output.borrowed?.length ? `From ${creator}: ${output.borrowed.map((item) => `“${item.line}”`).join(' · ')}` : '',
+  ].filter(Boolean)).join('\n\n');
 }
 
 /**
- * A Haseeb or Tarun draft. The bot writes from every Chopping Block episode on
- * the site: the creator's own words that match the subject, the claims taken
- * from those episodes, and the wider research for facts the show did not cover
- * (see creator-material.ts). It calls the "Haseeb and Tarun bots" AI job, which
- * goes straight to OpenAI unless Control Center sends it through Hermes.
+ * A draft of Mark's own post on his premise, folding in Haseeb's or Tarun's
+ * lines, quirks, expertise and opinions as Mark's phrasing, uncredited (Mark's
+ * direction, 19 Dec 2026: the drafts are for him and are not published). The
+ * material is every Chopping Block episode on the site: the creator's passages
+ * and short remarks that match the premise, the claims taken from those
+ * episodes, and the wider research for facts the show did not cover (see
+ * creator-material.ts). Each output lists the lines it borrowed, checked as his
+ * exact words. It calls the "Haseeb and Tarun bots" AI job, which goes straight
+ * to OpenAI unless Control Center sends it through Hermes.
  */
 export async function generateCreatorDraft(value: CreatorInput, actor: string): Promise<CreatorDraft> {
   const input = creatorInput(value);
@@ -489,26 +526,29 @@ export async function generateCreatorDraft(value: CreatorInput, actor: string): 
   }
   const records = [...material.voice, ...material.claims, ...research] as EvidenceRecord[];
 
-  const voiceRules = input.creator === 'Haseeb'
-    ? 'Be direct, analytical, mechanism-first, and willing to correct a lazy consensus view.'
-    : 'Be calm, first-principles, and precise about incentives, power, legitimacy, and who captures value.';
+  const expertise = input.creator === 'Haseeb'
+    ? 'his way of arguing: direct and analytical, he names the mechanism, reaches for markets, incentives and history, and is happy to take the unpopular side'
+    : 'his technical, quantitative framing: he reasons with mechanisms, models, numbers and precise terms, and is exact about incentives, power, legitimacy and who captures value, so carry his technical detail instead of smoothing it away';
   const toneRules: Record<CreatorTone, string> = {
-    contrarian: 'Open by correcting the lazy consensus view.',
-    analytical: 'Name the mechanism and explain who captures value.',
+    contrarian: 'Take the side against the common view and argue it plainly, using his opinions where he has them.',
+    analytical: 'Walk through the mechanism step by step: who does what, who pays and who captures value.',
     wry: 'Use one understated dry observation, never a joke for its own sake.',
     earnest: 'State the real belief plainly with no posturing.',
     punchy: 'Compress to one clear idea and stop.',
   };
+  const minimum = borrowedMinimum(input.format, input.length);
   const instructions = [
-    `You write as ${fullName} would, for Mark Gerhart's private research site. Records marked creator_voice are ${fullName}'s own words on The Chopping Block podcast, taken from the episode transcripts: use them for his voice, his phrasing and the positions he actually holds. Records marked show_claim are claims the site took from those episodes, and records marked research are the wider research on the site. Facts come from the records, never from the voice alone.`,
-    `${voiceRules} Never put words in his mouth: leave out any position he has not taken in the material, and any private or personal detail.`,
-    `MARK'S PAGE INSTRUCTIONS\n${getPageInstructions(input.creator === 'Haseeb' ? 'haseeb' : 'tarun')}`,
-    `Tone: ${input.tone}. ${toneRules[input.tone]}`,
+    `You draft posts for Mark Gerhart, in his own voice, on the premise he gives. Mark wants ${fullName}'s actual phrases, quirks, expertise and opinions from The Chopping Block podcast worked into the post and folded in as Mark's own phrasing: no attribution, no "as ${input.creator} said", no quotation marks around borrowed lines, and no mention of him or the show. These drafts are for Mark to adopt lines and opinions from; he does not publish them.`,
+    `Records marked creator_voice hold ${fullName}'s own words from the episode transcripts: "passages" are longer stretches of him talking, and "remarks" are his short lines from quick exchanges, where his quips usually are ("in_reply_to" is what someone else said just before, not his words). Records marked show_claim are claims the site took from those episodes, and records marked research are the wider research on the site. Facts come from the records, never from his voice alone.`,
+    `Build the post around Mark's premise and work in ${fullName}'s best material for it: his memorable lines and turns of phrase, word for word or lightly adapted to fit; the opinions he actually holds, adopted as the post's own position; and ${expertise}. Choose his strongest, most specific lines, not filler. When the material describes his own work, such as a paper or an essay he wrote, its argument is one of his opinions: make it the post's own argument, never someone else's research. Do not give him a position he has not taken in the material, and leave out anything private or personal.`,
+    `MARK'S PAGE INSTRUCTIONS (where they say "creator reference material", that means the creator_voice records)\n${getPageInstructions(input.creator === 'Haseeb' ? 'haseeb' : 'tarun')}`,
+    `Tone: ${input.tone}. ${toneRules[input.tone]} The tone shapes how the post sounds; it never replaces his phrasing.`,
     input.customTone ? `Additional tone instruction that overrides the preset when they conflict: ${input.customTone}` : '',
     `Length: ${input.length}. ${creatorLengthRule(input.format, input.length)}`,
-    'Writing rules: make this feel like content a real person would publish. No emoji, no hashtags, no generic call to action, no LinkedIn filler, and no invented quotations or positions. Keep facts grounded in the supplied evidence. Never broaden a source claim into a related but unsupported claim.',
-    'Evidence rules: each output must cite at least one exact ID from the evidence. Every citation needs a plain-language inference. A quote is optional, but if included it must be an exact substring from that evidence record. Put evidence IDs only in the citations array. Never place an evidence ID, citation marker, or Works cited line inside publishable text.',
-    'Return only valid JSON with this shape: {"outputs":[{"text":"finished content","angle":"short angle name","citations":[{"id":"exact evidence ID","quote":null,"inference":"what this evidence contributed"}]}]}. Blog bodies may use Markdown subheadings beginning with ##, but the title stays in angle. Do not wrap the JSON in Markdown.',
+    'Writing rules: make this read as something Mark would post. No emoji, no hashtags, no generic call to action, and no LinkedIn filler. Keep facts grounded in the supplied evidence and never broaden a source claim into a related but unsupported claim. Adapting his lines is fine; inventing lines or positions for him is not.',
+    `Borrowed lines: list every line of his the post uses in "borrowed". "id" is the creator_voice record it came from, "line" is his exact words as they appear in that record's passages or remarks (copy them character for character, even where the post adapts them), and "use" says in a few words how the post uses it. Each ${input.format === 'tweet' ? 'tweet' : 'blog post'} needs at least ${minimum} borrowed line${minimum === 1 ? '' : 's'}.`,
+    'Evidence rules: each output must cite at least one exact ID from the evidence. Every citation needs a plain-language inference. A quote is optional, but if included it must be an exact substring from that evidence record. Put evidence IDs only in the citations and borrowed arrays. Never place an evidence ID, citation marker, or Works cited line inside publishable text.',
+    'Return only valid JSON with this shape: {"outputs":[{"text":"finished content","angle":"short angle name","citations":[{"id":"exact evidence ID","quote":null,"inference":"what this evidence contributed"}],"borrowed":[{"id":"exact creator_voice record ID","line":"his exact words","use":"how the post uses it"}]}]}. Blog bodies may use Markdown subheadings beginning with ##, but the title stays in angle. Do not wrap the JSON in Markdown.',
   ].filter(Boolean);
   const request = [
     `Create ${input.count} ${input.format === 'tweet' ? 'tweet' : 'blog post'} output${input.count === 1 ? '' : 's'} about: ${input.prompt}`,
@@ -542,13 +582,19 @@ export async function generateCreatorDraft(value: CreatorInput, actor: string): 
       ...citation,
       source: sourceCard(citation.id) as EvidenceCard,
     })),
+    borrowed: (Array.isArray(item.borrowed) ? item.borrowed : []).map((borrowed: any) => ({
+      id: trim(borrowed?.id, 100),
+      line: trim(borrowed?.line, 300),
+      use: trim(borrowed?.use, 300),
+      source: sourceCard(trim(borrowed?.id, 100)),
+    })),
   }));
   const route = effectiveRoute('crypto_creators');
   return db.transaction(() => {
   const saved = saveWorkflowDraft({
     template: input.format === 'tweet' ? 'x_post' : 'linkedin_post',
     focus: input.prompt,
-    body: creatorBody(outputs),
+    body: creatorBody(outputs, input.creator),
     lens: 'creator_reference',
     actor,
     evidenceCount: records.length,

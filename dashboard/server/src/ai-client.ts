@@ -65,7 +65,7 @@ export const AI_JOBS = [
   { task: 'crypto_claims', label: 'Claim extraction', detail: 'Pulling claims out of each new source, part by part' },
   { task: 'crypto_topics', label: 'Topic sorting', detail: 'Filing new claims, grouping waiting claims, rebuilds and previews' },
   { task: 'crypto_analysis', label: 'Analysis pages', detail: 'One call per topic page' },
-  { task: 'crypto_creators', label: 'Haseeb and Tarun bots', detail: 'Drafts in their voice from every Chopping Block episode' },
+  { task: 'crypto_creators', label: 'Haseeb and Tarun bots', detail: 'Your posts with their lines and opinions from every Chopping Block episode' },
   { task: 'crypto_ask', label: 'Ask', detail: 'Answers to questions asked from a topic page' },
 ] as const;
 export type AiTask = (typeof AI_JOBS)[number]['task'];

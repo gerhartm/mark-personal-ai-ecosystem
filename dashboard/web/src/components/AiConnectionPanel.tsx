@@ -66,7 +66,7 @@ export function AiConnectionPanel() {
     <section className="mt-6 rounded-[7px] border-2 border-[var(--line-strong)] bg-[var(--panel)] p-4" data-testid="ai-connection">
       <Eyebrow>AI connection</Eyebrow>
       <p className="mb-3 max-w-[72ch] font-serif text-[13.5px] leading-relaxed text-muted-foreground">
-        Long jobs can go straight to OpenAI, where a model may reason for as long as it needs. Through Hermes, any answer that shows no progress for 60 seconds is cut off. Telegram, Ask, Prep and the rest always use Hermes.
+        Long jobs can go straight to OpenAI, where a model may reason for as long as it needs. Through Hermes, any answer that shows no progress for 60 seconds is cut off. Telegram, Prep and the rest always use Hermes.
       </p>
       <p className={`mb-4 font-mono text-[11.5px] ${data.key ? 'text-[var(--sage)]' : 'text-[var(--accent-text)]'}`} data-testid="ai-key-status">
         {data.key ? 'OpenAI key: connected on the server.' : 'OpenAI key: not set on the server. Jobs set to OpenAI direct go through Hermes until it is added (see the runbook).'}

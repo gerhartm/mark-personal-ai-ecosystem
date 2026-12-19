@@ -318,6 +318,7 @@ Memory container | openviking-27am3wgv7vkohkenprml4s3p
 Memory release | OpenViking v0.4.11
 Compose project | crypto-dashboard-20260905t095230z
 Recovery timer | mark-hermes-recovery.timer
+Nightly database copy | mark-dashboard-backup.timer (10:17 UTC, keeps 14 copies)
 
 ### Important host paths
 
@@ -327,6 +328,7 @@ Recovery timer | mark-hermes-recovery.timer
 /srv/mark-v2/crypto-dashboard/git-store
 /srv/mark-v2/crypto-dashboard/release-history.json
 /srv/mark-v2/crypto-dashboard/releases/
+/srv/mark-v2/crypto-dashboard/backups/nightly/
 /srv/mark-v2/secrets/crypto-dashboard.env
 ```
 
@@ -351,6 +353,7 @@ Topic rebuilding | dashboard/server/src/topic-jobs.ts
 Editor and release integration | deploy/dashboard-editor/
 Installed custom skills | deploy/hermes/skills/mark/
 Quota recovery helper | deploy/hermes-recovery/
+Nightly database copy | deploy/dashboard-backup/
 
 ### API landmarks
 
@@ -494,6 +497,8 @@ curl -fsS http://127.0.0.1:9330/api/health
 docker logs --since 15m --tail 100 crypto-dashboard
 systemctl status mark-hermes-recovery.timer --no-pager
 journalctl -u mark-hermes-recovery.service --since "30 min ago" --no-pager
+systemctl list-timers mark-dashboard-backup.timer --no-pager
+journalctl -u mark-dashboard-backup.service --since "-3 days" --no-pager -o cat
 ```
 
 ### How stale quota recovery works
@@ -564,11 +569,16 @@ Deployment and access | Preserve Compose configuration, secret storage, domain a
 
 ```text
 /root/mark-v2-upgrades/dashboard-editor-RUN_ID/
+/root/mark-v2-upgrades/dashboard-operator-RUN_ID/
 /srv/mark-v2/crypto-dashboard/releases/editor-RUN_ID/
 /srv/mark-v2/crypto-dashboard/release-history.json
 ```
 
 A release backup supports that deployment operation. It is not evidence of a scheduled off-server backup system. Automated off-server retention, a recovery-time target and a full disaster-recovery drill have not been verified in this documentation task.
+
+### Nightly database copy
+
+Since 19 December 2026 a systemd timer copies the dashboard database every night at 10:17 UTC into `/srv/mark-v2/crypto-dashboard/backups/nightly/` and keeps the newest 14 copies, each checked with `quick_check` (about 85 MB each). The copies stay on the same server: Mark chose not to keep an off-server copy for now, so a lost server would take them with it. The script, units, tests and restore steps are in `deploy/dashboard-backup/`.
 
 ### Recovery order for a maintainer
 

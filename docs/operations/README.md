@@ -30,6 +30,8 @@ Git preserves code. Complete recovery also requires the dashboard SQLite databas
 
 Release-time database and configuration backups support individual deployments. They do not establish a scheduled off-server backup service or prove a current full disaster restore. Confirm ownership, retention and a restore rehearsal before relying on a recovery target.
 
+Since 19 December 2026 a nightly timer also copies the dashboard database on the server and keeps two weeks of checked copies ([`deploy/dashboard-backup/`](../../deploy/dashboard-backup/)). It is not an off-server backup: Mark chose to keep the copies on the server for now.
+
 Code rollback creates a new commit of a prior published version. It does not roll research data backwards. Review database compatibility before restoring application code across schema changes.
 
 ## Maintain carefully

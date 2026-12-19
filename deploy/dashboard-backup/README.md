@@ -1,6 +1,6 @@
 # Nightly copy of the Intel Desk database
 
-Prepared on 19 December 2026 at Mark's request, after a check showed that the dashboard's database was copied only before releases and by hand, with nothing on a schedule. Mark chose to keep the copies on the server for now; there is no off-server copy.
+Installed on the server on 19 December 2026 at 23:14 UTC, at Mark's request, after a check showed that the dashboard's database was copied only before releases and by hand, with nothing on a schedule. Mark chose to keep the copies on the server for now; there is no off-server copy, so losing the server would lose the copies too.
 
 Every night at 10:17 UTC (2:17 a.m. in California) a systemd timer copies the live database, `/srv/mark-v2/crypto-dashboard/data/crypto-intelligence.db`, into `/srv/mark-v2/crypto-dashboard/backups/nightly/<UTC time>/crypto-intelligence.db` and keeps the newest 14 copies. At about 80 MB each, two weeks take a little over 1 GB of the server's 500 GB disk. A run missed while the server was off happens at the next start.
 
@@ -92,3 +92,9 @@ The database that was replaced, with its write-ahead log, stays in the `pre-rest
 
 - `python3 -m unittest -v test_backup.py` from this folder: six tests on disposable databases, passing on Python 3.11 and 3.13. They cover a copy of a write-ahead-log database whose rows were not yet checkpointed (all rows present, one self-contained file, modes `0600` and `0700`, the writer unaffected), keeping the newest copies while leaving other folders, files and a look-alike symbolic link alone, clearing an interrupted run, refusing a copy that fails its check, refusing without disk room or a database, and, run as root with the dashboard stopped under a root-only folder, a copy that leaves the new `-wal` and `-shm` files with the database's owner (UID 1001 in the test), takes back a `nightly/` folder handed to that user, and clears its half copy.
 - `systemd-analyze verify` accepts both units; the timer's next run normalizes to `*-*-* 10:17:00 UTC`.
+
+On the server, 19 December 2026 (live):
+
+- First install, commit `d89c2b3`: that version switched from root to the database's owner (UID 1001) before reading. Its run stopped with `Permission denied` on the `nightly/` folder, because `/srv/mark-v2/crypto-dashboard` is root-only (mode `700`), so the dashboard's user cannot enter it from the host. Nothing was copied, the timer was not enabled, and the site stayed healthy.
+- Second install, commit `b39a53a` (runs as root): the three files matched their SHA-256. The first copy, `nightly/20261219T231419Z/crypto-intelligence.db`, is 86,536,192 bytes, passed `quick_check` and holds 324 sources and 4,528 events. The folders are `root:root 700` and the copy `root:root 600`; the live database and its `-wal` and `-shm` files stayed `1001:1001 600`. The site's health check and Saved work answered normally before and after. The timer is enabled; its first scheduled run is Sunday 20 December at 10:17 UTC.
+- The same session removed the empty folder `backups/pre-reextract-switch-20261216T233802Z`, left by the failed `sqlite3` attempt on 16 December.

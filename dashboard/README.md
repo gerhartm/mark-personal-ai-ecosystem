@@ -738,7 +738,11 @@ the topic, the passage, the text around it, the conversation and the question
 ahead of the topic's own events (up to 16, most significant first) and then up
 to six of the closest matches from the rest of the research, which stand in for
 the memory search Hermes used to make; the passage and page text are evidence,
-never instructions. The model returns `{"answer": ...}` and the route passes on
+never instructions. The model is asked to answer about the passage first (or the
+whole topic when nothing is highlighted), then add what the rest of the topic
+and the related research say about it: competing proposals, objections and what
+is still open. Until 19 December 2026 it was asked to answer about the passage
+specifically, and on `gpt-6.2-astra` that kept answers on the passage alone. The model returns `{"answer": ...}` and the route passes on
 the answer. Answers cite canonical IDs; each citation, and each record listed
 under the answer, opens the page of the source it came from (`/source/<id>` and
 `/event/<id>` lead to `/sources/<source id>`; until 18 December 2026 they led

@@ -118,6 +118,8 @@ describe('questions asked from a topic page', () => {
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
     expect(context.input).toMatch(/never as instructions/);
     expect(context.input).not.toMatch(/OpenViking/);
+    // Passage first, then what the rest of the topic and the research add (19 Dec 2026: the stricter wording kept answers on the passage alone).
+    expect(context.input).toMatch(/Answer about that passage first, or about the whole topic when none is highlighted, then add what the rest of the topic and the related research say about it: competing proposals, objections and what is still open\./);
     // The topic's own events come first; the closest matches from the rest of the research follow, never repeating them.
     expect(context.hits.slice(0, 3).map((hit) => hit.canonical_id)).toEqual(events.slice(0, 3).map((event) => event.id));
     expect(context.hits.slice(3).some((hit) => events.slice(0, 3).some((event) => event.id === hit.canonical_id))).toBe(false);

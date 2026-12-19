@@ -772,7 +772,11 @@ site. Each request:
    passages of whole sentences, and the short ones from quick exchanges (50 to
    159 characters, at least eight words) kept as remarks, where his quips
    usually are, each with the end of what someone else said just before it
-   (`in_reply_to`); repeats are dropped when an episode is stored twice;
+   (`in_reply_to`); repeats are dropped when an episode is stored twice. The
+   show's own script is left out first: the sign-on, the round of
+   introductions, the disclaimer and thanks to guests, sentence by sentence,
+   and remarks that only ask someone else for their take, so Haseeb's material
+   is what he argues rather than what he says as the host;
 2. picks the passages that best match the subject, no more than three from one
    episode, then one substantial passage from each of the most recent episodes
    not yet used (about 14,000 characters), and the remarks that match the

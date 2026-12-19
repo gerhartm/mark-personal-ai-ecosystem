@@ -78,6 +78,36 @@ export function splitPassages(text: string, maximum = PASSAGE_CHARS) {
     : [passage]);
 }
 
+/**
+ * The show's own script: the sign-on, the round of introductions, the
+ * disclaimer and thanks to guests. These sentences are dropped before a turn
+ * becomes a passage or a remark, so Haseeb's material is what he argues rather
+ * than what he says as the host (19 Dec 2026).
+ */
+const SCRIPT = [
+  /\bnext,? we(?:'ve|’ve| have)? got\b/i,
+  /\b(?:i'm|i’m|i am) haseeb\b/i,
+  /\bhead hype man\b/i,
+  /\bgiga ?brain\b/i,
+  /\bgrand poo?bah\b/i,
+  /\bcrypto connoisseur\b/i,
+  /\b[tc]sar of superstate\b/i,
+  /\bwelcome (?:back )?to (?:the )?chopping block\b/i,
+  /\bchoppingblock\.xyz\b|\bfor more disclosures\b/i,
+  /\bearly-stage investors in crypto\b|\bnothing we say here is\b/i,
+  /\b(?:glad you could join us|joining us today|thanks (?:so much )?for (?:coming|joining)(?: us)?)\b/i,
+  /\bhello,? everyone\b/i,
+];
+/** A host's prompt to someone else, which says nothing of his own view. */
+const HOST_PROMPT = /\b(?:what(?:'|’)?s your take|your take on|what do you (?:guys )?think|how do you (?:guys )?(?:think|see)|any thoughts on)\b/i;
+
+/** A turn without the show's script sentences. */
+export function withoutScript(text: string) {
+  // A sentence ends at . ! or ? followed by a space, so "choppingblock.xyz" stays one word.
+  const sentences = text.match(/.*?[.!?]+["'”’)]*(?=\s|$)|.+$/gs) ?? [text];
+  return sentences.map((sentence) => sentence.trim()).filter((sentence) => sentence && !SCRIPT.some((pattern) => pattern.test(sentence))).join(' ').replace(/\s+/g, ' ').trim();
+}
+
 /** The creator's own passages across the episodes, without repeats (the same episode can be on the site twice). */
 export function creatorPassages(episodes: Episode[], creator: CreatorName): Passage[] {
   const seen = new Set<string>();
@@ -85,7 +115,9 @@ export function creatorPassages(episodes: Episode[], creator: CreatorName): Pass
   for (const episode of episodes) {
     for (const turn of speakerTurns(episode.content)) {
       if (!isCreator(turn.speaker, creator)) continue;
-      for (const text of splitPassages(turn.text)) {
+      const own = withoutScript(turn.text);
+      if (!own) continue;
+      for (const text of splitPassages(own)) {
         if (text.length < MIN_PASSAGE) continue;
         const key = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 200);
         if (seen.has(key)) continue;
@@ -117,14 +149,15 @@ export function creatorRemarks(episodes: Episode[], creator: CreatorName): Remar
     const turns = speakerTurns(episode.content);
     turns.forEach((turn, index) => {
       if (!isCreator(turn.speaker, creator)) return;
-      const text = turn.text;
-      if (text.length < MIN_REMARK || text.length >= MIN_PASSAGE || text.split(/\s+/).length < MIN_REMARK_WORDS) return;
+      const text = withoutScript(turn.text);
+      if (text.length < MIN_REMARK || text.length >= MIN_PASSAGE || text.split(/\s+/).length < MIN_REMARK_WORDS || HOST_PROMPT.test(text)) return;
       const key = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
       if (seen.has(key)) return;
       seen.add(key);
       const before = turns[index - 1];
       const remark: Remark = { source_id: episode.source_id, title: episode.title, captured_at: episode.captured_at, text };
-      if (before && !isCreator(before.speaker, creator)) remark.in_reply_to = tail(before.text, REPLY_CONTEXT);
+      const said = before && !isCreator(before.speaker, creator) ? withoutScript(before.text) : '';
+      if (said) remark.in_reply_to = tail(said, REPLY_CONTEXT);
       remarks.push(remark);
     });
   }

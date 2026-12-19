@@ -140,6 +140,21 @@ describe('Chopping Block material', () => {
       .toEqual(['It is a tax on the makers who were being subsidized all along, to be honest.']);
   });
 
+  it('leaves out the show\'s script and the host\'s prompts', () => {
+    expect(material.withoutScript('Glad you could join us. So we are early-stage investors in crypto, but I want to caveat that nothing we say here is investment advice. Visit choppingblock.xyz for more disclosures. Nadim, it has been a harrowing week for cryptography.'))
+      .toBe('Nadim, it has been a harrowing week for cryptography.');
+    expect(material.withoutScript('Not financial advice, but according to Haseeb you should buy every quantum coin you can find.'))
+      .toBe('Not financial advice, but according to Haseeb you should buy every quantum coin you can find.');
+    const show = ['[Haseeb]', 'Next, we\'ve got Tarun, the giga brain and Grand Poobah at Gauntlet.', '', '[Tarun]', 'Hello, everyone.', '',
+      '[Haseeb]', 'Tarun, what\'s your take on the Aave fight that blew up this week?', '', '[Tarun]', 'It was brewing for years before anyone noticed it.', '',
+      '[Haseeb]', 'A foundation that owns the brand is not the same thing as a DAO that owns it.', '',
+      '[Tom]', 'Fair enough, on to the next story then.', '',
+      '[Haseeb]', `Welcome to The Chopping Block. ${'Every token with two owners ends up as a fight about which owner the users actually trust with the money. '.repeat(2)}`].join('\n');
+    const episode = [{ source_id: 's', title: 'Show', captured_at: '2026-12-01', content: show }];
+    expect(material.creatorRemarks(episode, 'Haseeb')).toEqual([expect.objectContaining({ text: 'A foundation that owns the brand is not the same thing as a DAO that owns it.', in_reply_to: 'It was brewing for years before anyone noticed it.' })]);
+    expect(material.creatorPassages(episode, 'Haseeb').map((passage) => passage.text)).toEqual(['Every token with two owners ends up as a fight about which owner the users actually trust with the money. Every token with two owners ends up as a fight about which owner the users actually trust with the money.']);
+  });
+
   it('chooses remarks that match first, then those from the episodes that discussed the subject', () => {
     const remark = (source_id: string, text: string): Remark => ({ source_id, title: source_id, captured_at: '2026-01-01', text });
     const remarks = [

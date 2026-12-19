@@ -4,12 +4,13 @@ import { sourceContent } from './ingestion.js';
 import { eventRecord } from './studio.js';
 
 /**
- * Material for the Haseeb and Tarun bots: every Chopping Block episode on the
- * site. Each request searches the episodes' transcripts for the creator's own
- * words on the subject (longer passages, and the short remarks from quick
- * exchanges where his quips usually are), plus the claims the site took from
- * those episodes, so Mark's draft can fold in what Haseeb or Tarun actually said
- * on the show. New episodes count as soon as they are on the site.
+ * Material for the Haseeb and Tarun bots: every episode on the site where the
+ * creator speaks, on The Chopping Block or any other show (see creatorEpisodes).
+ * Each request searches the transcripts for the creator's own words on the
+ * subject (longer passages, and the short remarks from quick exchanges where
+ * his quips usually are), plus the claims the site took from those episodes, so
+ * Mark's draft can fold in what Haseeb or Tarun actually said. New episodes
+ * count as soon as they are on the site.
  */
 
 export const CREATORS = {
@@ -19,7 +20,8 @@ export const CREATORS = {
 export type CreatorName = keyof typeof CREATORS;
 
 export type Turn = { speaker: string; text: string };
-export type Episode = { source_id: string; title: string; captured_at: string; content: string };
+/** `first_name: false` means only a full-name label counts as him (a show that never names him). */
+export type Episode = { source_id: string; title: string; captured_at: string; content: string; first_name?: boolean };
 export type Passage = { source_id: string; title: string; captured_at: string; text: string };
 /** A short line of his from a quick exchange, with what someone else said just before it. */
 export type Remark = Passage & { in_reply_to?: string };
@@ -56,8 +58,10 @@ export function speakerTurns(content: string): Turn[] {
     .filter((turn) => turn.text);
 }
 
-export const isCreator = (speaker: string, creator: CreatorName) =>
-  (CREATORS[creator].labels as readonly string[]).includes(speaker.trim().toLowerCase());
+export const isCreator = (speaker: string, creator: CreatorName, firstName = true) => {
+  const label = speaker.trim().toLowerCase();
+  return label === CREATORS[creator].fullName.toLowerCase() || (firstName && (CREATORS[creator].labels as readonly string[]).includes(label));
+};
 
 /** Cuts a long turn into passages of whole sentences, each at most about PASSAGE_CHARS long. */
 export function splitPassages(text: string, maximum = PASSAGE_CHARS) {
@@ -114,7 +118,7 @@ export function creatorPassages(episodes: Episode[], creator: CreatorName): Pass
   const passages: Passage[] = [];
   for (const episode of episodes) {
     for (const turn of speakerTurns(episode.content)) {
-      if (!isCreator(turn.speaker, creator)) continue;
+      if (!isCreator(turn.speaker, creator, episode.first_name !== false)) continue;
       const own = withoutScript(turn.text);
       if (!own) continue;
       for (const text of splitPassages(own)) {
@@ -147,8 +151,9 @@ export function creatorRemarks(episodes: Episode[], creator: CreatorName): Remar
   const remarks: Remark[] = [];
   for (const episode of episodes) {
     const turns = speakerTurns(episode.content);
+    const firstName = episode.first_name !== false;
     turns.forEach((turn, index) => {
-      if (!isCreator(turn.speaker, creator)) return;
+      if (!isCreator(turn.speaker, creator, firstName)) return;
       const text = withoutScript(turn.text);
       if (text.length < MIN_REMARK || text.length >= MIN_PASSAGE || text.split(/\s+/).length < MIN_REMARK_WORDS || HOST_PROMPT.test(text)) return;
       const key = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -156,7 +161,7 @@ export function creatorRemarks(episodes: Episode[], creator: CreatorName): Remar
       seen.add(key);
       const before = turns[index - 1];
       const remark: Remark = { source_id: episode.source_id, title: episode.title, captured_at: episode.captured_at, text };
-      const said = before && !isCreator(before.speaker, creator) ? withoutScript(before.text) : '';
+      const said = before && !isCreator(before.speaker, creator, firstName) ? withoutScript(before.text) : '';
       if (said) remark.in_reply_to = tail(said, REPLY_CONTEXT);
       remarks.push(remark);
     });
@@ -269,9 +274,8 @@ export function choppingBlockSources() {
 
 const transcriptCache = new Map<string, Episode>();
 
-/** The episodes with their transcripts, read from the site's own copy (the memory service only as a fallback). */
-export async function choppingBlockEpisodes(): Promise<Episode[]> {
-  const sources = choppingBlockSources();
+/** Transcripts for the given sources, read from the site's own copy (the memory service only as a fallback). */
+async function loadEpisodes(sources: Array<{ source_id: string; title: string; captured_at: string }>): Promise<Episode[]> {
   if (!sources.length) return [];
   const placeholders = sources.map(() => '?').join(',');
   const stored = new Map(all<{ canonical_id: string; body: string }>(
@@ -285,11 +289,47 @@ export async function choppingBlockEpisodes(): Promise<Episode[]> {
     const cached = transcriptCache.get(cacheKey);
     if (cached) { episodes.push(cached); continue; }
     if (!content.trim()) content = await sourceContent(source.source_id, 1_000_000).catch(() => '');
-    const episode = { ...source, content };
+    const episode = { source_id: source.source_id, title: source.title, captured_at: source.captured_at, content };
     transcriptCache.set(cacheKey, episode);
     episodes.push(episode);
   }
   return episodes;
+}
+
+/** The Chopping Block episodes with their transcripts. */
+export async function choppingBlockEpisodes(): Promise<Episode[]> {
+  return loadEpisodes(choppingBlockSources());
+}
+
+/**
+ * Every episode on the site where the creator speaks, newest first (Mark's
+ * direction, 19 Dec 2026, as more shows come onto the site): all Chopping Block
+ * episodes, and any other show whose transcript labels him by his full name, or
+ * by his first name when the show names him (his full or last name in its
+ * title, label, channel or opening), so another Tarun on someone else's show
+ * is not mixed in.
+ */
+export async function creatorEpisodes(creator: CreatorName): Promise<Episode[]> {
+  const chopping = choppingBlockSources();
+  const choppingIds = new Set(chopping.map((source) => source.source_id));
+  const fullName = CREATORS[creator].fullName;
+  const [first, last] = fullName.split(' ');
+  const others = all<{ source_id: string; title: string; captured_at: string; named_in: string }>(
+    `SELECT source_id, COALESCE(NULLIF(title,''), NULLIF(source_label,''), 'Untitled source') AS title, COALESCE(captured_at,'') AS captured_at,
+            lower(COALESCE(title,'') || ' ' || COALESCE(source_label,'') || ' ' || COALESCE(source_channel,'')) AS named_in
+       FROM sources
+      WHERE source_id IN (SELECT canonical_id FROM search_index WHERE kind='source' AND field='content' AND search_index MATCH ?)
+      ORDER BY captured_at DESC`,
+    `"${first}" OR "${last}"`,
+  ).filter((source) => !choppingIds.has(source.source_id));
+  const names = (text: string) => text.toLowerCase().includes(fullName.toLowerCase()) || text.toLowerCase().includes(last.toLowerCase());
+  const guests: Episode[] = [];
+  for (const episode of await loadEpisodes(others)) {
+    const labels = new Set(speakerTurns(episode.content).map((turn) => turn.speaker.trim().toLowerCase()));
+    const named = names(others.find((source) => source.source_id === episode.source_id)?.named_in ?? '') || names(episode.content.slice(0, 3_000));
+    if (labels.has(fullName.toLowerCase()) || (named && labels.has(first.toLowerCase()))) guests.push({ ...episode, first_name: named });
+  }
+  return [...(await loadEpisodes(chopping)), ...guests].sort((a, b) => b.captured_at.localeCompare(a.captured_at));
 }
 
 type ClaimRecord = NonNullable<ReturnType<typeof eventRecord>> & { context_role: 'show_claim' };
@@ -337,7 +377,7 @@ export const creatorWords = (record: Pick<VoiceRecord, 'passages' | 'remarks'>) 
 
 /** Everything the bot writes from for one request: the creator's words, the show's claims, and how many episodes they came from. */
 export async function creatorMaterial(creator: CreatorName, focus: string) {
-  const episodes = await choppingBlockEpisodes();
+  const episodes = await creatorEpisodes(creator);
   const passages = creatorPassages(episodes, creator);
   const chosen = choosePassages(passages, focus);
   const remarks = chooseRemarks(creatorRemarks(episodes, creator), focus, episodeRanks(passages, focus));
@@ -367,9 +407,9 @@ export async function creatorMaterial(creator: CreatorName, focus: string) {
   };
 }
 
-/** For the bot page: how many Chopping Block episodes have the creator's own words. */
+/** For the bot page: how many episodes, on any show, have the creator's own words. */
 export async function creatorMaterialSummary(creator: CreatorName) {
-  const episodes = await choppingBlockEpisodes();
+  const episodes = await creatorEpisodes(creator);
   const titles = new Set(creatorPassages(episodes, creator)
     .map((passage) => passage.title.toLowerCase().replace(/\.(docx?|txt|pdf)$/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()));
   return { creator, episodes: titles.size };

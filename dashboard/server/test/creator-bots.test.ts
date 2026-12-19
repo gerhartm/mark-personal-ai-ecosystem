@@ -87,6 +87,11 @@ describe('Chopping Block material', () => {
     expect(turns[1].text).not.toContain('[chuckles]');
   });
 
+  it('can count a creator by full name only, for a show that never names him', () => {
+    expect(material.isCreator('Tarun', 'Tarun', false)).toBe(false);
+    expect(material.isCreator('Tarun Chitra', 'Tarun', false)).toBe(true);
+  });
+
   it('recognizes the creators by first or full name only', () => {
     expect(material.isCreator('Haseeb', 'Haseeb')).toBe(true);
     expect(material.isCreator('Haseeb Qureshi', 'Haseeb')).toBe(true);
@@ -192,6 +197,8 @@ describe('Haseeb and Tarun drafts', () => {
     expect(request.body.instructions).toContain('The Chopping Block');
     expect(request.body.instructions).toContain('You draft posts for Mark Gerhart, in his own voice');
     expect(request.body.instructions).toContain('no attribution');
+    expect(request.body.instructions).toContain('reason to a view the way he would');
+    expect(request.body.instructions).not.toContain('Do not give him a position he has not taken');
     expect(request.body.instructions).not.toContain('lazy consensus view');
     expect(request.body.input).toContain('creator_voice');
     expect(request.body.input).toContain(PASSAGE);
@@ -220,6 +227,29 @@ describe('Haseeb and Tarun drafts', () => {
     expect(check([{ id: 'sha256:unknown', line: 'the venue that owns the user keeps the margin', use: 'the second sentence' }])[0]).toMatch(/creator_voice record/);
     expect(workflows.borrowedMinimum('blog', 'short')).toBe(2);
     expect(workflows.borrowedMinimum('blog', 'long')).toBe(4);
+  });
+
+  it('reads any show where he is a labeled speaker, by full name, or by first name where the show names him', async () => {
+    const add = (letter: string, title: string, channel: string, body: string) => {
+      const id = `sha256:${letter.repeat(64)}`;
+      database.run(`INSERT INTO sources (source_id, identity_basis, source_type, captured_at, title, source_channel, origin)
+        VALUES (?, 'test', 'transcript', '2031-07-01T00:00:00Z', ?, ?, 'ingested')`, id, title, channel);
+      database.run("INSERT INTO search_index (canonical_id, kind, field, origin, title, body) VALUES (?, 'source', 'content', 'ingested', ?, ?)", id, title, body);
+      return id;
+    };
+    const words = 'Every ordering rule is an auction in disguise, and the question is only who gets to see the bids before they clear on chain. '.repeat(2);
+    const fullLabel = add('1', 'MEV and auctions', 'Some Other Podcast', ['[Host]', 'Welcome to the show.', '', '[Tarun Chitra]', words].join('\n'));
+    const namedShow = add('2', 'A conversation with Tarun Chitra', 'Uncommon Core', ['[Host]', 'Thanks for coming on.', '', '[Tarun]',
+      'A liquidation queue is a priority rule, and every priority rule decides who pays when the collateral runs out before the bad debt does. '.repeat(2)].join('\n'));
+    const otherTarun = add('3', 'Cooking with friends', 'Kitchen Talk', ['[Host]', 'Who is this?', '', '[Tarun]', 'I make a very good biryani and I will not be taking questions about it today.'].join('\n'));
+    const noLabels = add('4', 'Notes on rollups', 'Research Notes', 'Tarun Chitra has argued that forced inclusion does not guarantee the same economic outcome.');
+    const episodes = await material.creatorEpisodes('Tarun');
+    const ids = episodes.map((episode) => episode.source_id);
+    expect(ids).toEqual(expect.arrayContaining([SOURCE, fullLabel, namedShow]));
+    expect(ids).not.toContain(otherTarun);
+    expect(ids).not.toContain(noLabels);
+    expect(material.creatorPassages(episodes.filter((episode) => episode.source_id === namedShow), 'Tarun')).toHaveLength(1);
+    expect((await material.creatorMaterialSummary('Tarun')).episodes).toBe(2);
   });
 
   it('lists the job in Control Center with its own route', async () => {

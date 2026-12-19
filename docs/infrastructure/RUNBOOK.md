@@ -791,6 +791,35 @@ The pre-route Cloudflare tunnel configuration is retained at:
 
 To remove public routing without changing the application, restore that file to `/etc/cloudflared/config.yml`, validate it, and restart `cloudflared`. To roll back the application, first preserve the current database, point `dashboard/deploy/docker-compose.production.yml` to `mark-crypto-dashboard:20260806T052651Z`, and recreate only `crypto-dashboard`. Restore `/srv/mark-v2/crypto-dashboard/backups/pre-20260807T152605Z/crypto-intelligence.db` only if a data rollback is also required. The clean accepted-state backup is `/srv/mark-v2/crypto-dashboard/backups/post-20260807T152605Z/`. The 2026-08-07 promotion used the old default Compose project identity, which consumed the renamed predecessor, so do not expect a stopped rollback container for this one release. The corrected promotion script assigns each future release a unique Compose project and will retain its renamed predecessor. Do not alter Hermes, OpenViking, ForkedBrain, Cloudflare, or the legacy `intel.forkedbrain.fyi` service.
 
+### Nightly database copy
+
+Since 19 December 2026 (asked for by Mark) `mark-dashboard-backup.timer` copies
+the live database every night at 10:17 UTC into
+`/srv/mark-v2/crypto-dashboard/backups/nightly/<UTC time>/crypto-intelligence.db`
+and keeps the newest 14 copies, about 85 MB each. Each run reads the database
+read-only with SQLite's backup API, makes the copy one self-contained file,
+checks it with `quick_check`, and deletes only its own older copies; the
+release helper's copies and the hand-made ones in `backups/` are left alone.
+It runs as root: the dashboard's user cannot enter `/srv/mark-v2/crypto-dashboard`
+from the host, and SQLite gives any `-wal` or `-shm` file it creates the
+database's owner. The copies stay on this server; Mark chose not to add an
+off-server copy for now. The script, units, tests and full restore steps are
+versioned in `deploy/dashboard-backup/` on the `ops/dashboard-backup` branch.
+
+```bash
+systemctl list-timers mark-dashboard-backup.timer --no-pager
+journalctl -u mark-dashboard-backup.service --since "-3 days" --no-pager -o cat | grep '"status"'
+ls -l /srv/mark-v2/crypto-dashboard/backups/nightly/
+systemctl start mark-dashboard-backup.service        # an extra copy now
+systemctl disable --now mark-dashboard-backup.timer  # stop the nightly copies; existing copies stay
+```
+
+Restore a copy only when a data rollback is explicitly required: stop
+`crypto-dashboard`, move the live `crypto-intelligence.db*` files aside into a
+new root-only folder, copy the chosen file into the data folder, give it the
+owner and mode of the file it replaces (`chown --reference`, `chmod
+--reference`), and start `crypto-dashboard`.
+
 ### Re-extract claims and schema migration 011
 
 Re-extract claims (dashboard README, "Re-extract claims") reads sources again

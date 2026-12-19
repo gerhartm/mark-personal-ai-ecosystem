@@ -185,7 +185,7 @@ describe('Haseeb and Tarun drafts', () => {
       text: tweet,
       angle: 'Distribution wins',
       citations: [{ id: SOURCE, quote: 'the venue that owns the user keeps the margin', inference: 'Haseeb made this argument about Zorblax on the show.' }],
-      borrowed: [{ id: SOURCE, line: 'the venue that owns the user keeps the margin', use: 'the second sentence, nearly word for word' }],
+      marks: [{ span: 'The venue that owns the user keeps the margin', from: 'view', id: SOURCE, basis: 'the venue that owns the user keeps the margin' }],
     }] });
     const draft = await workflows.generateCreatorDraft({
       creator: 'Haseeb', format: 'tweet', count: 1, tone: 'contrarian', length: 'medium', prompt: 'the Zorblax fee switch',
@@ -209,22 +209,29 @@ describe('Haseeb and Tarun drafts', () => {
     expect(draft.outputs).toHaveLength(1);
     expect(draft.outputs[0].text).toBe(tweet);
     expect(draft.outputs[0].citations[0].source).toMatchObject({ id: SOURCE, kind: 'source', title: 'Zorblax Week' });
-    expect(draft.outputs[0].borrowed).toEqual([expect.objectContaining({ id: SOURCE, line: 'the venue that owns the user keeps the margin', source: expect.objectContaining({ title: 'Zorblax Week' }) })]);
+    expect(draft.outputs[0].marks).toEqual([expect.objectContaining({ span: 'The venue that owns the user keeps the margin', from: 'view', basis: 'the venue that owns the user keeps the margin', source: expect.objectContaining({ title: 'Zorblax Week' }) })]);
+    expect(draft.outputs[0].borrowed).toEqual([expect.objectContaining({ id: SOURCE, line: 'the venue that owns the user keeps the margin', use: 'his stated view' })]);
+    expect(request.body.instructions).toContain('Marks: show Mark where each part of the post comes from');
     expect(database.one<{ author: string }>('SELECT author FROM draft_revisions WHERE draft_id = ? AND revision = 0', draft.id)!.author).toBe('OpenAI gpt-6.2-astra');
   });
 
-  it('accepts a borrowed line only as his exact words, and enough of them for the format', () => {
+  it('accepts marks only when their span is in the post and his view or words rest on his exact words', () => {
     const voice = { id: SOURCE, kind: 'source', context_role: 'creator_voice', title: 'Zorblax Week', captured_at: '', speaker: 'Haseeb Qureshi',
       passages: [PASSAGE], remarks: [{ text: REMARK, in_reply_to: 'Is that bullish for the token?' }] } as any;
-    const tweet = 'Zorblax turning on its fee switch is a distribution story. The venue that owns the user keeps the margin; the matching engine is the part nobody will remember.';
-    const output = (borrowed: unknown[]) => ({ outputs: [{ text: tweet, angle: 'Distribution', citations: [{ id: SOURCE, quote: null, inference: 'His argument about Zorblax.' }], borrowed }] });
-    const check = (borrowed: unknown[], length: 'medium' | 'short' = 'medium', format: 'tweet' | 'blog' = 'tweet') =>
-      workflows.creatorIssues(output(borrowed) as any, [voice], { format, length, count: 1 }).filter((issue) => issue.includes('borrowed'));
-    expect(check([{ id: SOURCE, line: 'business model rather than a tax', use: 'the closing jab' }])).toEqual([]);
-    expect(check([])).toEqual(['Output 1 must list at least 1 of his own line in "borrowed".']);
-    expect(check([{ id: SOURCE, line: 'Is that bullish for the token?', use: 'the opening question' }])[0]).toMatch(/must be his exact words/);
-    expect(check([{ id: SOURCE, line: 'the venue that owns the customer keeps the margin', use: 'reworded' }])[0]).toMatch(/must be his exact words/);
-    expect(check([{ id: 'sha256:unknown', line: 'the venue that owns the user keeps the margin', use: 'the second sentence' }])[0]).toMatch(/creator_voice record/);
+    const claim = { id: 'event-claim-1', kind: 'event', context_role: 'show_claim', summary: 'Zorblax clears 40% of the volume.' } as any;
+    const tweet = 'Zorblax turning on its fee switch is a distribution story. The venue that owns the user keeps the margin; it clears 40% of the volume.';
+    const output = (marks: unknown[]) => ({ outputs: [{ text: tweet, angle: 'Distribution', citations: [{ id: SOURCE, quote: null, inference: 'His argument about Zorblax.' }], marks }] });
+    const check = (marks: unknown[]) => workflows.creatorIssues(output(marks) as any, [voice, claim], { format: 'tweet', length: 'medium', count: 1 }).filter((issue) => /mark/.test(issue));
+    const view = { span: 'The venue that owns the user keeps the margin', from: 'view', id: SOURCE, basis: 'the venue that owns the user keeps the margin' };
+    const fact = { span: 'it clears 40% of the volume', from: 'fact', id: 'event-claim-1' };
+    expect(check([view, fact])).toEqual([]);
+    expect(check([fact])).toEqual(['Output 1 must mark at least 1 stretch as his view or his words.']);
+    expect(check([{ ...view, span: 'The venue that owns every user keeps the margin' }])[0]).toMatch(/copy its span exactly/);
+    expect(check([{ ...view, basis: 'Is that bullish for the token?' }])[0]).toMatch(/his exact words/);
+    expect(check([{ ...view, from: 'words', id: 'event-claim-1' }])[0]).toMatch(/creator_voice record/);
+    expect(check([view, { ...fact, id: SOURCE }])[0]).toMatch(/show_claim or research record/);
+    expect(check([view, { span: 'owns the user keeps', from: 'words', id: SOURCE, basis: 'the venue that owns the user keeps the margin' }])).toContain('Output 1 has marks that overlap; mark each stretch of the post once.');
+    expect(check([{ ...view, from: 'opinion' }])[0]).toMatch(/view, words or fact/);
     expect(workflows.borrowedMinimum('blog', 'short')).toBe(2);
     expect(workflows.borrowedMinimum('blog', 'long')).toBe(4);
   });

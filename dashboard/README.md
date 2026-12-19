@@ -809,14 +809,28 @@ writing, by format and by tone preset. They describe habits rather than list
 positions, so the bots take their opinions from the episodes for each request
 and the profile does not go stale as shows are added.
 
-Each output lists the lines it borrowed (`borrowed`: the record, his exact
-words and how the post used them): at least one per tweet, and two, three or
-four per short, medium or long blog post. The page shows them under each draft
-as "Lines from Haseeb" or "Lines from Tarun". The checks: exact count and
-length, no hashtags or emoji, every citation an ID in the evidence and every
-quote an exact excerpt, every borrowed line the creator's exact words from his
-passages or remarks (never from `in_reply_to`), with one correction before a
-draft is refused. A transcript turn counts only when its label is the creator's
+Each output marks where its words come from (`marks`, since 19 December 2026):
+each mark is a stretch of the post (`span`, copied exactly from the text) that
+carries his stated view (`view`), his phrasing (`words`) or a fact from a
+show_claim or research record (`fact`), with the record it came from; a view
+or words mark also carries `basis`, his exact words from that record. Anything
+unmarked is reasoned in his style. A tweet needs at least one view or words
+mark, and a short, medium or long blog post two, three or four. The bot page
+underlines each mark in its own style (solid for his stated view, dotted for
+his words, dashed for a fact), shows his words and the episode on hover, and
+lists the marks under each draft as "Where this came from"; a "Show where it
+came from" switch turns the underlines off, and Copy always copies the plain
+text. `borrowed` (the record, his exact words and how they were used) is
+derived from the view and words marks for Saved work, and drafts made before
+the marks show it as "Lines from Haseeb" or "Lines from Tarun". The checks:
+exact count and length, no hashtags or emoji, every citation an ID in the
+evidence and every quote an exact excerpt, every mark's span in the post as
+plain words from one line, marks that do not overlap, every view or words mark
+backed by the creator's exact words from his passages or remarks (never from
+`in_reply_to`), and every fact mark pointing at a claim or research record,
+with one correction before a draft is refused. A mark proves its quote is real,
+not that the quote fully supports the sentence it is attached to, which is why
+the page shows the quote. A transcript turn counts only when its label is the creator's
 first or full name, so an episode whose speakers are labelled "Speaker 0" and
 "Speaker 1" adds nothing until its names are matched. The bot page shows how
 many episodes have the creator's own words

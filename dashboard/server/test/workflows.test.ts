@@ -64,12 +64,12 @@ describe('structured workflow validation', () => {
 
   it('enforces real tweet shape, exact count, length, and evidence', () => {
     const tweet = 'Fee compression is not an execution story. It is a distribution story because the venue that owns users can keep margins after the wrapper commoditizes.';
-    // Each tweet also lists the creator's line it folded in, checked against his own words (19 Dec 2026).
+    // Each tweet also marks where its words come from; his view or words must rest on his exact words (19 Dec 2026).
     const voice = { id: 'voice-1', kind: 'source', context_role: 'creator_voice', passages: ['The venue that owns users can keep margins after the wrapper commoditizes.'], remarks: [] } as any;
-    const borrowed = [{ id: 'voice-1', line: 'the venue that owns users can keep margins', use: 'the second sentence' }];
-    const valid = { outputs: [1, 2, 3].map((index) => ({ text: `${tweet} ${index}`, angle: `Angle ${index}`, citations: [citation], borrowed })) };
+    const marks = [{ span: 'the venue that owns users can keep margins', from: 'view', id: 'voice-1', basis: 'the venue that owns users can keep margins' }];
+    const valid = { outputs: [1, 2, 3].map((index) => ({ text: `${tweet} ${index}`, angle: `Angle ${index}`, citations: [citation], marks })) };
     expect(creatorIssues(valid, [...evidence, voice], { format: 'tweet', length: 'medium', count: 3 })).toEqual([]);
-    expect(creatorIssues({ outputs: valid.outputs.map(({ borrowed: _, ...output }) => output) }, [...evidence, voice], { format: 'tweet', length: 'medium', count: 3 }).join(' ')).toMatch(/at least 1 of his own line/);
+    expect(creatorIssues({ outputs: valid.outputs.map(({ marks: _, ...output }) => output) }, [...evidence, voice], { format: 'tweet', length: 'medium', count: 3 }).join(' ')).toMatch(/at least 1 stretch as his view or his words/);
 
     const invalid = { outputs: [{ text: '## Thread\n- Point one #crypto 🚀', angle: 'Noise', citations: [citation] }] };
     expect(creatorIssues(invalid, evidence, { format: 'tweet', length: 'medium', count: 3 }).join(' ')).toMatch(/exactly 3|real tweet|hashtag|emoji/);

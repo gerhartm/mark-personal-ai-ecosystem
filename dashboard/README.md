@@ -145,6 +145,12 @@ npm start &               # the API tests exercise the running server
 npx vitest run
 ```
 
+The release check runs the same tests on a corpus of its own, so **a test must
+bring every record it uses**. One that borrows an id from a local database passes
+here and stops the release (17 November, 16 December and 22 December 2026). Before
+giving out a release command, run a new test against an emptied copy of the
+database too; `test/guest-access.test.ts` shows how to empty one.
+
 104 tests: reconciliation against the handoff manifest, canonical identity
 preservation, facet derivation, precision spans, taxonomy verbatim, append-only
 notes, the identity register, unified search determinism, media authorisation

@@ -92,6 +92,15 @@ const HOST = process.env.HOST ?? '127.0.0.1';
 
 const app = Fastify({ logger: false, bodyLimit: 1_000_000 });
 
+/**
+ * Whether a request is for an API, and whether that API is open without
+ * signing in. Both go by the route Fastify matched. Only the routes named here
+ * are open.
+ */
+const OPEN_ROUTES = new Set(['/api/health', '/api/internal/telegram-sync', '/api/internal/telegram-sync/:externalId']);
+const isApi = (req: { url: string; routeOptions: { url?: string } }) => req.url.startsWith('/api/') || Boolean(req.routeOptions.url?.startsWith('/api/'));
+const isOpenRoute = (route: string | undefined) => route !== undefined && (OPEN_ROUTES.has(route) || route.startsWith('/api/auth/'));
+
 app.addHook('onSend', async (req, reply) => {
   reply.header('X-Content-Type-Options', 'nosniff');
   reply.header('Referrer-Policy', 'no-referrer');
@@ -102,17 +111,11 @@ app.addHook('onSend', async (req, reply) => {
     'Content-Security-Policy',
     "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com https://cloudflareinsights.com; worker-src 'self' blob:",
   );
-  if (req.url.startsWith('/api/')) reply.header('Cache-Control', 'private, no-store');
+  if (isApi(req)) reply.header('Cache-Control', 'private, no-store');
 });
 
 app.addHook('preHandler', async (req, reply) => {
-  if (
-    authMode === 'development'
-    || req.url.startsWith('/api/health')
-    || req.url.startsWith('/api/internal/telegram-sync')
-    || req.url.startsWith('/api/auth/')
-    || !req.url.startsWith('/api/')
-  ) return;
+  if (authMode === 'development' || !isApi(req) || isOpenRoute(req.routeOptions.url)) return;
   const identity = requestIdentity(req);
   if (!identity.authorized) {
     return reply.code(401).send({ error: 'unauthorized', message: 'Authentication is required.' });

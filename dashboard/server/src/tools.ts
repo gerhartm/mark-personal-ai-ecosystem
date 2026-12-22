@@ -8,7 +8,8 @@
 import { all, one, db } from './db.js';
 import { buildSourceBrief, eventPresentation } from './presentation.js';
 import { activeTopicOrganization } from './prompt-controls.js';
-import { activeOrganizationV2, listTopicsV2 } from './topic-organization.js';
+import { activeOrganizationV2, liveClaimRefs, listTopicsV2 } from './topic-organization.js';
+import type { GuestReadable } from './guest-access.js';
 import { analysisView } from './topic-analysis.js';
 import { eventEditorial, notReplaced, replacedAt, RESEARCH_EVENT } from './editorial-store.js';
 import { repeats } from './editorial.js';
@@ -276,7 +277,7 @@ export function listSources() {
 /* aggregate views                                                     */
 /* ------------------------------------------------------------------ */
 
-export function timeline(from?: string, to?: string) {
+export function timeline(from?: string, to?: string, guest?: GuestReadable) {
   const p: any[] = [];
   let clause = `WHERE ${RESEARCH_EVENT}`;
   if (from || to) {
@@ -319,6 +320,20 @@ export function timeline(from?: string, to?: string) {
     FROM events e JOIN sources s ON s.source_id=e.source_id
     WHERE ${RESEARCH_EVENT} AND NOT EXISTS(SELECT 1 FROM event_dates d WHERE d.event_id=e.id)
     ORDER BY s.captured_at DESC,e.id`);
+  if (guest) {
+    // A guest's Timeline holds only the claims guests may read, and its bounds follow what is left.
+    const shown = (row: any) => guest.events.has(row.event_id ?? row.id);
+    const guestPins = pins.filter(shown);
+    const dated = all<any>(
+      `SELECT d.sort_key, d.span_end, e.id AS event_id, e.source_id FROM event_dates d JOIN events e ON e.id=d.event_id WHERE ${RESEARCH_EVENT}`,
+    ).filter(shown);
+    const guestBounds = {
+      min: dated.map((row) => row.sort_key).filter(Boolean).sort()[0] ?? null,
+      max: dated.map((row) => row.span_end).filter(Boolean).sort().at(-1) ?? null,
+    };
+    return { pins: guestPins, captures: captures.filter((row) => guest.events.has(row.id)), bounds: guestBounds,
+      undated: undated.filter(shown), event_count: new Set(guestPins.map((pin) => pin.event_id)).size };
+  }
   return { pins, captures, bounds, undated, event_count: new Set(pins.map((pin) => pin.event_id)).size };
 }
 
@@ -353,10 +368,10 @@ function dossierParagraph(value: unknown, limit = 420) {
  * database. This function selects and groups stored material, but never asks a
  * model to invent reactions, sources, or follow-up claims.
  */
-export function timelineDossier(id: string): any {
+export function timelineDossier(id: string, guest?: GuestReadable): any {
   const editorial = eventEditorial(id);
   if (editorial?.kind === 'source_metadata') return null;
-  if (editorial?.kind === 'duplicate' && editorial.related_event_id && editorial.related_event_id !== id) return timelineDossier(editorial.related_event_id);
+  if (editorial?.kind === 'duplicate' && editorial.related_event_id && editorial.related_event_id !== id) return timelineDossier(editorial.related_event_id, guest);
   const event = one<any>(
     `SELECT e.*, ${SUBJECT_DATE} AS subject_date,
             ${REFERENCE_COUNT} AS reference_count
@@ -364,6 +379,12 @@ export function timelineDossier(id: string): any {
     id,
   );
   if (!event) return null;
+  // A guest gets a dossier only for a claim guests may read, never sees Mark's own note on a claim, and sees only related claims guests may read.
+  if (guest && !guest.events.has(event.id)) return null;
+  if (guest) {
+    event.mark_notes = null;
+    event.detailed_notes = null;
+  }
 
   const source = one<any>('SELECT * FROM sources WHERE source_id = ?', event.source_id);
   const insights = all<any>(
@@ -371,7 +392,7 @@ export function timelineDossier(id: string): any {
     id,
   );
 
-  const related = all<any>(
+  const relatedRows = all<any>(
     `WITH related_ids(id) AS (
        SELECT to_event_id FROM event_connections
         WHERE from_event_id = ? AND resolved = 1
@@ -393,6 +414,7 @@ export function timelineDossier(id: string): any {
     id,
     id,
   );
+  const related = guest ? relatedRows.filter((row) => guest.events.has(row.id)) : relatedRows;
 
   const sourceRows = [
     source
@@ -671,22 +693,40 @@ export function brief() {
 type TopicGroup = { key: string; title: string; description?: string; event_ids: string[]; tags: string[]; unfiled?: boolean };
 
 /** The Topics page payload: categories and unsorted claims once Topics use the newer organization. */
-export function topicsPayload(): any {
+export function topicsPayload(guest?: GuestReadable): any {
   const organized = activeOrganizationV2();
+  if (guest) return organized ? listTopicsV2(organized, undefined, guest) : { topics: [] };
   return organized ? listTopicsV2(organized) : { topics: listTopics() };
 }
 
-export function listTopics(limit?: number, selected?: string): any {
+export function listTopics(limit?: number, selected?: string, guest?: GuestReadable): any {
   const organizedV2 = activeOrganizationV2();
   if (organizedV2) {
-    const payload = listTopicsV2(organizedV2, selected);
+    const payload = listTopicsV2(organizedV2, selected, guest);
     if (!selected) return limit == null ? payload.topics : payload.topics.slice(0, Math.max(1, limit));
     if (payload) {
       const topic = organizedV2.topics.find((item) => item.key === selected);
-      payload.analysis = topic ? analysisView(topic, organizedV2, payload.claims.map((claim: any) => `${claim.event_id}:${claim.position}`)) : null;
+      if (!guest) {
+        payload.analysis = topic ? analysisView(topic, organizedV2, payload.claims.map((claim: any) => `${claim.event_id}:${claim.position}`)) : null;
+        return payload;
+      }
+      // A guest sees an analysis page only when guests may read every claim it was written from,
+      // and its links lead only to topics a guest can open.
+      const live = liveClaimRefs();
+      const eventOf = (ref: string) => ref.slice(0, ref.lastIndexOf(':'));
+      const analysis = topic ? analysisView(topic, organizedV2, topic.claims.filter((ref) => live.has(ref))) : null;
+      if (!analysis || analysis.claims.some((ref: string) => !guest.events.has(eventOf(ref)))) {
+        payload.analysis = null;
+        return payload;
+      }
+      const opens = new Set(organizedV2.topics
+        .filter((item) => item.claims.some((ref) => live.has(ref) && guest.events.has(eventOf(ref))))
+        .map((item) => item.key));
+      payload.analysis = { ...analysis, connections: analysis.connections.filter((connection: any) => opens.has(connection.topic)) };
       return payload;
     }
   }
+  if (guest) return selected ? null : [];
   const records = all<any>(`SELECT e.id,e.source_id,e.primary_category,e.significance,
     ${SUBJECT_DATE} AS subject_date,
     (SELECT count(*) FROM event_insights i WHERE i.event_id=e.id) AS claim_count

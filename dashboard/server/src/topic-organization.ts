@@ -504,13 +504,18 @@ export function recordRounds(entries: Array<{ claim: ClaimRow; round: RawRound |
   return added;
 }
 
-export function listRounds() {
-  const rounds = storedRounds();
+export function listRounds(guest?: { sources: Set<string>; events: Set<string> }) {
+  // A guest's list counts only claims guests may read, so a round reported only in Mark's own material is left out.
+  const rounds = guest
+    ? storedRounds().map((round) => ({ ...round, refs: round.refs.filter((ref) => guest.events.has(eventOf(ref))) }))
+    : storedRounds();
   const organization = activeOrganizationV2();
   const topicByRef = new Map<string, string>();
   for (const topic of organization?.topics ?? []) for (const ref of topic.claims) topicByRef.set(ref, topic.key);
   const sources = new Map(all<any>('SELECT source_id, title, source_url, captured_at FROM sources').map((row) => [row.source_id, row]));
-  const live = new Map(all<{ id: string; source_id: string }>(`SELECT e.id, e.source_id FROM events e WHERE ${RESEARCH_EVENT}`).map((row) => [row.id, row.source_id]));
+  const live = new Map(all<{ id: string; source_id: string }>(`SELECT e.id, e.source_id FROM events e WHERE ${RESEARCH_EVENT}`)
+    .filter((row) => !guest || guest.events.has(row.id))
+    .map((row) => [row.id, row.source_id]));
   // A round shows while any claim reporting it is in the research. When the claim that first reported it
   // was replaced (a source read again), the round is shown with the first claim still reporting it.
   return rounds
@@ -2038,8 +2043,9 @@ export const DEFAULT_TOPICS_INSTRUCTION = [
   ].join('\n'),
 ].join('\n\n');
 
-export function listTopicsV2(organization: OrganizationV2, selected?: string): any {
-  const claims = loadClaims();
+export function listTopicsV2(organization: OrganizationV2, selected?: string, guest?: { sources: Set<string>; events: Set<string> }): any {
+  // A guest's view counts only claims guests may read (guest-access.ts), and carries none of Mark's reading marks.
+  const claims = guest ? loadClaims().filter((claim) => guest.events.has(claim.event_id)) : loadClaims();
   const byRef = new Map(claims.map((claim) => [claim.ref, claim]));
   const items = organization.topics.map((topic) => {
     const members = [...new Set(topic.claims)].map((ref) => byRef.get(ref)).filter((claim): claim is ClaimRow => Boolean(claim));
@@ -2061,7 +2067,7 @@ export function listTopicsV2(organization: OrganizationV2, selected?: string): a
     };
   }).filter((entry) => entry.members.length);
   const liveRefs = new Map(items.map((entry) => [entry.topic.key, entry.members.map((claim) => claim.ref)]));
-  const reading = readingForTopics(organization, (topic) => liveRefs.get(topic.key) ?? []);
+  const reading: ReturnType<typeof readingForTopics> = guest ? new Map() : readingForTopics(organization, (topic) => liveRefs.get(topic.key) ?? []);
   for (const entry of items) {
     const view = reading.get(entry.topic.key);
     if (view) entry.item.reading = { read: view.read, read_at: view.read_at, rating: view.rating, bookmarked: view.bookmarked, new_claims: view.new_claims };
@@ -2082,7 +2088,8 @@ export function listTopicsV2(organization: OrganizationV2, selected?: string): a
         ORDER BY e.significance DESC, subject_date DESC, i.position`,
       ...events,
     ).filter((row) => wanted.has(claimRef(row.event_id, row.position)));
-    const sources = all(`SELECT DISTINCT s.* FROM sources s JOIN events e ON e.source_id = s.source_id WHERE e.id IN (${placeholders}) ORDER BY s.captured_at DESC`, ...events);
+    const sources = all<any>(`SELECT DISTINCT s.* FROM sources s JOIN events e ON e.source_id = s.source_id WHERE e.id IN (${placeholders}) ORDER BY s.captured_at DESC`, ...events)
+      .filter((source) => !guest || guest.sources.has(source.source_id));
     const relatedTags = all(`SELECT tag, count(DISTINCT event_id) AS event_count FROM event_tags WHERE event_id IN (${placeholders}) GROUP BY tag ORDER BY event_count DESC, tag LIMIT 8`, ...events);
     return {
       version: 2, selected, topic_title: chosen.topic.title, topic_dek: chosen.topic.dek,

@@ -3,8 +3,9 @@
 Production-ready V2 dashboard running on the verified crypto handoff data. It
 uses the existing Hermes central brain for answers and the existing unified
 crypto database for evidence. The application has its own shared-password
-login, signed sessions, and Cloudflare Turnstile verification. It does not
-modify Hermes, OpenViking, or the legacy platform.
+login, signed sessions, and Cloudflare Turnstile verification, and Mark can give
+friends one-time guest passes for a read-only view (see "Guest passes"). It does
+not modify Hermes, OpenViking, or the legacy platform.
 
 The visible interface preserves Mark's approved Lovable design. Its five
 primary screens are:
@@ -749,7 +750,8 @@ the answer. Answers cite canonical IDs; each citation, and each record listed
 under the answer, opens the page of the source it came from (`/source/<id>` and
 `/event/<id>` lead to `/sources/<source id>`; until 18 December 2026 they led
 back to Topics). Answers are saved to Ask history as
-`About "<passage>" in <topic>: <question>`. When no AI is available (no OpenAI
+`About "<passage>" in <topic>: <question>`; a guest's are not (see "Guest
+passes"). When no AI is available (no OpenAI
 key and no Hermes) the route returns the topic's records instead of an answer.
 `POST /api/ask`, the general Ask from the old site, uses the same job. Switched
 back to Hermes in Control Center, Ask gets one answer from Hermes's model, like
@@ -1072,6 +1074,69 @@ Routes: `GET /api/prompt-controls/extraction/reextract`,
 `/api/prompt-controls/extraction/reextract` (start) and its `/pause`,
 `/resume`, `/retry`, `/discard`, `/switch` (with `{ "keep": [source ids] }`),
 `/undo` and `/filing`.
+
+### Guest passes
+
+Added 22 December 2026 at Mark's request. In Control center, **Guest passes**
+makes a one-time password for a friend (with an optional name for whom it is
+for) and shows it once, with buttons to copy it or a short invite message. The
+friend signs in on the usual login page with the username `guest`; Turnstile and
+the login rate limit apply as for Mark. Passwords are 12 characters from an
+alphabet without look-alike characters, shown as `XXXX-XXXX-XXXX` and read
+without case, spaces or dashes. A password works once: it opens a 24-hour
+session on that browser (a signed `crypto_session` cookie with `Max-Age=86400`
+that names the pass) and expires after 7 days if never used. Signing out, or a
+second browser, needs a new pass. The panel lists each pass as not used yet, in
+use (with the time it ends and the guest's questions today), ended, expired or
+revoked; **Revoke** ends a session at once, because the server checks the pass
+on every guest request. At most 20 unused passes exist at a time.
+
+Only the password's scrypt hash is kept, with the label and times, in
+`app_settings` key `auth.guest_passes`; passes that ended more than 30 days
+ago are dropped from it, and `audit_log` keeps `guest.pass.create`,
+`guest.pass.use` and `guest.pass.revoke` (never the password). A guest's actions
+are audited as `guest:<pass id>`.
+
+A guest sees Topics, topic pages (with their analysis and Ask) and the Timeline,
+and the public sources those cite; any other address opens Topics. The sidebar
+shows only Topics and Timeline, with a note on when the pass ends in place of
+the processing status. Reading marks, bookmarks, Prep links, the analysis Write
+and Rewrite buttons and the "claims added since" count are left out. Ask allows
+20 questions a UTC day per pass, shows how many are left, and does not save
+anything to Ask history; the model is told a guest is asking.
+
+The server enforces all of this; the website only leaves out controls a guest
+could not use. `guest-access.ts` lists the seven APIs a guest may call, by
+Fastify's matched route: `GET /api/topics`, `GET /api/timeline`,
+`GET /api/timeline/:id/dossier`, `GET /api/venture/rounds`,
+`GET /api/sources/:id`, `GET /api/events/:id` and
+`POST /api/topics/:tag/ask`. Every other API, including any added later,
+answers `403 guest_not_allowed`. Within those, a guest reads only sources of a
+public kind (podcast, audio, transcript, YouTube, video, article, blog, web,
+tweet, Twitter or Instagram), whichever way they reached the site: a podcast
+Mark sent through Satoshi on Telegram counts as a podcast. Mark's notes,
+Telegram messages, sources of any other kind and the claims from them are left
+out of topic counts and pages, the Timeline and its dossiers, funding rounds,
+source pages and the research Ask draws on. The lists of what a guest may read
+are worked out again at most every ten seconds, and anything added since is
+kept from guests until then. Topics whose claims all come from Mark's own
+material are not listed; an analysis is not shown to a guest if any claim it was
+written from is one a guest may not read, and its links to other topics lead
+only to topics a guest can open. Claim pages give a guest only the claim's
+source (all the website uses them for) and do not mark anything read; source
+pages leave out processing details; and as a last check, every answer to a
+guest has any `mark_notes`, `detailed_notes`, `note`, `notes`,
+`note_revisions`, `reading` and `media` fields removed. Topic titles are not
+rewritten for guests: a topic mixing Mark's own material with public sources
+keeps the title written from all its claims, and the panel names how many
+topics do, with up to five of their titles.
+
+`test/guest-access.test.ts` covers the pass lifecycle, the 20-a-day limit,
+revoking, forged and altered guest cookies, every API in `index.ts` refused to a
+guest except the seven, and each reading API on a copy of the fixture database
+with a note, a Telegram message, a source of an unnamed kind, a note on a claim,
+a note revision and a reading mark added, checking that no answer to a guest
+carries any of them.
 
 ## Deliberate boundaries
 

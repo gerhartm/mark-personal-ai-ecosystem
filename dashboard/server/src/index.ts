@@ -21,7 +21,6 @@ import {
   authUsername,
   issueSession,
   requestActor,
-  requestIdentity,
   sessionCookieName,
   sharedAuthConfigurationValid,
   turnstileConfigured,
@@ -83,6 +82,24 @@ import { CREATORS, creatorMaterialSummary, type CreatorName } from './creator-ma
 import { TopicOrganizationError, activeOrganizationV2, classifyHermesFailure, failureText, canUndoRebuild, estimateRebuildCalls, listRounds, liveClaimRefs, tidySummary, tidyTopics, undoTidy, undoTopicRebuild } from './topic-organization.js';
 import { TopicReadingError, updateReading } from './topic-reading.js';
 import { RESEARCH_EVENT } from './editorial-store.js';
+import {
+  GUEST_ASKS_PER_DAY,
+  GUEST_SESSION_MS,
+  GUEST_USERNAME,
+  GuestPassError,
+  createGuestPass,
+  currentIdentity,
+  guestActor,
+  guestMayUse,
+  guestSession,
+  guestVisibility,
+  listGuestPasses,
+  readableByGuests,
+  redeemGuestPass,
+  revokeGuestPass,
+  takeGuestAsk,
+  withoutOwnerFields,
+} from './guest-access.js';
 
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -105,6 +122,10 @@ app.addHook('onSend', async (req, reply) => {
   if (req.url.startsWith('/api/')) reply.header('Cache-Control', 'private, no-store');
 });
 
+/** Requests made with a guest pass, by the pass they were made with (see guest-access.ts). */
+const guestRequests = new WeakMap<object, string>();
+const guestPassOf = (req: object) => guestRequests.get(req) ?? null;
+
 app.addHook('preHandler', async (req, reply) => {
   if (
     authMode === 'development'
@@ -113,9 +134,26 @@ app.addHook('preHandler', async (req, reply) => {
     || req.url.startsWith('/api/auth/')
     || !req.url.startsWith('/api/')
   ) return;
-  const identity = requestIdentity(req);
+  const identity = currentIdentity(req);
   if (!identity.authorized) {
     return reply.code(401).send({ error: 'unauthorized', message: 'Authentication is required.' });
+  }
+  if (identity.role === 'guest') {
+    // A guest reaches only the listed reading APIs; everything else is refused, whatever it is.
+    if (!guestMayUse(req.method, req.routeOptions.url)) {
+      return reply.code(403).send({ error: 'guest_not_allowed', message: 'A guest pass opens Topics and the Timeline only.' });
+    }
+    guestRequests.set(req, identity.pass);
+  }
+});
+
+// A last line of defence on what a guest is sent: Mark's notes, reading marks and media links are removed wherever they appear.
+app.addHook('onSend', async (req, reply, payload) => {
+  if (!guestPassOf(req) || typeof payload !== 'string' || !String(reply.getHeader('content-type') ?? '').includes('application/json')) return payload;
+  try {
+    return JSON.stringify(withoutOwnerFields(JSON.parse(payload)));
+  } catch {
+    return payload;
   }
 });
 
@@ -149,8 +187,11 @@ app.get('/api/auth/config', async () => ({
 }));
 
 app.get('/api/auth/session', async (req) => {
-  const identity = requestIdentity(req);
-  return { authenticated: identity.authorized, actor: identity.authorized ? identity.email : '' };
+  const identity = currentIdentity(req);
+  if (identity.authorized && identity.role === 'guest') {
+    return { authenticated: true, actor: GUEST_USERNAME, role: 'guest', guest: guestSession(identity.pass) };
+  }
+  return { authenticated: identity.authorized, actor: identity.authorized ? identity.email : '', role: identity.authorized ? 'owner' : null };
 });
 
 app.post('/api/auth/login', async (req, reply) => {
@@ -186,6 +227,26 @@ app.post('/api/auth/login', async (req, reply) => {
       error: 'verification_failed',
       message: 'Human verification did not complete. Please try again.',
     });
+  }
+
+  // A guest signs in as "guest" with a one-time password from Control center; it opens a 24-hour, read-only session.
+  if (username === GUEST_USERNAME && authUsername() !== GUEST_USERNAME) {
+    const pass = await redeemGuestPass(password);
+    if (!pass?.used_at) {
+      recordLoginFailure(remote);
+      return reply.code(401).send({
+        error: 'invalid_credentials',
+        message: 'The username or password is incorrect.',
+      });
+    }
+    clearLoginFailures(remote);
+    const token = issueSession(GUEST_USERNAME, guestActor(pass.id), undefined, Date.parse(pass.used_at), GUEST_SESSION_MS, pass.id);
+    const secureAttribute = process.env.AUTH_COOKIE_SECURE === 'false' ? '' : '; Secure';
+    reply.header(
+      'Set-Cookie',
+      `${sessionCookieName}=${encodeURIComponent(token)}; Path=/; HttpOnly${secureAttribute}; SameSite=Lax; Max-Age=${GUEST_SESSION_MS / 1000}`,
+    );
+    return { authenticated: true, actor: GUEST_USERNAME, role: 'guest' };
   }
 
   const passwordAccepted = await verifyPassword(password);
@@ -293,6 +354,12 @@ app.get('/api/events', async (req) => {
 
 app.get('/api/events/:id', async (req, reply) => {
   const { id } = req.params as { id: string };
+  if (guestPassOf(req)) {
+    // A guest opens a claim only to reach its source, so that is all a guest is sent, and nothing is marked read.
+    const row = one<{ id: string; source_id: string }>('SELECT id, source_id FROM events WHERE id = ?', id);
+    if (!row || !readableByGuests().events.has(row.id)) return reply.code(404).send({ error: 'not_found' });
+    return row;
+  }
   const event = t.getEvent(id);
   if (!event) return reply.code(404).send({ error: 'not_found' });
   run(
@@ -332,22 +399,32 @@ app.get('/api/workflows/:id', async (req, reply) => {
 });
 app.get('/api/sources', async () => ({ sources: t.listSources() }));
 app.get('/api/sources/:id', async (req, reply) => {
-  const source = t.getSource((req.params as { id: string }).id);
+  const source = t.getSource((req.params as { id: string }).id) as any;
   if (!source) return reply.code(404).send({ error: 'not_found' });
+  const guest = guestPassOf(req);
+  if (guest) {
+    const readable = readableByGuests();
+    if (!readable.sources.has(source.source_id)) return reply.code(404).send({ error: 'not_found' });
+    source.events = Array.isArray(source.events) ? source.events.filter((event: any) => readable.events.has(event.id)) : [];
+  }
   let content = '';
   try {
     const { sourceContent } = await import('./ingestion.js');
     content = await sourceContent((source as any).source_id, 1_000_001);
   } catch {}
-  return { ...source, content: content.slice(0, 1_000_000), content_truncated: content.length > 1_000_000, processing: one('SELECT * FROM source_processing WHERE source_id=?', (source as any).source_id) };
+  return {
+    ...source, content: content.slice(0, 1_000_000), content_truncated: content.length > 1_000_000,
+    ...(guest ? {} : { processing: one('SELECT * FROM source_processing WHERE source_id=?', (source as any).source_id) }),
+  };
 });
 
 app.get('/api/topics', async (req) => {
   const q = req.query as Record<string, string>;
-  if (!q.tag) return t.topicsPayload();
+  const readable = guestPassOf(req) ? readableByGuests() : undefined;
+  if (!q.tag) return t.topicsPayload(readable);
   // A topic merged into another opens the topic it now lives in.
   const movedTo = forwardedTopicKey(q.tag);
-  return movedTo ? { moved_to: movedTo } : withSpellingNotes(t.listTopics(undefined, q.tag));
+  return movedTo ? { moved_to: movedTo } : withSpellingNotes(t.listTopics(undefined, q.tag, readable));
 });
 
 app.post('/api/topics/:tag/reading', async (req, reply) => {
@@ -363,7 +440,7 @@ app.post('/api/topics/:tag/reading', async (req, reply) => {
   }
 });
 
-app.get('/api/venture/rounds', async () => ({ rounds: listRounds() }));
+app.get('/api/venture/rounds', async (req) => ({ rounds: listRounds(guestPassOf(req) ? readableByGuests() : undefined) }));
 
 app.get('/api/prompt-controls', async () => ({ controls: listPromptControls() }));
 
@@ -527,6 +604,33 @@ app.post('/api/prompt-controls/repairs/apply', textStep((actor, body) => applyRe
   'The repairs could not be made. Nothing was changed.'));
 app.post('/api/prompt-controls/repairs/undo', textStep((actor) => undoRepairs(actor), 'The repaired text could not be put back.'));
 app.get('/api/prompt-controls/analysis/status', async () => topicAnalysisStatus());
+
+// Guest passes: one-time passwords Mark gives friends for a 24-hour, read-only look at Topics and the Timeline.
+// Only Mark reaches these (a guest is refused every API not listed in guest-access.ts). A password is shown once, when made.
+app.get('/api/guest-passes', async () => ({
+  available: authMode === 'shared-password',
+  passes: listGuestPasses(),
+  visibility: guestVisibility(),
+}));
+app.post('/api/guest-passes', async (req, reply) => {
+  if (authMode !== 'shared-password') {
+    return reply.code(409).send({ error: 'guest_passes_unavailable', message: 'Guest passes work only with the password sign-in.' });
+  }
+  try {
+    return reply.code(201).send(createGuestPass(requestActor(req), (req.body as { label?: unknown } | undefined)?.label));
+  } catch (error) {
+    if (error instanceof GuestPassError) return reply.code(error.status).send({ error: error.code, message: error.message });
+    throw error;
+  }
+});
+app.post('/api/guest-passes/:id/revoke', async (req, reply) => {
+  try {
+    return { pass: revokeGuestPass(requestActor(req), (req.params as { id: string }).id) };
+  } catch (error) {
+    if (error instanceof GuestPassError) return reply.code(error.status).send({ error: error.code, message: error.message });
+    throw error;
+  }
+});
 
 // Where the long AI jobs run: OpenAI directly or Hermes. The key itself is never sent to the browser.
 app.get('/api/ai/connection', async () => aiConnection());
@@ -759,12 +863,12 @@ app.get('/api/ask/history', async (req) => {
 
 app.get('/api/timeline', async (req) => {
   const q = req.query as Record<string, string>;
-  return t.timeline(q.from, q.to);
+  return t.timeline(q.from, q.to, guestPassOf(req) ? readableByGuests() : undefined);
 });
 
 app.get('/api/timeline/:id/dossier', async (req, reply) => {
   const id = (req.params as { id: string }).id;
-  const dossier = t.timelineDossier(id);
+  const dossier = t.timelineDossier(id, guestPassOf(req) ? readableByGuests() : undefined);
   // A duplicate opens the event it repeats, so the note follows the event shown.
   return dossier ? { ...dossier, spelling: spellingFor(dossier.event?.id ?? id) } : reply.code(404).send({ error: 'not_found' });
 });
@@ -1100,7 +1204,9 @@ app.post('/api/topics/:tag/ask', async (req, reply) => {
   if (highlight.length > 2_000) {
     return reply.code(400).send({ error: 'invalid_highlight', message: 'Highlight at most 2,000 characters.' });
   }
-  const detail = t.listTopics(undefined, key) as any;
+  const guest = guestPassOf(req);
+  const readable = guest ? readableByGuests() : undefined;
+  const detail = t.listTopics(undefined, key, readable) as any;
   const claims: any[] = Array.isArray(detail?.claims) ? detail.claims : [];
   const title = oneLine(detail?.topic_title, 200);
   if (!claims.length || !title) return reply.code(404).send({ error: 'unknown_topic', message: 'That topic no longer exists.' });
@@ -1111,6 +1217,14 @@ app.post('/api/topics/:tag/ask', async (req, reply) => {
   const remote = String(req.headers['cf-connecting-ip'] ?? req.ip);
   if (isAskRateLimited(`${actor}:${remote}`)) {
     return reply.code(429).send({ error: 'rate_limited', message: 'Please wait before asking again.' });
+  }
+  let guestAsksLeft: number | undefined;
+  if (guest && askConnected()) {
+    const allowance = takeGuestAsk(guest);
+    if (!allowance.allowed) {
+      return reply.code(429).send({ error: 'guest_ask_limit', message: `A guest pass includes ${GUEST_ASKS_PER_DAY} questions a day. More open at midnight UTC.`, asks_left: 0 });
+    }
+    guestAsksLeft = allowance.left;
   }
   audit(actor, 'ask', key, { length: question.length, highlight_length: highlight.length, follow_up: history.length });
 
@@ -1126,6 +1240,7 @@ app.post('/api/topics/:tag/ask', async (req, reply) => {
   const context = await buildTopicAskContext({
     question, highlight, history, surrounding: oneLine(body.surrounding, 3_000),
     topic: { title, dek: oneLine(detail?.topic_dek, 400), events: ranked },
+    ...(readable ? { guest: readable } : {}),
   });
   if (!askConnected()) {
     return {
@@ -1139,6 +1254,11 @@ app.post('/api/topics/:tag/ask', async (req, reply) => {
   try {
     const answer = await answerQuestion(context);
     const askedAt = new Date().toISOString();
+    if (guest) {
+      // A guest's questions are not kept in Mark's Ask history.
+      return { mode: 'answered', state: 'connected', answer, message: answer, question, results: context.hits,
+        evidence_count: context.records + context.related, asked_at: askedAt, asks_left: guestAsksLeft };
+    }
     const id = randomUUID();
     // Saved with its topic and passage, so Ask history reads on its own.
     const stored = highlight

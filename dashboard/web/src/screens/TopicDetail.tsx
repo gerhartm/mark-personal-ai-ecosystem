@@ -7,6 +7,7 @@ import { TopicAnalysisSection, type CitedClaim } from '../components/TopicAnalys
 import { TopicAsk } from '../components/TopicAsk';
 import { categoryColor, categoryLabel, compact, formatDate, plural, sourceKind, titleCase } from '../lib/desk';
 import { DEFAULT_SORT, prepHref, sorters, topicHref, type TopicsV2 } from '../lib/topics';
+import { useIsGuest } from '../lib/viewer';
 import './topics.css';
 
 type Claim = {
@@ -43,6 +44,8 @@ const sourceFilterLabel = (claim: Claim) => {
 
 export function TopicDetail() {
   const { tag = '' } = useParams();
+  // A guest reads the page; reading marks and Prep are Mark's.
+  const guest = useIsGuest();
   const topic = decodeURIComponent(tag);
   const result = useQuery<any>(`/topics?tag=${encodeURIComponent(topic)}`, [topic], 30_000);
   // A topic merged into another opens the topic it now lives in.
@@ -220,10 +223,10 @@ export function TopicDetail() {
           {entry?.latest_added_at ? ` · last claim added ${formatDate(entry.latest_added_at)}` : ''}
           {analysis?.generated_at ? ` · analysis written ${formatDate(analysis.generated_at)}` : ''}
         </p>
-        {category ? <ReadingBar tag={topic} reading={reading} setReading={setReading} onSaved={result.refetch} /> : null}
+        {category && !guest ? <ReadingBar tag={topic} reading={reading} setReading={setReading} onSaved={result.refetch} /> : null}
         {claims.length ? (
           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5" data-testid="topic-ask">
-            <Link to={prepHref(title)} data-testid="topic-prep" className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--brass)] bg-[color-mix(in_srgb,var(--brass)_14%,transparent)] px-3 py-1 font-mono text-[11.5px] text-foreground transition-colors hover:bg-[color-mix(in_srgb,var(--brass)_24%,transparent)]">Prep from this topic</Link>
+            {guest ? null : <Link to={prepHref(title)} data-testid="topic-prep" className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--brass)] bg-[color-mix(in_srgb,var(--brass)_14%,transparent)] px-3 py-1 font-mono text-[11.5px] text-foreground transition-colors hover:bg-[color-mix(in_srgb,var(--brass)_24%,transparent)]">Prep from this topic</Link>}
             <TopicAsk tag={topic} title={title} scope={page} />
           </div>
         ) : null}

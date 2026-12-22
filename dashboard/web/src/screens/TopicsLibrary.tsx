@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { LoadingRows } from '../components/Desk';
 import { FundingRounds } from '../components/FundingRounds';
 import { IconBookmark } from '../components/icons';
+import { useIsGuest } from '../lib/viewer';
 import { ReadingMarks } from '../components/TopicMarks';
 import { api, invalidate, useQuery } from '../lib/api';
 import { CATEGORIES } from '../lib/categories';
@@ -15,6 +16,8 @@ import {
 const PAGE = 60;
 const SOURCE_PAGE = 20;
 const SHELF_ORDER: Shelf[] = ['all', 'bookmarked', 'unread', 'read'];
+/** A guest has no reading marks, so there is one shelf and the shelf controls are left out. */
+const GUEST_SHELVES: Shelf[] = ['all'];
 const isSort = (value: string | null): value is Sort => value != null && Object.hasOwn(SORTS, value);
 const railLabel = 'mb-1.5 px-2 font-mono text-[11px] tracking-[0.1em] text-dim uppercase';
 const accentLink = 'cursor-pointer text-[var(--accent-text)] underline-offset-2 hover:underline';
@@ -40,13 +43,15 @@ function bySourceGroups(claims: WaitingClaim[]): SourceGroup[] {
  * on the right.
  */
 export function TopicsLibrary({ data, query, onChanged }: { data: TopicsV2; query: string; onChanged: () => void }) {
+  const guest = useIsGuest();
+  const shelves = guest ? GUEST_SHELVES : SHELF_ORDER;
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const wide = useMediaQuery('(min-width: 1280px)');
   const requested = params.get('category');
   const category = CATEGORIES.some((item) => item.id === requested) ? requested! : 'all';
   const requestedShelf = params.get('show');
-  const shelf: Shelf = isShelf(requestedShelf) ? requestedShelf : 'all';
+  const shelf: Shelf = isShelf(requestedShelf) && shelves.includes(requestedShelf) ? requestedShelf : 'all';
   const requestedSort = params.get('sort');
   const sort: Sort = isSort(requestedSort) ? requestedSort : DEFAULT_SORT;
   const [shown, setShown] = useState(PAGE);
@@ -142,7 +147,7 @@ export function TopicsLibrary({ data, query, onChanged }: { data: TopicsV2; quer
     if (event.key === 'j' || event.key === 'ArrowDown') { event.preventDefault(); moveTo(index + 1); }
     else if (event.key === 'k' || event.key === 'ArrowUp') { event.preventDefault(); moveTo(index - 1); }
     else if (event.key === 'Enter' && target) { event.preventDefault(); navigate(topicHref(target.tag)); }
-    else if (event.key === 'b' && target) { event.preventDefault(); void toggleBookmark(target); }
+    else if (event.key === 'b' && target && !guest) { event.preventDefault(); void toggleBookmark(target); }
   };
 
   const railButton = (active: boolean) => `flex w-full cursor-pointer items-baseline justify-between gap-2 rounded-md px-2 py-[6px] text-left text-[13px] transition-colors ${active ? 'bg-[var(--panel-2)] font-medium text-foreground' : 'text-muted-foreground hover:bg-[var(--panel)] hover:text-foreground'}`;
@@ -151,7 +156,7 @@ export function TopicsLibrary({ data, query, onChanged }: { data: TopicsV2; quer
     <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[190px_minmax(0,1fr)] xl:grid-cols-[190px_minmax(0,1fr)_minmax(300px,340px)]" data-testid="topics-library">
       {/* Narrow screens: a shelf menu and a row of section chips. */}
       <div className="flex flex-col gap-3 lg:hidden">
-        <label className="flex items-center gap-2 font-mono text-[11.5px] text-dim">
+        <label className={`${guest ? 'hidden' : 'flex'} items-center gap-2 font-mono text-[11.5px] text-dim`}>
           <span>Shelf</span>
           <select value={shelf} onChange={(event) => chooseShelf(event.target.value as Shelf)} className="min-h-9 min-w-0 flex-1 rounded-md border border-[var(--line-strong)] bg-[var(--panel)] px-2 font-mono text-[12px] text-foreground">
             {SHELF_ORDER.map((key) => <option key={key} value={key}>{SHELVES[key]} ({shelfCounts[key]})</option>)}
@@ -170,9 +175,10 @@ export function TopicsLibrary({ data, query, onChanged }: { data: TopicsV2; quer
 
       {/* Wide screens: shelves and sections as a rail. */}
       <nav aria-label="Shelves and sections" className="sticky top-[34px] hidden max-h-[calc(100vh-68px)] overflow-y-auto pr-1 lg:block">
+        {guest ? null : <>
         <p className={railLabel}>Shelves</p>
         <ul className="mb-5 space-y-px">
-          {SHELF_ORDER.map((key) => (
+          {shelves.map((key) => (
             <li key={key}>
               <button type="button" aria-pressed={shelf === key} onClick={() => chooseShelf(key)} className={railButton(shelf === key)}>
                 <span className="min-w-0">{SHELVES[key]}</span><span className="font-mono text-[11px] text-dim">{shelfCounts[key]}</span>
@@ -180,6 +186,7 @@ export function TopicsLibrary({ data, query, onChanged }: { data: TopicsV2; quer
             </li>
           ))}
         </ul>
+        </>}
         <p className={railLabel}>Sections</p>
         <ul className="space-y-px">
           <li>
@@ -313,7 +320,7 @@ export function TopicsLibrary({ data, query, onChanged }: { data: TopicsV2; quer
         ) : null}
       </div>
 
-      {wide && selected ? <TopicPreview key={selected.tag} topic={selected} bookmarked={bookmarked(selected)} onBookmark={() => void toggleBookmark(selected)} /> : null}
+      {wide && selected ? <TopicPreview key={selected.tag} topic={selected} bookmarked={bookmarked(selected)} onBookmark={guest ? null : () => void toggleBookmark(selected)} /> : null}
     </div>
   );
 }
@@ -327,7 +334,8 @@ type PreviewAnalysis = {
 };
 
 /** The selected topic's argument, three claims to know, its connections and what to watch. */
-function TopicPreview({ topic, bookmarked, onBookmark }: { topic: CategoryTopic; bookmarked: boolean; onBookmark: () => void }) {
+/** onBookmark is null for a guest, who reads the preview without Prep or bookmarks. */
+function TopicPreview({ topic, bookmarked, onBookmark }: { topic: CategoryTopic; bookmarked: boolean; onBookmark: (() => void) | null }) {
   const detail = useQuery<{ claims?: PreviewClaim[]; analysis?: PreviewAnalysis | null }>(`/topics?tag=${encodeURIComponent(topic.tag)}`, [topic.tag]);
   const claims = detail.data?.claims ?? [];
   const analysis = detail.data?.analysis ?? null;
@@ -353,10 +361,12 @@ function TopicPreview({ topic, bookmarked, onBookmark }: { topic: CategoryTopic;
       <h2 className="text-[18px] leading-snug font-medium tracking-tight text-foreground">{topic.title}</h2>
       <div className="mt-3 flex flex-wrap gap-2">
         <Link to={topicHref(topic.tag)} className={`${pill} border-[var(--brass)] bg-[color-mix(in_srgb,var(--brass)_14%,transparent)] text-foreground`}>Open topic</Link>
+        {onBookmark ? <>
         <Link to={prepHref(topic.title)} className={`${pill} border-[var(--line-strong)] text-foreground hover:border-[var(--brass)]`}>Prep from this</Link>
         <button type="button" aria-pressed={bookmarked} onClick={onBookmark} className={`${pill} ${bookmarked ? 'border-[var(--brass)] text-foreground' : 'border-[var(--line-strong)] text-muted-foreground hover:border-[var(--brass)] hover:text-foreground'}`}>
           <span className={bookmarked ? 'text-[var(--brass)]' : ''}><IconBookmark filled={bookmarked} size={14} /></span>{bookmarked ? 'Bookmarked' : 'Bookmark'}
         </button>
+        </> : null}
       </div>
 
       {detail.loading && !detail.data ? <div className="mt-4"><LoadingRows rows={4} /></div> : (
@@ -364,7 +374,7 @@ function TopicPreview({ topic, bookmarked, onBookmark }: { topic: CategoryTopic;
           <div>
             <p className={heading}>{analysis ? 'The argument' : 'In short'}</p>
             <p className="font-serif text-[15px] leading-relaxed text-pretty text-foreground">{analysis?.thesis || topic.dek || 'No summary yet.'}</p>
-            {!analysis ? <p className="mt-1.5 font-mono text-[11px] text-dim">No analysis yet. Open the topic to write one.</p> : null}
+            {!analysis && onBookmark ? <p className="mt-1.5 font-mono text-[11px] text-dim">No analysis yet. Open the topic to write one.</p> : null}
           </div>
           {toKnow.length ? (
             <div>

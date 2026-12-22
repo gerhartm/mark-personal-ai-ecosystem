@@ -58,7 +58,12 @@ export type SessionPayload = {
   iat: number;
   exp: number;
   nonce: string;
+  /** Only on a guest's session: the role, and the guest pass it was opened with. */
+  role?: 'guest';
+  pass?: string;
 };
+
+export type SessionRole = 'owner' | 'guest';
 
 export function createPasswordRecord(password: string, salt = randomBytes(16)) {
   if (!password) throw new Error('A password is required.');
@@ -102,6 +107,7 @@ export function issueSession(
   secret = sessionSecret(),
   now = Date.now(),
   durationMs = 12 * 60 * 60 * 1000,
+  guestPass?: string,
 ) {
   if (secret.length < 32) throw new Error('The session signing secret is not configured.');
   const payload: SessionPayload = {
@@ -111,6 +117,7 @@ export function issueSession(
     iat: now,
     exp: now + durationMs,
     nonce: randomBytes(16).toString('base64url'),
+    ...(guestPass ? { role: 'guest' as const, pass: guestPass } : {}),
   };
   const encoded = encode(JSON.stringify(payload));
   return `${encoded}.${sign(encoded, secret)}`;
@@ -135,6 +142,8 @@ export function verifySession(token: string, secret = sessionSecret(), now = Dat
       || payload.exp <= now
       || payload.iat > now + 60_000
       || payload.exp - payload.iat > 24 * 60 * 60 * 1000
+      || (payload.role !== undefined && (payload.role !== 'guest' || typeof payload.pass !== 'string' || !/^[a-z0-9]{8,32}$/.test(payload.pass)))
+      || (payload.role === undefined && payload.pass !== undefined)
     ) return null;
     return payload;
   } catch {
@@ -177,13 +186,18 @@ export function authorizeAccessEmail(
   return { authorized: true, email };
 }
 
-export function requestIdentity(request: FastifyRequest) {
+/**
+ * Who is asking. Only the shared-password login issues guest sessions; a guest
+ * session names its pass, which the server checks on every request (see
+ * guest-access.ts), so revoking the pass ends the session at once.
+ */
+export function requestIdentity(request: FastifyRequest): { authorized: boolean; email: string; role: SessionRole; pass: string } {
   if (authMode === 'shared-password') {
     const session = sessionFromRequest(request);
-    return { authorized: Boolean(session), email: session?.actor ?? '' };
+    return { authorized: Boolean(session), email: session?.actor ?? '', role: session?.role === 'guest' ? 'guest' : 'owner', pass: session?.pass ?? '' };
   }
   const value = request.headers['cf-access-authenticated-user-email'];
-  return authorizeAccessEmail(value);
+  return { ...authorizeAccessEmail(value), role: 'owner', pass: '' };
 }
 
 export function requestActor(request: FastifyRequest) {

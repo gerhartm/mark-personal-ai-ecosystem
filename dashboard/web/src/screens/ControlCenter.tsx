@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ErrorState, Eyebrow, LoadingRows, ViewHead } from '../components/Desk';
 import { AiConnectionPanel } from '../components/AiConnectionPanel';
+import { GuestPassesPanel } from '../components/GuestPassesPanel';
 import { ExtractionTrialPanel } from '../components/ExtractionTrialPanel';
 import { TranscriptFeedPanel } from '../components/TranscriptFeedPanel';
 import { ReextractionPanel } from '../components/ReextractionPanel';
@@ -225,6 +226,7 @@ export function ControlCenter() {
           ) : null}
         </div>
       </div>
+      <GuestPassesPanel />
       <AiConnectionPanel />
       <ExtractionTrialPanel />
       <TranscriptFeedPanel />

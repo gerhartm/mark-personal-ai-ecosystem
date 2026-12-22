@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api, useQuery } from '../lib/api';
 import { ErrorState, LoadingRows, ViewHead } from '../components/Desk';
 import { formatDate, sourceKind } from '../lib/desk';
+import { useIsGuest } from '../lib/viewer';
 import './workspace-utilities.css';
 
 type Item = { kind: 'url' | 'text' | 'document'; value: string; title: string; filename?: string; source_type?: 'note' | 'transcript' | 'telegram' | 'article' };
@@ -125,11 +126,13 @@ export function Sources() {
 
 export function RetainedSource() {
   const { id } = useParams();
+  // A guest reaches a source from a topic or the Timeline; the list of sources is Mark's.
+  const guest = useIsGuest();
   const source = useQuery<any>(`/sources/${encodeURIComponent(id || '')}`);
   if (source.loading && !source.data) return <LoadingRows />;
   if (source.error) return <ErrorState error={source.error} retry={source.refetch} />;
   const data = source.data;
-  return <section className="workspace-utilities"><Link to="/sources">Back to sources</Link><ViewHead title={data?.title || 'Retained source'}>{sourceKind(data?.source_type)} · captured {formatDate(data?.captured_at)}</ViewHead>
+  return <section className="workspace-utilities">{guest ? <Link to="/">Back to topics</Link> : <Link to="/sources">Back to sources</Link>}<ViewHead title={data?.title || 'Retained source'}>{sourceKind(data?.source_type)} · captured {formatDate(data?.captured_at)}</ViewHead>
     {data?.source_url ? <a href={data.source_url} target="_blank" rel="noreferrer">Open original source</a> : null}
     {data?.content_truncated ? <p role="alert">The displayed text is limited to one million characters. The original remains in private memory.</p> : null}
     {data?.events?.length ? <details className="utility-panel"><summary>Extracted events ({data.events.length})</summary>{data.events.map((event: any) => <p key={event.id}>{event.summary}</p>)}</details> : null}

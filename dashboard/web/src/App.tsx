@@ -12,14 +12,21 @@ import { SavedWork, LegacySavedWork } from './screens/SavedWork';
 import { ControlCenter } from './screens/ControlCenter';
 import { Login, SessionChecking, WorkspaceOpening } from './screens/Login';
 import { useQuery } from './lib/api';
+import { ViewerProvider, type Viewer } from './lib/viewer';
 import './styles/login.css';
 
 type SessionState = 'checking' | 'authenticated' | 'unauthenticated' | 'opening' | 'unavailable';
 type AuthConfig = { mode: string; turnstile: boolean; turnstileSiteKey: string };
+type SessionResponse = { authenticated?: boolean; role?: 'owner' | 'guest' | null; guest?: Viewer['guest'] };
+
+const viewerOf = (session: SessionResponse): Viewer => (session.role === 'guest'
+  ? { role: 'guest', guest: session.guest ?? null }
+  : { role: 'owner', guest: null });
 
 export default function App() {
   const [session, setSession] = useState<SessionState>('checking');
   const [authConfig, setAuthConfig] = useState<AuthConfig>({ mode: 'development', turnstile: false, turnstileSiteKey: '' });
+  const [viewer, setViewer] = useState<Viewer>({ role: 'owner', guest: null });
 
   // Appearance preferences are applied before first paint of any screen.
   useEffect(() => {
@@ -37,7 +44,8 @@ export default function App() {
       .then(([config, current]) => {
         if (!active) return;
         setAuthConfig(config as AuthConfig);
-        setSession((current as { authenticated?: boolean }).authenticated ? 'authenticated' : 'unauthenticated');
+        setViewer(viewerOf(current as SessionResponse));
+        setSession((current as SessionResponse).authenticated ? 'authenticated' : 'unauthenticated');
       })
       .catch(() => {
         if (active) setSession('unavailable');
@@ -55,13 +63,41 @@ export default function App() {
         unavailable={session === 'unavailable'}
         onAuthenticated={() => {
           setSession('opening');
-          window.setTimeout(() => setSession('authenticated'), 850);
+          // A guest pass and Mark's password open different views, so the session says which one this is.
+          const opened = fetch('/api/auth/session').then((response) => response.json() as Promise<SessionResponse>).catch(() => ({} as SessionResponse));
+          const waited = new Promise((resolve) => window.setTimeout(resolve, 850));
+          void Promise.all([opened, waited]).then(([current]) => {
+            setViewer(viewerOf(current));
+            setSession('authenticated');
+          });
         }}
       />
     );
   }
 
+  if (viewer.role === 'guest') {
+    // A guest pass opens Topics, topic pages, the Timeline and the public sources they cite; any other address leads to Topics.
+    return (
+      <ViewerProvider value={viewer}>
+        <Shell>
+          <Suspense fallback={<Skeleton rows={5} height={72} />}>
+            <Routes>
+              <Route path="/" element={<Topics />} />
+              <Route path="/topics/:tag" element={<TopicDetail />} />
+              <Route path="/timeline" element={<Timeline />} />
+              <Route path="/sources/:id" element={<RetainedSource />} />
+              <Route path="/source/:id" element={<SourceLink />} />
+              <Route path="/event/:id" element={<EventLink />} />
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </Suspense>
+        </Shell>
+      </ViewerProvider>
+    );
+  }
+
   return (
+    <ViewerProvider value={viewer}>
     <Shell>
       <Suspense fallback={<Skeleton rows={5} height={72} />}>
         <Routes>
@@ -82,6 +118,7 @@ export default function App() {
         </Routes>
       </Suspense>
     </Shell>
+    </ViewerProvider>
   );
 }
 

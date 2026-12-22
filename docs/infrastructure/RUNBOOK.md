@@ -712,6 +712,8 @@ The application uses its own shared-password login. The browser must receive an 
 
 Cloudflare Turnstile must be visible on the login page and verified server-side. Production uses a real managed widget restricted to `crypto.forkedbrain.fyi`, with `TURNSTILE_EXPECTED_HOSTNAME=crypto.forkedbrain.fyi` and `TURNSTILE_EXPECTED_ACTION=workspace_login`. Cloudflare Access is intentionally absent only from Crypto so Mark can use the custom login directly. The shared Access application must continue to protect `forkedbrain.fyi`, `manage.forkedbrain.fyi`, and `manage-realtime.forkedbrain.fyi`.
 
+Guest passes (since 22 December 2026) are the only other way in. Mark makes a one-time password in Control center, Guest passes; a guest signs in on the same page, with the same Turnstile check and login rate limit, as `guest`. The password works once and opens a guest session cookie for 24 hours; an unused password expires after 7 days. Only scrypt hashes are stored, in `app_settings` key `auth.guest_passes`, and `audit_log` records `guest.pass.create`, `guest.pass.use` and `guest.pass.revoke`. Never record a guest password anywhere either. A guest session reaches only the seven reading APIs listed in `dashboard/server/src/guest-access.ts` and gets `403 guest_not_allowed` from everything else; guests never see Mark's notes, Telegram messages, notes on claims, reading marks or media. To end a guest's access, revoke the pass in the panel: it takes effect on the guest's next request. Rotating the session signing secret ends every session, Mark's included, and is not needed for this.
+
 With a valid application session, require:
 
 - brief reports 66 events, 54 sources, and 89 media files
@@ -727,6 +729,7 @@ With a valid application session, require:
 - `GET /api/studio/status` reports `connected=true`, exactly the six supported draft formats, and the `mark` and `creator_reference` writing lenses
 - Studio generation is exercised only in the disposable release canary: require a non-empty Hermes draft, the selected writing lens in the immediate and stored responses, at least one resolvable canonical citation, revision `0`, an appended revision `1`, and an unchanged production draft count
 - Quiz was removed on 18 December 2026: `/api/quiz/*` answers 404, and the quiz tables keep their rows
+- a guest pass from Control center signs in once, shows only Topics and Timeline, gets `403` from `/api/brief`, and is signed out by Revoke (since 22 December 2026)
 - database `PRAGMA integrity_check` is `ok` and `PRAGMA foreign_key_check` returns no rows
 
 Capture uses OpenViking's native URL/text acquisition path and Hermes's native

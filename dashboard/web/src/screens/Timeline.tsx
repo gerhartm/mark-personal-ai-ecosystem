@@ -4,6 +4,7 @@ import { EmptyState, ErrorState, LoadingRows } from '../components/Desk';
 import { ExactDialog } from '../components/ExactDialog';
 import { useQuery } from '../lib/api';
 import { categoryColor, categoryLabel, compact, currentCategory, formatDate, readableText, sourceKind } from '../lib/desk';
+import { GUEST_REFRESH_MS, useIsGuest } from '../lib/viewer';
 import './timeline.css';
 
 type Pin = {
@@ -89,7 +90,8 @@ const safeExternalUrl = (value?: string | null) => {
 };
 
 export function Timeline() {
-  const result = useQuery<{ pins: Pin[]; undated: Array<Pick<Pin, 'event_id' | 'summary' | 'source_id' | 'source_title' | 'label' | 'primary_category' | 'significance' | 'reference_count'>>; event_count: number; bounds: { min: string; max: string } }>('/timeline', [], 10_000);
+  const guest = useIsGuest();
+  const result = useQuery<{ pins: Pin[]; undated: Array<Pick<Pin, 'event_id' | 'summary' | 'source_id' | 'source_title' | 'label' | 'primary_category' | 'significance' | 'reference_count'>>; event_count: number; bounds: { min: string; max: string } }>('/timeline', [], guest ? GUEST_REFRESH_MS : 10_000);
   // Events that kept a label from the original taxonomy are shown under today's matching category.
   const pins = useMemo(() => (result.data?.pins ?? []).map((pin) => ({ ...pin, primary_category: currentCategory(pin.primary_category) })), [result.data]);
   const undated: Pin[] = (result.data?.undated ?? []).map(item => ({ ...item, primary_category: currentCategory(item.primary_category), position: -1, date: '', precision: 'unknown', sort_key: '', span_end: '', category: item.primary_category }));
@@ -344,6 +346,7 @@ function TimelineDialog({ pin, close, nextSignal }: {
   close: () => void;
   nextSignal?: () => void;
 }) {
+  const guest = useIsGuest();
   const dossier = useQuery<Dossier>(`/timeline/${encodeURIComponent(pin.event_id)}/dossier`, [pin.event_id]);
   const data = dossier.data;
   const descriptionId = `timeline-dialog-description-${pin.event_id}`;
@@ -390,7 +393,7 @@ function TimelineDialog({ pin, close, nextSignal }: {
                 const url = safeExternalUrl(source.url);
                 const content = <><div className="flex items-baseline justify-between gap-3"><span className="text-[11.5px] leading-snug text-foreground">{readableText(source.headline, 180)}</span><span className="shrink-0 font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--accent-text)]">{sourceKind(source.kind)}{url ? ' ↗' : ''}</span></div><span className="mt-1 block font-mono text-[11.5px] text-muted-foreground">{readableText(source.outlet, 100)} · {formatDate(source.when)}</span></>;
                 const className = "block rounded-[5px] border border-[var(--line)] px-3 py-2.5 transition-colors hover:border-[var(--brass)] hover:bg-surface-800/60";
-                return <div key={source.source_id}>{url ? <a data-testid="timeline-dossier-source" className={className} href={url} target="_blank" rel="noreferrer noopener">{content}</a> : <div data-testid="timeline-dossier-source" className={className}>{content}</div>}<Link to={`/sources/${encodeURIComponent(source.source_id)}`} className="mt-1.5 inline-block px-3 font-mono text-[11.5px] text-[var(--accent-text)]">Read retained source</Link></div>;
+                return <div key={source.source_id}>{url ? <a data-testid="timeline-dossier-source" className={className} href={url} target="_blank" rel="noreferrer noopener">{content}</a> : <div data-testid="timeline-dossier-source" className={className}>{content}</div>}<Link to={`/sources/${encodeURIComponent(source.source_id)}`} className="mt-1.5 inline-block px-3 font-mono text-[11.5px] text-[var(--accent-text)]">{guest ? 'About this source' : 'Read retained source'}</Link></div>;
               })}
             </div>
           </div>

@@ -3,8 +3,9 @@
 Production-ready V2 dashboard running on the verified crypto handoff data. It
 uses the existing Hermes central brain for answers and the existing unified
 crypto database for evidence. The application has its own shared-password
-login, signed sessions, and Cloudflare Turnstile verification. It does not
-modify Hermes, OpenViking, or the legacy platform.
+login, signed sessions, and Cloudflare Turnstile verification. Anyone can also
+come in as a guest and read a public part of it for 24 hours (see "Public guest
+access"). It does not modify Hermes, OpenViking, or the legacy platform.
 
 The visible interface preserves Mark's approved Lovable design. Its five
 primary screens are:
@@ -1072,6 +1073,55 @@ Routes: `GET /api/prompt-controls/extraction/reextract`,
 `/api/prompt-controls/extraction/reextract` (start) and its `/pause`,
 `/resume`, `/retry`, `/discard`, `/switch` (with `{ "keep": [source ids] }`),
 `/undo` and `/filing`.
+
+### Public guest access
+
+Added 22 December 2026 at Mark's request. The entry page has **Continue as
+guest** above Mark's sign-in: after the same Turnstile check, one click opens a
+24-hour visit, with no password or account and nothing for Mark to do. When it
+ends, the entry page asks them to continue again. A guest reads Topics, topic
+pages with their analysis, and the Timeline; every other address leads to
+Topics.
+
+`POST /api/auth/guest` issues a signed session cookie (`role: guest`,
+`Max-Age=86400`), at most 20 in ten minutes from one address. The gate in
+`index.ts` answers a guest itself and never runs the site's own handlers, so
+what Mark's pages send cannot reach a guest. `guest-access.ts` says what may be
+sent, and anything it does not name is private, including anything added later:
+
+- **APIs:** `GET /api/topics`, `/api/timeline`, `/api/timeline/:id/dossier`,
+  `/api/venture/rounds` and `/api/sources/:id`. All others answer
+  `403 guest_not_allowed`, Ask and the bots included, so guests cost no AI calls.
+- **Sources:** podcasts, transcripts, videos, articles and public posts, however
+  they arrived. Private: notes, Telegram messages, any other kind, and audio or
+  video without a public link, since Mark may have recorded it himself.
+- **Topics:** only those whose every claim is public, because a topic's title
+  and summary are written from all its claims. An analysis that rests on a
+  private claim is left off, and links lead only to topics a guest can open.
+- **Fields:** each answer lists its fields. Never the text of a source: its
+  page gives the title, a link to the original (or a YouTube search for the
+  title when none is stored) and the points drawn from it. Supporting passages
+  are cut to 300 characters. Stored addresses that are not clean web links, and
+  Telegram links, are dropped.
+
+Control center's **Public guest access** turns it off and on (off signs every
+guest out on their next request), counts visits by UTC day for 30 days with
+nothing about the visitor, and shows what guests can and cannot read. On a
+source's page Mark can hide it from guests or show it, whichever the rules say,
+and its topics follow. **A new transcript is public as soon as it is processed**,
+so a private call added as a transcript must be hidden there. Settings are
+`auth.guest_access`, `auth.guest_source_choices` and `auth.guest_visits` in
+`app_settings`; changes are audited as `guest.access.*` and `guest.source.*`.
+
+Building a guest's answer reads the whole corpus, so each is kept for a minute
+and shared by all guests, up to 400 of them; changes Mark makes show at once.
+Guests are limited to 240 requests a minute from one address, and their pages
+refresh every ten minutes instead of every 10 or 30 seconds.
+
+`test/guest-access.test.ts` runs the whole server with private material added,
+each piece marked, and checks that no answer to a guest carries a mark and that
+every other API refuses a guest. `test/auth-addresses.test.ts` checks that no
+API answers without a sign-in, however its address is spelled.
 
 ## Deliberate boundaries
 

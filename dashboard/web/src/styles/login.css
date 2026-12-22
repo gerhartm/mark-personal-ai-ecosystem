@@ -303,6 +303,24 @@
 .login-submit:hover:not(:disabled) { background: #46684c; transform: translateY(-1px); }
 .login-submit:disabled { cursor: not-allowed; opacity: .58; }
 
+/* Beside the guest button, Mark's own is the quieter one. */
+.login-quiet { background: transparent; color: var(--login-forest); }
+.login-quiet:hover:not(:disabled) { background: var(--login-wash); }
+
+.login-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0 0;
+  color: var(--login-muted);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+.login-divider::before,
+.login-divider::after { content: ''; flex: 1; height: 1px; background: var(--login-line); }
+
 .login-footnote {
   margin: -6px 0 0;
   color: var(--login-muted);

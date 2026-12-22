@@ -1,0 +1,394 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+/**
+ * Public guest access: anyone may come in from the entry page and read Topics
+ * and the Timeline for 24 hours. These tests run the whole server (app.inject)
+ * on a copy of the fixture database with private material added: a note, a
+ * Telegram message, a source of a kind no rule names, a recording without a
+ * link, Mark's note on a claim, a note revision, a reading mark, and the full
+ * text of a public source. Each carries a "ZEPHYR-" marker, and no answer to a
+ * guest may contain one. Hermes and OpenAI fail the test if they are called.
+ */
+const hermes = vi.hoisted(() => ({ agentCalls: 0 }));
+vi.mock('../src/hermes-client.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/hermes-client.js')>()),
+  runHermesAgent: vi.fn(async () => { hermes.agentCalls++; throw new Error('A guest should not reach the Hermes agent.'); }),
+}));
+
+const folder = mkdtempSync(join(tmpdir(), 'guest-access-'));
+const OWNER_PASSWORD = 'owner-password-for-tests';
+const MARKER = 'ZEPHYR-';
+const turnstile = { passes: true };
+const outside: string[] = [];
+
+let database: typeof import('../src/db.js');
+let guests: typeof import('../src/guest-access.js');
+let auth: typeof import('../src/request-auth.js');
+let app: import('fastify').FastifyInstance;
+let ownerCookie = '';
+
+const PRIVATE = {
+  note: { source: 'src-private-note', type: 'note', channel: 'dashboard', event: 'src-private-note-e0' },
+  telegram: { source: 'src-private-tg', type: 'telegram', channel: 'telegram', event: 'src-private-tg-e0' },
+  unknown: { source: 'src-private-pdf', type: 'pdf', channel: 'upload', event: 'src-private-pdf-e0' },
+  recording: { source: 'src-private-audio', type: 'audio', channel: 'Conference pitch', event: 'src-private-audio-e0' },
+};
+/** A podcast Mark sent through Satoshi on Telegram: a podcast, so guests read it. */
+const FORWARDED = { source: 'src-tg-podcast', type: 'podcast', channel: 'telegram', event: 'src-tg-podcast-e0' };
+const PUBLIC_EVENT = 'src-000-e0';
+
+const cookieFrom = (response: { headers: Record<string, unknown> }) => String(response.headers['set-cookie'] ?? '').split(';')[0];
+const inject = (cookie: string, method: string, url: string, payload?: unknown, ip = '203.0.113.1') =>
+  app.inject({ method: method as any, url, headers: { cookie, 'cf-connecting-ip': ip }, ...(payload === undefined ? {} : { payload: payload as any }) });
+
+function cloneEvent(from: string, id: string, sourceId: string, type: string, channel: string, text: string, date: string) {
+  const row = database.one<Record<string, unknown>>('SELECT * FROM events WHERE id = ?', from)!;
+  const copy = { ...row, id, source_id: sourceId, source_type: type, source_channel: channel, summary: text, mark_notes: null, detailed_notes: null };
+  const columns = Object.keys(copy);
+  database.run(`INSERT INTO events (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})`, ...columns.map((column) => (copy as any)[column]));
+  database.run('INSERT INTO event_insights (event_id, position, text) VALUES (?, 0, ?)', id, text);
+  database.run(`INSERT INTO event_dates (event_id, position, date, precision, label, category, sort_key, span_end) VALUES (?, 0, ?, 'day', ?, 'event', ?, ?)`,
+    id, date, text, date, date);
+  database.run("INSERT INTO search_index (canonical_id, kind, field, origin, title, body) VALUES (?, 'event', 'summary', 'ingested', ?, ?)",
+    id, text, `${text} zephyr lendex treasury`);
+}
+
+beforeAll(async () => {
+  copyFileSync(resolve('../data/crypto-intelligence.db'), join(folder, 'test.db'));
+  Object.assign(process.env, {
+    CRYPTO_DB: join(folder, 'test.db'),
+    NODE_ENV: 'test',
+    AUTH_MODE: 'shared-password',
+    AUTH_USERNAME: 'mark',
+    AUTH_SESSION_SECRET: 's'.repeat(48),
+    AUTH_COOKIE_SECURE: 'false',
+    SOURCE_PROCESSING_ENABLED: 'false',
+    INTELLIGENCE_AUTO_REFRESH_HOURS: '0',
+  });
+  for (const name of ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY', 'TURNSTILE_SITE_KEY_FILE', 'TURNSTILE_SECRET_KEY_FILE', 'HERMES_BASE_URL', 'OPENAI_API_KEY']) delete process.env[name];
+  auth = await import('../src/request-auth.js');
+  process.env.AUTH_PASSWORD_HASH = auth.createPasswordRecord(OWNER_PASSWORD);
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (String(url).includes('siteverify')) return new Response(JSON.stringify({ success: turnstile.passes }), { status: 200, headers: { 'content-type': 'application/json' } });
+    outside.push(String(url));
+    throw new Error('Nothing outside may be called.');
+  }));
+  database = await import('../src/db.js');
+  guests = await import('../src/guest-access.js');
+  app = (await import('../src/index.js')).app;
+  await app.ready();
+
+  // Mark's own material, each piece marked so a leak shows up in any answer.
+  for (const [index, item] of [PRIVATE.note, PRIVATE.telegram, PRIVATE.unknown, PRIVATE.recording, FORWARDED].entries()) {
+    const title = item === FORWARDED ? 'Forwarded Lendex podcast' : `${MARKER}${item.type.toUpperCase()}-TITLE`;
+    database.run(`INSERT INTO sources (source_id, identity_basis, source_type, source_channel, captured_at, title, origin)
+      VALUES (?, 'test', ?, ?, '2031-01-0${index + 1}T00:00:00Z', ?, 'ingested')`, item.source, item.type, item.channel, title);
+    const text = item === FORWARDED ? 'Forwarded podcast says Lendex moved its treasury.' : `${MARKER}${item.type.toUpperCase()}-CLAIM about Lendex.`;
+    cloneEvent(PUBLIC_EVENT, item.event, item.source, item.type, item.channel, text, item === FORWARDED ? '2026-03-01' : `2035-0${index + 1}-01`);
+  }
+  database.run('UPDATE events SET mark_notes = ?, detailed_notes = ?, raw_text = ? WHERE id = ?', `${MARKER}MARK-NOTE`, `${MARKER}DETAILED-NOTE`, `${MARKER}FULL-TEXT`, PUBLIC_EVENT);
+  database.run("INSERT INTO search_index (canonical_id, kind, field, origin, title, body) VALUES ('src-000', 'source', 'content', 'ingested', 'x', ?)", `${MARKER}FULL-TEXT of the show`);
+  database.run("INSERT INTO event_evidence (event_id, source_id, fingerprint, quote) VALUES (?, 'src-000', 'f1', ?)", PUBLIC_EVENT, `${'word '.repeat(120)}${MARKER}QUOTE-END`);
+  database.run("INSERT INTO note_revisions (event_id, revision, text, author, created_at) VALUES (?, 7, ?, 'mark', '2031-01-01T00:00:00Z')", PUBLIC_EVENT, `${MARKER}NOTE-REVISION`);
+  database.run('INSERT INTO event_connections (from_event_id, to_event_id, resolved) VALUES (?, ?, 1)', PUBLIC_EVENT, PRIVATE.note.event);
+  database.run('INSERT INTO event_connections (from_event_id, to_event_id, resolved) VALUES (?, ?, 1)', PUBLIC_EVENT, 'src-000-e1');
+
+  const read = (key: string) => JSON.parse(database.one<{ value: string }>('SELECT value FROM generation_meta WHERE key = ?', key)!.value);
+  const write = (key: string, value: unknown) => database.run('INSERT OR REPLACE INTO generation_meta (key, value) VALUES (?, ?)', key, JSON.stringify(value));
+  const organization = read('topics.organization.v2');
+  const first = organization.topics.find((topic: any) => topic.key === 'iso-topic-1');
+  first.claims.push(`${FORWARDED.event}:0`);
+  // A topic mixing both: its title was written from the note too.
+  const mixed = organization.topics.find((topic: any) => topic.key === 'iso-topic-4');
+  mixed.claims.push(`${PRIVATE.note.event}:0`);
+  mixed.title = `${MARKER}MIXED-TITLE`;
+  organization.topics.push({ ...first, key: 'iso-private', title: `${MARKER}PRIVATE-TOPIC`, dek: '', description: '', claims: [`${PRIVATE.unknown.event}:0`] });
+  write('topics.organization.v2', organization);
+  const firstAnalysis = read('topics.analysis.iso-topic-1');
+  firstAnalysis.connections.push({ topic: 'iso-private', relation: 'context', text: `${MARKER}CONNECTION` });
+  write('topics.analysis.iso-topic-1', firstAnalysis);
+  const secondAnalysis = read('topics.analysis.iso-topic-2');
+  secondAnalysis.claims.push(`${PRIVATE.note.event}:0`);
+  write('topics.analysis.iso-topic-2', secondAnalysis);
+  write('venture.rounds.v1', { version: 1, rounds: [
+    { id: 'r1', refs: [`${PRIVATE.telegram.event}:0`], event_id: PRIVATE.telegram.event, source_id: PRIVATE.telegram.source, company: `${MARKER}ROUND`, amount_text: '$5M', amount_usd: 5e6, stage: 'seed', investors: [], valuation_text: null, valuation_usd: null, added_at: '2031-01-01T00:00:00Z' },
+    { id: 'r2', refs: [`${PRIVATE.note.event}:0`, `${PUBLIC_EVENT}:0`], event_id: PRIVATE.note.event, source_id: PRIVATE.note.source, company: 'Lendex', amount_text: '$9M', amount_usd: 9e6, stage: 'seed', investors: [], valuation_text: null, valuation_usd: null, added_at: '2031-01-02T00:00:00Z' },
+  ] });
+  guests.forgetGuestView();
+
+  const login = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'mark', password: OWNER_PASSWORD, turnstileToken: '' } });
+  expect(login.statusCode).toBe(200);
+  ownerCookie = cookieFrom(login);
+  const reading = await inject(ownerCookie, 'POST', '/api/topics/iso-topic-1/reading', { read: true, bookmarked: true });
+  expect(reading.statusCode).toBe(200);
+});
+
+afterAll(async () => {
+  vi.unstubAllGlobals();
+  await app?.close();
+  database?.db.close();
+  rmSync(folder, { recursive: true, force: true });
+});
+
+const enter = (ip = '198.51.100.7', turnstileToken = 'human') => app.inject({ method: 'POST', url: '/api/auth/guest', headers: { 'cf-connecting-ip': ip }, payload: { turnstileToken } });
+let visitor = 0;
+async function newGuest() {
+  const response = await enter(`192.0.2.${++visitor}`);
+  expect(response.statusCode).toBe(200);
+  return cookieFrom(response);
+}
+
+describe('coming in as a guest', () => {
+  it('takes one request and no password, for 24 hours', async () => {
+    expect((await app.inject({ url: '/api/auth/config' })).json().guests).toBe(true);
+    const response = await enter();
+    expect(response.statusCode).toBe(200);
+    expect(String(response.headers['set-cookie'])).toMatch(/HttpOnly.*SameSite=Lax; Max-Age=86400/);
+    const session = (await inject(cookieFrom(response), 'GET', '/api/auth/session')).json();
+    expect(session).toEqual({ authenticated: true, actor: 'guest', role: 'guest' });
+    expect((await inject(ownerCookie, 'GET', '/api/auth/session')).json()).toMatchObject({ role: 'owner', actor: 'mark' });
+
+    const now = Date.now();
+    const token = auth.issueSession('guest', 'guest', 's'.repeat(48), now, guests.GUEST_SESSION_MS, 'guest');
+    expect(auth.verifySession(token, 's'.repeat(48), now + guests.GUEST_SESSION_MS - 1)?.role).toBe('guest');
+    expect(auth.verifySession(token, 's'.repeat(48), now + guests.GUEST_SESSION_MS)).toBeNull();
+  });
+
+  it('needs the human check when the site has one', async () => {
+    process.env.TURNSTILE_SITE_KEY = 'site';
+    process.env.TURNSTILE_SECRET_KEY = 'secret';
+    try {
+      turnstile.passes = false;
+      expect((await enter('198.51.100.20')).json().error).toBe('verification_failed');
+      turnstile.passes = true;
+      expect((await enter('198.51.100.20', '')).statusCode).toBe(400);
+      expect((await enter('198.51.100.20')).statusCode).toBe(200);
+    } finally {
+      delete process.env.TURNSTILE_SITE_KEY;
+      delete process.env.TURNSTILE_SECRET_KEY;
+      turnstile.passes = true;
+    }
+  });
+
+  it('is limited to 20 entries in ten minutes from one address, without touching his sign-in', async () => {
+    const codes: number[] = [];
+    for (let n = 0; n < 21; n += 1) codes.push((await enter('198.51.100.30')).statusCode);
+    expect(codes.filter((code) => code === 200)).toHaveLength(20);
+    expect(codes.at(-1)).toBe(429);
+    const mark = await app.inject({ method: 'POST', url: '/api/auth/login', headers: { 'cf-connecting-ip': '198.51.100.30' }, payload: { username: 'mark', password: OWNER_PASSWORD } });
+    expect(mark.statusCode).toBe(200);
+  });
+
+  it('counts visits by day and keeps nothing about the visitor', async () => {
+    const before = guests.guestOverview().visits[new Date().toISOString().slice(0, 10)] ?? 0;
+    await newGuest();
+    expect(guests.guestOverview().visits[new Date().toISOString().slice(0, 10)]).toBe(before + 1);
+    expect(database.one<{ n: number }>("SELECT count(*) n FROM app_settings WHERE value LIKE '%192.0.2.%'")!.n).toBe(0);
+    expect(database.one<{ n: number }>("SELECT count(*) n FROM audit_log WHERE actor = 'guest'")!.n).toBe(0);
+  });
+
+  it('cannot be turned into Mark', async () => {
+    const token = decodeURIComponent((await newGuest()).split('=')[1]);
+    const [body, signature] = token.split('.');
+    const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    const changed = `${Buffer.from(JSON.stringify({ ...payload, sub: 'mark', role: undefined })).toString('base64url')}.${signature}`;
+    expect((await inject(`crypto_session=${encodeURIComponent(changed)}`, 'GET', '/api/topics')).statusCode).toBe(401);
+    // Releases before guests read only version 1, so a rollback cannot turn a guest into Mark.
+    expect(payload).toMatchObject({ v: 2, role: 'guest' });
+    // Even properly signed, a session that names the guest without the guest role is refused.
+    expect(auth.verifySession(auth.issueSession('guest', 'guest', 's'.repeat(48)), 's'.repeat(48))).toBeNull();
+    expect(auth.verifySession(auth.issueSession('mark', 'mark', 's'.repeat(48), undefined, undefined, 'guest'), 's'.repeat(48))).toBeNull();
+  });
+});
+
+describe('what a guest can reach', () => {
+  it('is five reading APIs, and nothing else on the server', async () => {
+    const cookie = await newGuest();
+    const source = readFileSync(resolve('src/index.ts'), 'utf8');
+    const routes = [...source.matchAll(/app\.(get|post|put|patch|delete)\(\s*['`]([^'`]+)['`]/g)].map((match) => [match[1].toUpperCase(), match[2]] as const);
+    expect(routes.length).toBeGreaterThan(90);
+    expect([...guests.GUEST_ROUTES].every((allowed) => routes.some(([method, path]) => `${method} ${path}` === allowed))).toBe(true);
+    const open = (path: string) => path.startsWith('/api/auth/') || path.startsWith('/api/health') || path.startsWith('/api/internal/telegram-sync');
+    for (const [method, path] of routes.filter(([, item]) => item.startsWith('/api/') && !open(item))) {
+      const url = path.replace(/:([a-zA-Z_]+)/g, (_, name) => (name === 'tag' ? 'iso-topic-1' : path.includes('sources') ? 'src-000' : name === 'id' ? PUBLIC_EVENT : 'x'));
+      const response = await inject(cookie, method, url, method === 'GET' || method === 'DELETE' ? undefined : {}, `203.0.113.${(routes.length % 200) + 1}`);
+      expect([method, path, response.statusCode]).toEqual([method, path, guests.GUEST_ROUTES.has(`${method} ${path}`) ? 200 : 403]);
+    }
+    for (const url of ['/api/not-a-route', '/api/topics/', '/api/brief', '//api/brief', '/api/%62rief', '/%61pi/brief', '/API/brief']) {
+      const response = await inject(cookie, 'GET', url);
+      expect([url, response.body.includes('telegram_sync')]).toEqual([url, false]);
+    }
+    expect((await inject(cookie, 'GET', '/%61pi/brief')).statusCode).toBe(403);
+    expect((await inject(cookie, 'POST', '/api/topics/iso-topic-1/ask', { question: 'What moved?' })).statusCode).toBe(403);
+    expect(outside).toEqual([]);
+    expect(hermes.agentCalls).toBe(0);
+  });
+
+  it('is limited to 240 pages a minute from one address', async () => {
+    const cookie = await newGuest();
+    let last = 0;
+    for (let n = 0; n < 241; n += 1) last = (await inject(cookie, 'GET', '/api/venture/rounds', undefined, '198.51.100.99')).statusCode;
+    expect(last).toBe(429);
+    expect((await inject(ownerCookie, 'GET', '/api/venture/rounds', undefined, '198.51.100.99')).statusCode).toBe(200);
+  });
+
+  it('has only topics whose every claim is public', async () => {
+    const cookie = await newGuest();
+    const owner = (await inject(ownerCookie, 'GET', '/api/topics')).json();
+    const guest = await inject(cookie, 'GET', '/api/topics');
+    expect(guest.body).not.toContain(MARKER);
+    const tags = (body: any) => body.topics.map((topic: any) => topic.tag);
+    expect(tags(owner)).toEqual(expect.arrayContaining(['iso-private', 'iso-topic-4']));
+    expect(tags(guest.json())).toHaveLength(tags(owner).length - 2);
+    expect(tags(guest.json())).not.toContain('iso-private');
+    expect(tags(guest.json())).not.toContain('iso-topic-4');
+    // The mixed topic's public claims are not listed as waiting for a topic either.
+    expect(guest.json().unsorted.length).toBeLessThanOrEqual(owner.unsorted.length);
+    expect(guest.json().categories.reduce((sum: number, item: any) => sum + item.topic_count, 0)).toBe(tags(guest.json()).length);
+    expect(guest.json().topics[0]).not.toHaveProperty('reading');
+
+    const page = await inject(cookie, 'GET', '/api/topics?tag=iso-topic-1');
+    expect(page.body).not.toContain(MARKER);
+    expect(page.json().claims.map((claim: any) => claim.event_id)).toContain(FORWARDED.event);
+    expect(page.json().claims.find((claim: any) => claim.event_id === FORWARDED.event).source_channel).toBeNull();
+    expect(page.json().analysis.connections.map((item: any) => item.topic)).not.toContain('iso-private');
+    expect(page.json().analysis.thesis).toBeTruthy();
+    expect(page.json()).not.toHaveProperty('reading');
+    for (const tag of ['iso-private', 'iso-topic-4', 'made-up']) expect([tag, (await inject(cookie, 'GET', `/api/topics?tag=${tag}`)).statusCode]).toEqual([tag, 404]);
+    // An analysis that also rests on a private claim is not shown.
+    expect((await inject(ownerCookie, 'GET', '/api/topics?tag=iso-topic-2')).json().analysis).toBeTruthy();
+    expect((await inject(cookie, 'GET', '/api/topics?tag=iso-topic-2')).json().analysis).toBeNull();
+  });
+
+  it('cuts supporting passages to a short quote', async () => {
+    const cookie = await newGuest();
+    const claim = (await inject(cookie, 'GET', '/api/topics?tag=iso-topic-1')).json().claims.find((item: any) => item.event_id === PUBLIC_EVENT);
+    expect(claim.evidence_quote.length).toBeLessThanOrEqual(301);
+    expect(claim.evidence_quote.endsWith('…')).toBe(true);
+    const dossier = (await inject(cookie, 'GET', `/api/timeline/${PUBLIC_EVENT}/dossier`)).json();
+    expect(dossier.evidence_quote.length).toBeLessThanOrEqual(301);
+  });
+
+  it('has a Timeline of public claims, with mention counts to match', async () => {
+    const cookie = await newGuest();
+    const owner = (await inject(ownerCookie, 'GET', '/api/timeline')).json();
+    const guest = await inject(cookie, 'GET', '/api/timeline');
+    expect(guest.body).not.toContain(MARKER);
+    const ids = (body: any) => new Set([...body.pins, ...body.undated].map((row: any) => row.event_id));
+    for (const item of Object.values(PRIVATE)) {
+      expect(ids(owner).has(item.event)).toBe(true);
+      expect(ids(guest.json()).has(item.event)).toBe(false);
+    }
+    expect(guest.json().bounds.max < '2035-01-01').toBe(true);
+    const mentions = (body: any) => [...body.pins, ...body.undated].find((row: any) => row.event_id === PUBLIC_EVENT).reference_count;
+    expect(mentions(owner)).toBe(2);
+    expect(mentions(guest.json())).toBe(1);
+
+    expect((await inject(cookie, 'GET', `/api/timeline/${PRIVATE.note.event}/dossier`)).statusCode).toBe(404);
+    const dossier = await inject(cookie, 'GET', `/api/timeline/${PUBLIC_EVENT}/dossier`);
+    expect(dossier.statusCode).toBe(200);
+    expect(dossier.body).not.toContain(MARKER);
+    expect(dossier.body).not.toContain(PRIVATE.note.event);
+  });
+
+  it('describes a public source without its text, and hides every private one', async () => {
+    const cookie = await newGuest();
+    const source = await inject(cookie, 'GET', '/api/sources/src-000');
+    expect(source.body).not.toContain(MARKER);
+    expect(Object.keys(source.json()).sort()).toEqual(['captured_at', 'events', 'source_id', 'source_type', 'source_url', 'title']);
+    expect(source.json().events.every((event: any) => Object.keys(event).sort().join() === 'id,summary')).toBe(true);
+    expect((await inject(ownerCookie, 'GET', '/api/sources/src-000')).body).toContain(`${MARKER}FULL-TEXT`);
+    expect((await inject(cookie, 'GET', `/api/sources/${FORWARDED.source}`)).statusCode).toBe(200);
+    for (const item of Object.values(PRIVATE)) expect([item.source, (await inject(cookie, 'GET', `/api/sources/${item.source}`)).statusCode]).toEqual([item.source, 404]);
+  });
+
+  it('has only the funding rounds public claims report', async () => {
+    const guest = await inject(await newGuest(), 'GET', '/api/venture/rounds');
+    expect((await inject(ownerCookie, 'GET', '/api/venture/rounds')).json().rounds).toHaveLength(2);
+    expect(guest.body).not.toContain(MARKER);
+    expect(guest.json().rounds).toMatchObject([{ id: 'r2', event_id: PUBLIC_EVENT, refs: [`${PUBLIC_EVENT}:0`] }]);
+  });
+});
+
+describe('the rules for one source', () => {
+  it('goes by kind, and by a public link for recordings', () => {
+    const can = (source_type: string | null, source_url: string | null = null) => guests.isPublicSource({ source_type, source_url });
+    for (const type of ['podcast', 'transcript', 'youtube', 'youtube_video', 'article', 'x_article', 'tweet']) expect([type, can(type)]).toEqual([type, true]);
+    for (const type of ['note', 'telegram', 'telegram_video', 'news_forward', 'social', 'report', 'pdf', 'audio', 'video', '', null]) expect([type, can(type)]).toEqual([type, false]);
+    expect(can('audio', 'https://www.choppingblock.xyz/ep')).toBe(true);
+    expect(can('audio', 'recorded at DAST')).toBe(false);
+    expect(can('note', 'https://example.com/a')).toBe(false);
+  });
+
+  it('passes on only clean web links', () => {
+    expect(guests.publicUrl('https://x.com/a/status/1')).toBe('https://x.com/a/status/1');
+    for (const bad of ['https://coindesk.com (paywalled)', 'javascript:alert(1)', 'https://t.me/c/123/4', 'https://user:pw@example.com', 'http://localhost/x', '', null]) expect([bad, guests.publicUrl(bad)]).toEqual([bad, null]);
+  });
+});
+
+describe('the controls Mark has', () => {
+  it('hide or show one source, with its topics, at once', async () => {
+    const cookie = await newGuest();
+    const topics = async () => (await inject(cookie, 'GET', '/api/topics')).json().topics.map((topic: any) => topic.tag);
+    const before = await topics();
+    expect((await inject(ownerCookie, 'GET', '/api/sources/src-000')).json().guests).toEqual({ can_read: true });
+    expect((await inject(ownerCookie, 'PUT', '/api/guest-access/sources/src-000', { show: false })).json()).toEqual({ can_read: false });
+    expect(await topics()).not.toContain('iso-topic-1');
+    expect((await inject(cookie, 'GET', '/api/sources/src-000')).statusCode).toBe(404);
+    await inject(ownerCookie, 'PUT', '/api/guest-access/sources/src-000', { show: true });
+    expect(await topics()).toEqual(before);
+    expect(guests.guestOverview().choices).toBe(0);
+    // The other way round: a note he chooses to show brings its mixed topic back.
+    await inject(ownerCookie, 'PUT', `/api/guest-access/sources/${PRIVATE.note.source}`, { show: true });
+    expect(await topics()).toContain('iso-topic-4');
+    await inject(ownerCookie, 'PUT', `/api/guest-access/sources/${PRIVATE.note.source}`, { show: false });
+    expect(await topics()).toEqual(before);
+    expect((await inject(ownerCookie, 'PUT', '/api/guest-access/sources/none', { show: true })).statusCode).toBe(404);
+  });
+
+  it('show what guests can and cannot read', async () => {
+    const access = (await inject(ownerCookie, 'GET', '/api/guest-access')).json();
+    expect(access).toMatchObject({ available: true, on: true, sources: { shown: { article: 9, podcast: 18 }, kept: { note: 1, telegram: 1, pdf: 1, 'audio without a link': 1 } } });
+    expect(access.topics.total - access.topics.shown).toBe(2);
+  });
+
+  it('turn guest access off, which signs every guest out, and on again', async () => {
+    const cookie = await newGuest();
+    expect((await inject(ownerCookie, 'PUT', '/api/guest-access', { on: false })).json()).toEqual({ on: false });
+    expect((await inject(cookie, 'GET', '/api/topics')).statusCode).toBe(401);
+    expect((await inject(cookie, 'GET', '/api/auth/session')).json().authenticated).toBe(false);
+    expect((await app.inject({ url: '/api/auth/config' })).json().guests).toBe(false);
+    expect((await enter('198.51.100.40')).statusCode).toBe(403);
+    expect((await inject(ownerCookie, 'GET', '/api/topics')).statusCode).toBe(200);
+    await inject(ownerCookie, 'PUT', '/api/guest-access', { on: true });
+    expect((await enter('198.51.100.40')).statusCode).toBe(200);
+    database.run("UPDATE app_settings SET value = 'not json' WHERE key = 'auth.guest_access'");
+    expect(guests.guestsAllowed()).toBe(false);
+    database.run("DELETE FROM app_settings WHERE key = 'auth.guest_access'");
+  });
+});
+
+describe('answers kept for a minute', () => {
+  it('are built once for everyone, never for an address that leads nowhere', () => {
+    guests.forgetGuestView();
+    let built = 0;
+    const read = (now: number) => guests.guestView('k', () => { built += 1; return { built }; }, now);
+    expect([read(0), read(59_999), read(60_000)]).toEqual(['{"built":1}', '{"built":1}', '{"built":2}']);
+    expect(guests.guestView('nowhere', () => null)).toBeNull();
+    guests.forgetGuestView();
+  });
+
+  it('never let a note added a moment ago through', async () => {
+    const cookie = await newGuest();
+    guests.forgetGuestView();
+    guests.readableByGuests();
+    database.run(`INSERT INTO sources (source_id, identity_basis, source_type, source_channel, captured_at, title, origin)
+      VALUES ('src-fresh', 'test', 'note', 'dashboard', '2031-02-01T00:00:00Z', '${MARKER}FRESH', 'ingested')`);
+    cloneEvent(PUBLIC_EVENT, 'src-fresh-e0', 'src-fresh', 'note', 'dashboard', `${MARKER}FRESH-CLAIM about Lendex.`, '2026-02-02');
+    for (const url of ['/api/topics', '/api/timeline']) expect([url, (await inject(cookie, 'GET', url)).body.includes(MARKER)]).toEqual([url, false]);
+    expect((await inject(cookie, 'GET', '/api/sources/src-fresh')).statusCode).toBe(404);
+  });
+});

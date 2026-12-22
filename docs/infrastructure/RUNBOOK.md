@@ -712,6 +712,10 @@ The application uses its own shared-password login. The browser must receive an 
 
 Cloudflare Turnstile must be visible on the login page and verified server-side. Production uses a real managed widget restricted to `crypto.forkedbrain.fyi`, with `TURNSTILE_EXPECTED_HOSTNAME=crypto.forkedbrain.fyi` and `TURNSTILE_EXPECTED_ACTION=workspace_login`. Cloudflare Access is intentionally absent only from Crypto so Mark can use the custom login directly. The shared Access application must continue to protect `forkedbrain.fyi`, `manage.forkedbrain.fyi`, and `manage-realtime.forkedbrain.fyi`.
 
+Since 22 December 2026 anyone may also come in as a guest from the same page: one click after the Turnstile check opens a 24-hour read-only session cookie with `role: guest`. It reaches five reading APIs and gets `403 guest_not_allowed` from everything else. To close the site to guests, use Control center, Public guest access, Turn off; it signs every guest out on their next request. If the panel cannot be reached, set `auth.guest_access` in `app_settings` to `{"on":false}`. The rules are in `dashboard/README.md`, "Public guest access".
+
+The sign-in check goes by the route the server matched, never the raw address. After any change to the hooks in `index.ts`, run `test/auth-addresses.test.ts` and confirm that a request without a cookie to `/%61pi/facets` answers `401` on the live site.
+
 With a valid application session, require:
 
 - brief reports 66 events, 54 sources, and 89 media files

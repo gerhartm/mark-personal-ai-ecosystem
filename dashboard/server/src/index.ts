@@ -21,7 +21,6 @@ import {
   authUsername,
   issueSession,
   requestActor,
-  requestIdentity,
   sessionCookieName,
   sharedAuthConfigurationValid,
   turnstileConfigured,
@@ -83,6 +82,27 @@ import { CREATORS, creatorMaterialSummary, type CreatorName } from './creator-ma
 import { TopicOrganizationError, activeOrganizationV2, classifyHermesFailure, failureText, canUndoRebuild, estimateRebuildCalls, listRounds, liveClaimRefs, tidySummary, tidyTopics, undoTidy, undoTopicRebuild } from './topic-organization.js';
 import { TopicReadingError, updateReading } from './topic-reading.js';
 import { RESEARCH_EVENT } from './editorial-store.js';
+import {
+  GUEST_SESSION_MS,
+  GUEST_USERNAME,
+  RateLimit,
+  chooseForGuests,
+  countGuestVisit,
+  currentIdentity,
+  guestDossier,
+  guestMayUse,
+  guestOverview,
+  guestRounds,
+  guestSource,
+  guestSourceState,
+  guestTimeline,
+  guestTopicList,
+  guestTopicPage,
+  guestView,
+  guestsAllowed,
+  readableByGuests,
+  setGuestsAllowed,
+} from './guest-access.js';
 
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -114,12 +134,58 @@ app.addHook('onSend', async (req, reply) => {
   if (isApi(req)) reply.header('Cache-Control', 'private, no-store');
 });
 
+const visitorAddress = (req: { headers: Record<string, unknown>; ip: string }) => String(req.headers['cf-connecting-ip'] ?? req.ip);
+const guestReads = new RateLimit(240, 60_000);
+const guestEntries = new RateLimit(20, 10 * 60_000);
+
+/**
+ * What a guest gets from each API in GUEST_ROUTES. The gate below answers a
+ * guest from here and never runs the site's own handlers, so nothing Mark's
+ * pages send can reach a guest. Answers come from guestView, which keeps them
+ * for a minute.
+ */
+const guestAnswers: Record<string, (req: { params: unknown; query: unknown }) => string | null> = {
+  'GET /api/topics': (req) => {
+    const tag = (req.query as { tag?: unknown }).tag;
+    if (!tag) return guestView('topics', () => guestTopicList(t.topicsPayload(readableByGuests())));
+    const key = String(tag);
+    const movedTo = forwardedTopicKey(key);
+    if (movedTo) return JSON.stringify({ moved_to: movedTo });
+    return guestView(`topic:${key}`, () => guestTopicPage(withSpellingNotes(t.listTopics(undefined, key, readableByGuests()))));
+  },
+  'GET /api/timeline': () => guestView('timeline', () => guestTimeline(t.timeline(undefined, undefined, readableByGuests()))),
+  'GET /api/timeline/:id/dossier': (req) => {
+    const id = (req.params as { id: string }).id;
+    return guestView(`dossier:${id}`, () => {
+      const dossier = t.timelineDossier(id, readableByGuests());
+      return dossier && guestDossier({ ...dossier, spelling: spellingFor(dossier.event?.id ?? id) });
+    });
+  },
+  'GET /api/venture/rounds': () => guestView('rounds', () => guestRounds(listRounds(readableByGuests()))),
+  'GET /api/sources/:id': (req) => {
+    const id = (req.params as { id: string }).id;
+    const readable = readableByGuests();
+    return readable.sources.has(id) ? guestView(`source:${id}`, () => guestSource(t.getSource(id), readable)) : null;
+  },
+};
+
 app.addHook('preHandler', async (req, reply) => {
   if (authMode === 'development' || !isApi(req) || isOpenRoute(req.routeOptions.url)) return;
-  const identity = requestIdentity(req);
+  const identity = currentIdentity(req);
   if (!identity.authorized) {
     return reply.code(401).send({ error: 'unauthorized', message: 'Authentication is required.' });
   }
+  if (identity.role !== 'guest') return;
+  const route = `${req.method.toUpperCase()} ${req.routeOptions.url}`;
+  if (!guestMayUse(req.method, req.routeOptions.url) || !Object.hasOwn(guestAnswers, route)) {
+    return reply.code(403).send({ error: 'guest_not_allowed', message: 'Guests can read Topics and the Timeline.' });
+  }
+  if (guestReads.over(visitorAddress(req))) {
+    return reply.code(429).header('Retry-After', '60').send({ error: 'rate_limited', message: 'Too many pages at once. Please wait a minute.' });
+  }
+  const answer = guestAnswers[route](req);
+  if (answer === null) return reply.code(404).send({ error: 'not_found', message: 'This page is not open to guests, or no longer exists.' });
+  return reply.type('application/json; charset=utf-8').send(answer);
 });
 
 const loginAttempts = new Map<string, { failures: number; windowStarted: number; blockedUntil: number }>();
@@ -149,11 +215,32 @@ app.get('/api/auth/config', async () => ({
   mode: authMode,
   turnstile: turnstileConfigured(),
   turnstileSiteKey: turnstileConfigured() ? turnstileSiteKey() : '',
+  guests: authMode === 'shared-password' && guestsAllowed(),
 }));
 
 app.get('/api/auth/session', async (req) => {
-  const identity = requestIdentity(req);
-  return { authenticated: identity.authorized, actor: identity.authorized ? identity.email : '' };
+  const identity = currentIdentity(req);
+  return { authenticated: identity.authorized, actor: identity.authorized ? identity.email : '', role: identity.authorized ? identity.role : null };
+});
+
+/** Anyone may open a guest's visit: the human check, then 24 hours of reading. */
+app.post('/api/auth/guest', async (req, reply) => {
+  if (authMode !== 'shared-password' || !sharedAuthConfigurationValid() || !guestsAllowed()) {
+    return reply.code(403).send({ error: 'guests_off', message: 'Guest access is closed at the moment.' });
+  }
+  const remote = visitorAddress(req);
+  if (guestEntries.over(remote)) {
+    return reply.code(429).header('Retry-After', '600').send({ error: 'rate_limited', message: 'Too many attempts. Please wait 10 minutes before trying again.' });
+  }
+  const token = String((req.body as { turnstileToken?: unknown } | undefined)?.turnstileToken ?? '');
+  if (token.length > 4_096 || !(await verifyTurnstile(token, remote))) {
+    return reply.code(400).send({ error: 'verification_failed', message: 'Human verification did not complete. Please try again.' });
+  }
+  countGuestVisit();
+  const session = issueSession(GUEST_USERNAME, GUEST_USERNAME, undefined, undefined, GUEST_SESSION_MS, 'guest');
+  const secureAttribute = process.env.AUTH_COOKIE_SECURE === 'false' ? '' : '; Secure';
+  reply.header('Set-Cookie', `${sessionCookieName}=${encodeURIComponent(session)}; Path=/; HttpOnly${secureAttribute}; SameSite=Lax; Max-Age=${GUEST_SESSION_MS / 1000}`);
+  return { authenticated: true, role: 'guest' };
 });
 
 app.post('/api/auth/login', async (req, reply) => {
@@ -342,7 +429,7 @@ app.get('/api/sources/:id', async (req, reply) => {
     const { sourceContent } = await import('./ingestion.js');
     content = await sourceContent((source as any).source_id, 1_000_001);
   } catch {}
-  return { ...source, content: content.slice(0, 1_000_000), content_truncated: content.length > 1_000_000, processing: one('SELECT * FROM source_processing WHERE source_id=?', (source as any).source_id) };
+  return { ...source, content: content.slice(0, 1_000_000), content_truncated: content.length > 1_000_000, processing: one('SELECT * FROM source_processing WHERE source_id=?', (source as any).source_id), guests: guestSourceState(source as any) };
 });
 
 app.get('/api/topics', async (req) => {
@@ -530,6 +617,26 @@ app.post('/api/prompt-controls/repairs/apply', textStep((actor, body) => applyRe
   'The repairs could not be made. Nothing was changed.'));
 app.post('/api/prompt-controls/repairs/undo', textStep((actor) => undoRepairs(actor), 'The repaired text could not be put back.'));
 app.get('/api/prompt-controls/analysis/status', async () => topicAnalysisStatus());
+
+// Public guest access: the switch, what guests can read, and Mark's choice on a single source.
+app.get('/api/guest-access', async () => {
+  const organization = activeOrganizationV2();
+  return {
+    available: authMode === 'shared-password', ...guestOverview(),
+    topics: organization ? { shown: t.topicsPayload(readableByGuests()).topics.length, total: t.topicsPayload().topics.length } : null,
+  };
+});
+app.put('/api/guest-access', async (req, reply) => {
+  const on = (req.body as { on?: unknown } | undefined)?.on;
+  if (typeof on !== 'boolean') return reply.code(400).send({ error: 'invalid_choice', message: 'Say whether guest access is on.' });
+  setGuestsAllowed(requestActor(req), on);
+  return { on: guestsAllowed() };
+});
+app.put('/api/guest-access/sources/:id', async (req, reply) => {
+  const show = (req.body as { show?: unknown } | undefined)?.show;
+  if (typeof show !== 'boolean') return reply.code(400).send({ error: 'invalid_choice', message: 'Say whether guests can read this source.' });
+  return chooseForGuests(requestActor(req), (req.params as { id: string }).id, show) ?? reply.code(404).send({ error: 'not_found' });
+});
 
 // Where the long AI jobs run: OpenAI directly or Hermes. The key itself is never sent to the browser.
 app.get('/api/ai/connection', async () => aiConnection());

@@ -7,6 +7,7 @@ import { TopicAnalysisSection, type CitedClaim } from '../components/TopicAnalys
 import { TopicAsk } from '../components/TopicAsk';
 import { categoryColor, categoryLabel, compact, formatDate, plural, sourceKind, titleCase } from '../lib/desk';
 import { DEFAULT_SORT, prepHref, sorters, topicHref, type TopicsV2 } from '../lib/topics';
+import { GUEST_REFRESH_MS, useIsGuest } from '../lib/viewer';
 import './topics.css';
 
 type Claim = {
@@ -43,8 +44,10 @@ const sourceFilterLabel = (claim: Claim) => {
 
 export function TopicDetail() {
   const { tag = '' } = useParams();
+  // A guest reads the page; reading marks, Prep and Ask are Mark's.
+  const guest = useIsGuest();
   const topic = decodeURIComponent(tag);
-  const result = useQuery<any>(`/topics?tag=${encodeURIComponent(topic)}`, [topic], 30_000);
+  const result = useQuery<any>(`/topics?tag=${encodeURIComponent(topic)}`, [topic], guest ? GUEST_REFRESH_MS : 30_000);
   // A topic merged into another opens the topic it now lives in.
   const navigate = useNavigate();
   const movedTo: string | undefined = result.data?.moved_to;
@@ -220,8 +223,8 @@ export function TopicDetail() {
           {entry?.latest_added_at ? ` · last claim added ${formatDate(entry.latest_added_at)}` : ''}
           {analysis?.generated_at ? ` · analysis written ${formatDate(analysis.generated_at)}` : ''}
         </p>
-        {category ? <ReadingBar tag={topic} reading={reading} setReading={setReading} onSaved={result.refetch} /> : null}
-        {claims.length ? (
+        {category && !guest ? <ReadingBar tag={topic} reading={reading} setReading={setReading} onSaved={result.refetch} /> : null}
+        {claims.length && !guest ? (
           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5" data-testid="topic-ask">
             <Link to={prepHref(title)} data-testid="topic-prep" className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--brass)] bg-[color-mix(in_srgb,var(--brass)_14%,transparent)] px-3 py-1 font-mono text-[11.5px] text-foreground transition-colors hover:bg-[color-mix(in_srgb,var(--brass)_24%,transparent)]">Prep from this topic</Link>
             <TopicAsk tag={topic} title={title} scope={page} />
@@ -291,7 +294,7 @@ export function TopicDetail() {
                           <p className="mb-[7px] font-serif text-[15px] leading-relaxed text-pretty text-foreground">{claim.text}</p>
                           {claim.spelling?.length ? <p className="mb-1.5 font-mono text-[11px] text-dim" data-testid="topic-claim-spelling">Spelling corrected: {claim.spelling.map((pair) => `${pair.wrong} → ${pair.right}`).join(', ')}. Quotes keep the transcript's spelling.</p> : null}
                           {claim.evidence_quote ? <details className="mb-2 text-[13px] text-muted-foreground"><summary className="cursor-pointer">Supporting passage</summary><blockquote className="mt-2 border-l-2 border-[var(--brass)] pl-3">{claim.evidence_quote}</blockquote></details> : null}
-                          <Link to={`/sources/${encodeURIComponent(claim.source_id)}`} className="mb-2 inline-block font-mono text-[11.5px] text-[var(--accent-text)] underline decoration-[var(--line-strong)] underline-offset-2 hover:decoration-current">Read retained source</Link>
+                          <Link to={`/sources/${encodeURIComponent(claim.source_id)}`} className="mb-2 inline-block font-mono text-[11.5px] text-[var(--accent-text)] underline decoration-[var(--line-strong)] underline-offset-2 hover:decoration-current">{guest ? 'About this source' : 'Read retained source'}</Link>
                           {claim.source_url ? <a href={claim.source_url} target="_blank" rel="noreferrer" aria-label={`Open original source for ${claimSpeaker(claim)}`} className="block no-underline"><Provenance source={claimSpeaker(claim)} kind={sourceKind(claim.source_type)} when={formatDate(claim.subject_date)} /></a> : <Provenance source={claimSpeaker(claim)} kind={sourceKind(claim.source_type)} when={formatDate(claim.subject_date)} />}
                         </article>
                       ))}

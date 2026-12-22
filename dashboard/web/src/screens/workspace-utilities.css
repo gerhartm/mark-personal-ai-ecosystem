@@ -22,3 +22,6 @@
 .file-label { display: block; margin-top: 12px; }
 .file-label input { display: block; width: 100%; margin-top: 6px; }
 @media(max-width: 600px) { .utility-row { align-items: flex-start; flex-direction: column; gap: 8px; } .utility-panel { padding: 14px; } }
+
+.guest-source-points { display: grid; gap: 10px; margin: 10px 0 0; padding-left: 18px; list-style: disc; max-width: 72ch; line-height: 1.6; }
+[data-testid=guest-source] h2 { margin-top: 22px; }

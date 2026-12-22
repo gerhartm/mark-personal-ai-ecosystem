@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 const BASE = '/api';
 
+/** Sent when the server no longer knows who is asking, so the app can show the entry page. */
+export const SIGNED_OUT = 'desk-signed-out';
+
 export async function api<T = any>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body != null && !headers.has('content-type')) headers.set('content-type', 'application/json');
@@ -10,6 +13,7 @@ export async function api<T = any>(path: string, init?: RequestInit): Promise<T>
     headers,
   });
   if (!res.ok) {
+    if (res.status === 401) window.dispatchEvent(new Event(SIGNED_OUT));
     let detail: any = null;
     try {
       detail = await res.json();
@@ -92,6 +96,9 @@ export function useQuery<T = any>(path: string | null, deps: unknown[] = [], ref
   }, [path, refreshMs, refetch]);
   return { data, error, loading, refetch };
 }
+
+/** Forgets every answer, so one viewer never sees what was loaded for another in the same tab. */
+export const forgetAnswers = () => cache.clear();
 
 export const invalidate = (prefix: string) => {
   for (const key of [...cache.keys()]) if (key.startsWith(prefix)) cache.delete(key);

@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api, useQuery } from '../lib/api';
 import { ErrorState, LoadingRows, ViewHead } from '../components/Desk';
 import { formatDate, sourceKind } from '../lib/desk';
+import { useIsGuest } from '../lib/viewer';
 import './workspace-utilities.css';
 
 type Item = { kind: 'url' | 'text' | 'document'; value: string; title: string; filename?: string; source_type?: 'note' | 'transcript' | 'telegram' | 'article' };
@@ -123,16 +124,55 @@ export function Sources() {
   </section>;
 }
 
+/** Words to look a published episode up by: its title without the file ending it was uploaded with. */
+const searchWords = (title: string) => title.replace(/(\.(docx?|txt|pdf|md))+$/i, '').replace(/_/g, ' ').trim();
+
 export function RetainedSource() {
+  const guest = useIsGuest();
   const { id } = useParams();
   const source = useQuery<any>(`/sources/${encodeURIComponent(id || '')}`);
   if (source.loading && !source.data) return <LoadingRows />;
   if (source.error) return <ErrorState error={source.error} retry={source.refetch} />;
   const data = source.data;
+  if (guest) return <SourceForGuest data={data} />;
   return <section className="workspace-utilities"><Link to="/sources">Back to sources</Link><ViewHead title={data?.title || 'Retained source'}>{sourceKind(data?.source_type)} · captured {formatDate(data?.captured_at)}</ViewHead>
     {data?.source_url ? <a href={data.source_url} target="_blank" rel="noreferrer">Open original source</a> : null}
+    {data?.guests ? <GuestChoice key={data.source_id} id={data.source_id} canRead={data.guests.can_read} onSaved={source.refetch} /> : null}
     {data?.content_truncated ? <p role="alert">The displayed text is limited to one million characters. The original remains in private memory.</p> : null}
     {data?.events?.length ? <details className="utility-panel"><summary>Extracted events ({data.events.length})</summary>{data.events.map((event: any) => <p key={event.id}>{event.summary}</p>)}</details> : null}
     <pre className="source-document">{data?.content || 'The source body could not be retrieved. The metadata and original link remain available.'}</pre>
   </section>;
+}
+
+/** A guest reads what a source is, where to find the original and what was drawn from it, never its text. */
+function SourceForGuest({ data }: { data: any }) {
+  const words = searchWords(String(data?.title ?? ''));
+  return <section className="workspace-utilities" data-testid="guest-source"><Link to="/">Back to topics</Link><ViewHead title={words || 'Source'}>{sourceKind(data?.source_type)} · added {formatDate(data?.captured_at)}</ViewHead>
+    {data?.source_url
+      ? <p><a href={data.source_url} target="_blank" rel="noreferrer noopener">Open the original</a></p>
+      : <p><a href={`https://www.youtube.com/results?search_query=${encodeURIComponent(words)}`} target="_blank" rel="noreferrer noopener">Search YouTube for this title</a></p>}
+    {data?.events?.length ? <><h2>What this site draws from it ({data.events.length})</h2><ul className="guest-source-points">{data.events.map((event: any) => <li key={event.id}>{event.summary}</li>)}</ul></> : null}
+  </section>;
+}
+
+/** Whether the public can see this source, and Mark's switch for it. */
+function GuestChoice({ id, canRead, onSaved }: { id: string; canRead: boolean; onSaved: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const choose = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/guest-access/sources/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ show: !canRead }) });
+      onSaved();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'The choice was not saved.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <div className="utility-actions" data-testid="guest-choice"><p className="utility-muted">{canRead ? 'Guests can see this source and the claims from it, but not its text.' : 'Hidden from guests, along with every topic that uses it.'}</p>
+    <button type="button" disabled={busy} onClick={() => void choose()}>{canRead ? 'Hide from guests' : 'Show to guests'}</button>
+    {error ? <p role="alert" className="utility-error">{error}</p> : null}
+  </div>;
 }

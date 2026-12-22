@@ -6,6 +6,7 @@ import { CATEGORIES } from '../lib/categories';
 import { formatDate, plural, titleCase } from '../lib/desk';
 import { lastAddition, type TopicsV2 } from '../lib/topics';
 import { TopicsLibrary } from './TopicsLibrary';
+import { GUEST_REFRESH_MS, useIsGuest } from '../lib/viewer';
 
 type LegacyTopic = {
   tag: string;
@@ -28,7 +29,8 @@ const moreButton = 'mt-4 w-full cursor-pointer rounded-lg border border-[var(--l
 const accentLink = 'cursor-pointer text-[var(--accent-text)] underline-offset-2 hover:underline';
 
 export function Topics() {
-  const result = useQuery<TopicsPayload>('/topics', [], 30_000);
+  const guest = useIsGuest();
+  const result = useQuery<TopicsPayload>('/topics', [], guest ? GUEST_REFRESH_MS : 30_000);
   if (result.loading && !result.data) return <LoadingRows rows={8} />;
   if (result.error) return <ErrorState error={result.error} retry={result.refetch} />;
   if (result.data?.version === 2) return <CategoryTopics data={result.data} onChanged={result.refetch} />;
@@ -40,6 +42,7 @@ export function Topics() {
  * ------------------------------------------------------------------ */
 
 function CategoryTopics({ data, onChanged }: { data: TopicsV2; onChanged: () => void }) {
+  const guest = useIsGuest();
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
   const claimTotal = useMemo(() => data.categories.reduce((total, item) => total + item.claim_count, 0), [data.categories]);
@@ -53,7 +56,7 @@ function CategoryTopics({ data, onChanged }: { data: TopicsV2; onChanged: () => 
         actions={(
           <div className="flex flex-col gap-1.5 sm:items-end">
             <input type="search" aria-label="Search topics" placeholder="Search topics" value={search} onChange={(event) => setSearch(event.target.value)} className={searchField} />
-            <p className="hidden font-mono text-[11px] text-dim xl:block">Keys: j / k move · Enter opens · b bookmarks</p>
+            <p className="hidden font-mono text-[11px] text-dim xl:block">{guest ? 'Keys: j / k move · Enter opens' : 'Keys: j / k move · Enter opens · b bookmarks'}</p>
           </div>
         )}
       >
@@ -79,6 +82,7 @@ const legacyCompare: Record<LegacySort, (a: LegacyTopic, b: LegacyTopic) => numb
 };
 
 function LegacyTopics({ topics }: { topics: LegacyTopic[] }) {
+  const guest = useIsGuest();
   const [active, setActive] = useState<string[]>([]);
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<LegacySort>('claims');
@@ -146,7 +150,7 @@ function LegacyTopics({ topics }: { topics: LegacyTopic[] }) {
         <p role="status" className="min-w-0">
           {filtering
             ? <>{plural(grouped.length, 'topic')} and {plural(singles.length, 'single claim')} match · <button type="button" onClick={clearFilters} className={accentLink}>Clear filters</button></>
-            : <span className="hidden sm:inline">Updates as sources finish processing · <Link className={accentLink} to="/sources">Sources and processing</Link></span>}
+            : guest ? null : <span className="hidden sm:inline">Updates as sources finish processing · <Link className={accentLink} to="/sources">Sources and processing</Link></span>}
         </p>
         <label className="flex shrink-0 items-center gap-2">
           <span>Sort</span>
@@ -210,7 +214,7 @@ function LegacyTopics({ topics }: { topics: LegacyTopic[] }) {
                   Show {Math.min(PAGE, singles.length - singlesShown)} more of {singles.length - singlesShown} remaining
                 </button>
               ) : null}
-              <p className="mt-3 font-mono text-[11px] text-dim"><Link className={accentLink} to="/control-center">Open Control center to rebuild Topics</Link></p>
+              {guest ? null : <p className="mt-3 font-mono text-[11px] text-dim"><Link className={accentLink} to="/control-center">Open Control center to rebuild Topics</Link></p>}
             </>
           ) : null}
         </section>

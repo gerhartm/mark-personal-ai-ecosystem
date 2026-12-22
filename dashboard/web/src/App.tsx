@@ -11,15 +11,19 @@ import { Sources, RetainedSource } from './screens/Sources';
 import { SavedWork, LegacySavedWork } from './screens/SavedWork';
 import { ControlCenter } from './screens/ControlCenter';
 import { Login, SessionChecking, WorkspaceOpening } from './screens/Login';
-import { useQuery } from './lib/api';
+import { forgetAnswers, SIGNED_OUT, useQuery } from './lib/api';
+import { ViewerProvider, type Role } from './lib/viewer';
 import './styles/login.css';
 
 type SessionState = 'checking' | 'authenticated' | 'unauthenticated' | 'opening' | 'unavailable';
-type AuthConfig = { mode: string; turnstile: boolean; turnstileSiteKey: string };
+type AuthConfig = { mode: string; turnstile: boolean; turnstileSiteKey: string; guests?: boolean };
+type SessionResponse = { authenticated?: boolean; role?: Role | null };
 
 export default function App() {
   const [session, setSession] = useState<SessionState>('checking');
   const [authConfig, setAuthConfig] = useState<AuthConfig>({ mode: 'development', turnstile: false, turnstileSiteKey: '' });
+  const [viewer, setViewer] = useState<Role>('owner');
+  const [ended, setEnded] = useState(false);
 
   // Appearance preferences are applied before first paint of any screen.
   useEffect(() => {
@@ -37,7 +41,8 @@ export default function App() {
       .then(([config, current]) => {
         if (!active) return;
         setAuthConfig(config as AuthConfig);
-        setSession((current as { authenticated?: boolean }).authenticated ? 'authenticated' : 'unauthenticated');
+        setViewer((current as SessionResponse).role === 'guest' ? 'guest' : 'owner');
+        setSession((current as SessionResponse).authenticated ? 'authenticated' : 'unauthenticated');
       })
       .catch(() => {
         if (active) setSession('unavailable');
@@ -45,15 +50,39 @@ export default function App() {
     return () => { active = false; };
   }, []);
 
+  // A guest's visit ends after 24 hours (or when guest access is turned off); the entry page then lets them in again.
+  useEffect(() => {
+    if (viewer !== 'guest' || session !== 'authenticated') return;
+    let left = false;
+    const leave = () => {
+      if (left) return;
+      left = true;
+      // Asked again, because guest access may have been turned off since this page opened.
+      void fetch('/api/auth/config').then((response) => response.ok ? response.json() as Promise<AuthConfig> : null).catch(() => null).then((config) => {
+        if (config) setAuthConfig(config);
+        forgetAnswers();
+        setEnded(true);
+        setSession('unauthenticated');
+      });
+    };
+    window.addEventListener(SIGNED_OUT, leave);
+    return () => window.removeEventListener(SIGNED_OUT, leave);
+  }, [viewer, session]);
+
   if (session === 'checking') return <SessionChecking />;
-  if (session === 'opening') return <WorkspaceOpening />;
+  if (session === 'opening') return <WorkspaceOpening guest={viewer === 'guest'} />;
   if (session === 'unauthenticated' || session === 'unavailable') {
     return (
       <Login
         turnstile={authConfig.turnstile}
         turnstileSiteKey={authConfig.turnstileSiteKey}
         unavailable={session === 'unavailable'}
-        onAuthenticated={() => {
+        guests={Boolean(authConfig.guests)}
+        ended={ended}
+        onAuthenticated={(role) => {
+          forgetAnswers();
+          setEnded(false);
+          setViewer(role);
           setSession('opening');
           window.setTimeout(() => setSession('authenticated'), 850);
         }}
@@ -61,7 +90,27 @@ export default function App() {
     );
   }
 
+  if (viewer === 'guest') {
+    // A guest reads Topics, topic pages, the Timeline and the pages of the sources they cite; any other address leads to Topics.
+    return (
+      <ViewerProvider value={viewer}>
+        <Shell>
+          <Suspense fallback={<Skeleton rows={5} height={72} />}>
+            <Routes>
+              <Route path="/" element={<Topics />} />
+              <Route path="/topics/:tag" element={<TopicDetail />} />
+              <Route path="/timeline" element={<Timeline />} />
+              <Route path="/sources/:id" element={<RetainedSource />} />
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </Suspense>
+        </Shell>
+      </ViewerProvider>
+    );
+  }
+
   return (
+    <ViewerProvider value={viewer}>
     <Shell>
       <Suspense fallback={<Skeleton rows={5} height={72} />}>
         <Routes>
@@ -82,6 +131,7 @@ export default function App() {
         </Routes>
       </Suspense>
     </Shell>
+    </ViewerProvider>
   );
 }
 

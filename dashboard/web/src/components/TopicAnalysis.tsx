@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, useQuery } from '../lib/api';
 import { categoryColor, compact, formatDate, plural } from '../lib/desk';
 import { Eyebrow } from './Desk';
+import { useIsGuest } from '../lib/viewer';
 
 type Point = { text: string; claims: string[] };
 type Quote = { claim: string; text: string; speaker: string | null };
@@ -64,7 +65,9 @@ export function TopicAnalysisSection({ tag, analysis, claimCount, claimsByRef, o
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [watching, setWatching] = useState(false);
   const [pointsOpen, setPointsOpen] = useState(false);
-  const job = useQuery<AnalysisJob>('/prompt-controls/analysis/status', [], watching ? 5_000 : 60_000);
+  // A guest reads the analysis; writing it, and its status, are Mark's.
+  const guest = useIsGuest();
+  const job = useQuery<AnalysisJob>(guest ? null : '/prompt-controls/analysis/status', [], watching ? 5_000 : 60_000);
   const busy = job.data?.status === 'queued' || job.data?.status === 'running';
   const writingThis = busy && job.data?.mode === 'one' && job.data.topic === tag;
 
@@ -123,7 +126,7 @@ export function TopicAnalysisSection({ tag, analysis, claimCount, claimsByRef, o
   );
 
   if (!analysis) {
-    if (claimCount < 2) return null;
+    if (claimCount < 2 || guest) return null;
     return (
       <div className="mb-7 rounded-[6px] border border-dashed border-[var(--line-strong)] px-4 py-3.5" data-testid="topic-analysis-empty">
         <Eyebrow>Analysis</Eyebrow>
@@ -147,10 +150,10 @@ export function TopicAnalysisSection({ tag, analysis, claimCount, claimsByRef, o
         <h2 id="analysis-heading" className="font-mono text-[11.5px] tracking-[0.12em] text-[var(--accent-text)] uppercase">Analysis</h2>
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-dim">
           <span>Written {formatDate(analysis.generated_at)} from {plural(analysis.claims.length, 'claim')}{analysis.written_with?.via === 'openai' && analysis.written_with.model ? ` by ${analysis.written_with.model}, ${analysis.written_with.reasoning} reasoning` : analysis.written_with?.via === 'hermes' ? ' through Hermes' : ''}</span>
-          {analysis.new_claims ? <span className={analysis.out_of_date ? 'text-[var(--accent-text)]' : ''} data-testid="analysis-new-claims">· {plural(analysis.new_claims, 'claim')} added since</span> : null}
-          <button type="button" className="cursor-pointer text-[var(--accent-text)] underline-offset-2 hover:underline disabled:cursor-wait disabled:text-dim" disabled={sending || busy} onClick={write}>
+          {analysis.new_claims && !guest ? <span className={analysis.out_of_date ? 'text-[var(--accent-text)]' : ''} data-testid="analysis-new-claims">· {plural(analysis.new_claims, 'claim')} added since</span> : null}
+          {guest ? null : <button type="button" className="cursor-pointer text-[var(--accent-text)] underline-offset-2 hover:underline disabled:cursor-wait disabled:text-dim" disabled={sending || busy} onClick={write}>
             {writingThis ? 'Rewriting' : analysis.out_of_date ? 'Rewrite with new claims' : 'Rewrite'}
-          </button>
+          </button>}
         </p>
       </div>
 

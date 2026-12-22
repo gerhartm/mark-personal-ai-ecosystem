@@ -504,13 +504,30 @@ export function recordRounds(entries: Array<{ claim: ClaimRow; round: RawRound |
   return added;
 }
 
-export function listRounds() {
-  const rounds = storedRounds();
+/** What a guest may read: see guest-access.ts, which works these out. */
+export type ReadableByGuest = { sources: Set<string>; events: Set<string> };
+
+/**
+ * The topics a guest can open: those whose every claim a guest may read. A
+ * topic's title and summary are written from all its claims, so one holding any
+ * private claim is left out whole.
+ */
+export function topicsForGuest(organization: OrganizationV2, guest: ReadableByGuest, live = liveClaimRefs()) {
+  return organization.topics.filter((topic) => {
+    const refs = topic.claims.filter((ref) => live.has(ref));
+    return refs.length > 0 && refs.every((ref) => guest.events.has(eventOf(ref)));
+  });
+}
+
+export function listRounds(guest?: ReadableByGuest) {
+  // A guest's list holds only the rounds public claims report, credited to those claims.
+  const rounds = guest ? storedRounds().map((round) => ({ ...round, refs: round.refs.filter((ref) => guest.events.has(eventOf(ref))) })) : storedRounds();
   const organization = activeOrganizationV2();
   const topicByRef = new Map<string, string>();
-  for (const topic of organization?.topics ?? []) for (const ref of topic.claims) topicByRef.set(ref, topic.key);
+  for (const topic of organization ? (guest ? topicsForGuest(organization, guest) : organization.topics) : []) for (const ref of topic.claims) topicByRef.set(ref, topic.key);
   const sources = new Map(all<any>('SELECT source_id, title, source_url, captured_at FROM sources').map((row) => [row.source_id, row]));
-  const live = new Map(all<{ id: string; source_id: string }>(`SELECT e.id, e.source_id FROM events e WHERE ${RESEARCH_EVENT}`).map((row) => [row.id, row.source_id]));
+  const live = new Map(all<{ id: string; source_id: string }>(`SELECT e.id, e.source_id FROM events e WHERE ${RESEARCH_EVENT}`)
+    .filter((row) => !guest || guest.events.has(row.id)).map((row) => [row.id, row.source_id]));
   // A round shows while any claim reporting it is in the research. When the claim that first reported it
   // was replaced (a source read again), the round is shown with the first claim still reporting it.
   return rounds
@@ -2038,10 +2055,10 @@ export const DEFAULT_TOPICS_INSTRUCTION = [
   ].join('\n'),
 ].join('\n\n');
 
-export function listTopicsV2(organization: OrganizationV2, selected?: string): any {
+export function listTopicsV2(organization: OrganizationV2, selected?: string, guest?: ReadableByGuest): any {
   const claims = loadClaims();
   const byRef = new Map(claims.map((claim) => [claim.ref, claim]));
-  const items = organization.topics.map((topic) => {
+  const everyTopic = organization.topics.map((topic) => {
     const members = [...new Set(topic.claims)].map((ref) => byRef.get(ref)).filter((claim): claim is ClaimRow => Boolean(claim));
     return {
       topic, members,
@@ -2060,8 +2077,10 @@ export function listTopicsV2(organization: OrganizationV2, selected?: string): a
       },
     };
   }).filter((entry) => entry.members.length);
+  // A guest gets only the topics whose every claim they may read (see topicsForGuest), without Mark's reading marks.
+  const items = guest ? everyTopic.filter((entry) => entry.members.every((claim) => guest.events.has(claim.event_id))) : everyTopic;
   const liveRefs = new Map(items.map((entry) => [entry.topic.key, entry.members.map((claim) => claim.ref)]));
-  const reading = readingForTopics(organization, (topic) => liveRefs.get(topic.key) ?? []);
+  const reading: ReturnType<typeof readingForTopics> = guest ? new Map() : readingForTopics(organization, (topic) => liveRefs.get(topic.key) ?? []);
   for (const entry of items) {
     const view = reading.get(entry.topic.key);
     if (view) entry.item.reading = { read: view.read, read_at: view.read_at, rating: view.rating, bookmarked: view.bookmarked, new_claims: view.new_claims };
@@ -2091,9 +2110,9 @@ export function listTopicsV2(organization: OrganizationV2, selected?: string): a
       reading: reading.get(chosen.topic.key) ?? null,
     };
   }
-  const assigned = new Set(items.flatMap((entry) => entry.members.map((claim) => claim.ref)));
+  const assigned = new Set(everyTopic.flatMap((entry) => entry.members.map((claim) => claim.ref)));
   const categoryFor = (claim: ClaimRow): CategoryId | 'unsorted' => organization.categories[claim.ref] ?? (isCategory(claim.primary_category) ? claim.primary_category : 'unsorted');
-  const unsorted = claims.filter((claim) => !assigned.has(claim.ref)).map((claim) => ({
+  const unsorted = claims.filter((claim) => !assigned.has(claim.ref) && (!guest || guest.events.has(claim.event_id))).map((claim) => ({
     ref: claim.ref, event_id: claim.event_id, source_id: claim.source_id,
     text: claim.text.length > 300 ? `${claim.text.slice(0, 299).trimEnd()}…` : claim.text,
     source: claim.source.slice(0, 120), category: categoryFor(claim), subject_date: claim.subject_date, added_at: claim.captured_at,

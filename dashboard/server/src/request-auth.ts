@@ -52,13 +52,22 @@ const decode = (value: string) => Buffer.from(value, 'base64url').toString('utf8
 const sign = (value: string, secret: string) => createHmac('sha256', secret).update(value).digest('base64url');
 
 export type SessionPayload = {
-  v: 1;
+  /**
+   * 1 for Mark's sessions, 2 for a guest's. Releases before guests existed read
+   * only version 1, so after a rollback they refuse a guest's session instead of
+   * taking it for Mark's.
+   */
+  v: 1 | 2;
   sub: string;
   actor: string;
   iat: number;
   exp: number;
   nonce: string;
+  /** Only on a guest's session. */
+  role?: 'guest';
 };
+
+export type SessionRole = 'owner' | 'guest';
 
 export function createPasswordRecord(password: string, salt = randomBytes(16)) {
   if (!password) throw new Error('A password is required.');
@@ -102,15 +111,17 @@ export function issueSession(
   secret = sessionSecret(),
   now = Date.now(),
   durationMs = 12 * 60 * 60 * 1000,
+  role?: 'guest',
 ) {
   if (secret.length < 32) throw new Error('The session signing secret is not configured.');
   const payload: SessionPayload = {
-    v: 1,
+    v: role ? 2 : 1,
     sub: username,
     actor,
     iat: now,
     exp: now + durationMs,
     nonce: randomBytes(16).toString('base64url'),
+    ...(role ? { role } : {}),
   };
   const encoded = encode(JSON.stringify(payload));
   return `${encoded}.${sign(encoded, secret)}`;
@@ -126,7 +137,7 @@ export function verifySession(token: string, secret = sessionSecret(), now = Dat
   try {
     const payload = JSON.parse(decode(encoded)) as SessionPayload;
     if (
-      payload.v !== 1
+      payload.v !== (payload.role ? 2 : 1)
       || typeof payload.sub !== 'string'
       || typeof payload.actor !== 'string'
       || typeof payload.iat !== 'number'
@@ -135,6 +146,9 @@ export function verifySession(token: string, secret = sessionSecret(), now = Dat
       || payload.exp <= now
       || payload.iat > now + 60_000
       || payload.exp - payload.iat > 24 * 60 * 60 * 1000
+      || (payload.role !== undefined && payload.role !== 'guest')
+      // A guest's session always says so, and only a guest's session carries the guest name.
+      || (payload.role === 'guest') !== (payload.sub === 'guest')
     ) return null;
     return payload;
   } catch {
@@ -177,13 +191,14 @@ export function authorizeAccessEmail(
   return { authorized: true, email };
 }
 
-export function requestIdentity(request: FastifyRequest) {
+/** Who is asking. Guest sessions exist only beside the shared-password login (see guest-access.ts). */
+export function requestIdentity(request: FastifyRequest): { authorized: boolean; email: string; role: SessionRole } {
   if (authMode === 'shared-password') {
     const session = sessionFromRequest(request);
-    return { authorized: Boolean(session), email: session?.actor ?? '' };
+    return { authorized: Boolean(session), email: session?.actor ?? '', role: session?.role === 'guest' ? 'guest' : 'owner' };
   }
   const value = request.headers['cf-access-authenticated-user-email'];
-  return authorizeAccessEmail(value);
+  return { ...authorizeAccessEmail(value), role: 'owner' };
 }
 
 export function requestActor(request: FastifyRequest) {

@@ -100,13 +100,14 @@ search results, not as a completed answer.
 
 ### Timeline
 
-Use Timeline to see when things happened and when they were said. **What
-happened** goes by dates spelled out in the evidence. **What was said** has one
-entry for each episode, article or post, on the day it came out; open it to read
-its claims. **Everything** shows both. The year selector includes every year
-available in the corpus. The system distinguishes unique events from dated
-references and identifies date precision. Open an event to review what happened,
-why it matters, its source context, and the original supporting record.
+Use Timeline to see what happened and when. Pick a year, then read down the
+months: events are in the order they happened, with the day beside each one, or
+just the month when the day isn't known. Events known only by their quarter or
+year come after December. Open an event to review what happened, why it matters,
+its sources and when each came out, and the original supporting record.
+
+Only events with a date are here. Opinions, forecasts and claims without a date
+are in Topics and on each source's page.
 
 The day a source came out is on its page, where you can add, change or remove it.
 Sources and imports can list the ones that still have none. The day you added a

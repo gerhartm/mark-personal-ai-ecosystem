@@ -330,33 +330,28 @@ describe('writing one page with another model', () => {
 });
 
 describe('the Timeline', () => {
-  it('lists each source on the day it came out, apart from the dates events happened on', async () => {
+  it('holds only what happened, on the dates the evidence gives', async () => {
     const timeline = (await owner('GET', '/api/timeline')).json();
-    expect(timeline.pins.map((pin: any) => [pin.event_id, pin.date])).toEqual([['show-2', '2026-Q2']]);
-    const entry = (id: string) => timeline.said.find((row: any) => row.source_id === id);
-    expect(entry(SHOW)).toMatchObject({ title: 'The Lendex episode', released_on: '2024-09-13', precision: 'day', sort_key: '2024-09-13' });
-    expect(entry(SHOW).claims.map((row: any) => row.event_id)).toEqual(['show-1', 'show-2']);
-    expect(entry(ARTICLE)).toMatchObject({ released_on: '2026-10', precision: 'month', sort_key: '2026-10-01' });
-    expect(timeline.undated).toEqual([]);
-    await owner('PUT', `/api/sources/${UNKNOWN}/release-date`, { released_on: '' });
-    const after = (await owner('GET', '/api/timeline')).json();
-    expect(after.undated.map((row: any) => row.event_id)).toEqual(['unknown-1']);
-    expect(after.said.some((row: any) => row.source_id === UNKNOWN)).toBe(false);
-    expect(JSON.stringify(after.said)).not.toContain('2031');
-    expect((await owner('GET', '/api/timeline?from=2025-01-01')).json().said.map((row: any) => row.source_id).sort()).toEqual([ARTICLE, NOTE].sort());
+    // The other claims name no date. When their sources came out, or were added, does not put them here.
+    expect(timeline.pins.map((pin: any) => [pin.event_id, pin.date, pin.precision])).toEqual([['show-2', '2026-Q2', 'quarter']]);
+    expect(timeline).toMatchObject({ event_count: 1, bounds: { min: '2026-04-01', max: '2026-04-01' } });
+    expect(Object.keys(timeline).sort()).toEqual(['bounds', 'captures', 'event_count', 'pins']);
+    expect(JSON.stringify(timeline.pins)).not.toMatch(/2024-09-13|2031/);
   });
 
-  it('opens a claim with the day it was said', async () => {
-    const dossier = (await owner('GET', '/api/timeline/show-1/dossier')).json();
-    expect(dossier).toMatchObject({ event: { date: null, said_on: '2024-09-13' }, sources: [{ source_id: SHOW, when: '2024-09-13' }] });
-    expect((await owner('GET', '/api/timeline/unknown-1/dossier')).json()).toMatchObject({ event: { said_on: null }, sources: [{ when: null }] });
+  it('opens an event with the day each source came out', async () => {
+    const opened = async () => (await owner('GET', '/api/timeline/show-2/dossier')).json();
+    expect(await opened()).toMatchObject({ event: { date: '2026-04-01' }, sources: [{ source_id: SHOW, when: '2024-09-13' }] });
+    await owner('PUT', `/api/sources/${SHOW}/release-date`, { released_on: '' });
+    expect(await opened()).toMatchObject({ event: { date: '2026-04-01' }, sources: [{ source_id: SHOW, when: null }] });
+    await owner('PUT', `/api/sources/${SHOW}/release-date`, { released_on: '2024-09-13' });
   });
 
-  it('shows a guest the public sources only', async () => {
+  it('gives a guest the same, and no way to set a date', async () => {
     const guests = await import('../src/guest-access.js');
     const seen = guests.guestTimeline(tools.timeline(undefined, undefined, guests.readableByGuests(Date.now() + 60_000))) as any;
-    expect(seen.said.map((row: any) => row.source_id).sort()).toEqual([ARTICLE, SHOW].sort());
-    expect(Object.keys(seen.said[0]).sort()).toEqual(['claims', 'precision', 'released_on', 'sort_key', 'source_id', 'source_type', 'source_url', 'title']);
+    expect(seen.pins.map((pin: any) => pin.event_id)).toEqual(['show-2']);
+    expect(Object.keys(seen).sort()).toEqual(['bounds', 'event_count', 'pins']);
     expect(guests.guestMayUse('PUT', '/api/sources/:id/release-date')).toBe(false);
   });
 });

@@ -309,8 +309,9 @@ describe('what a guest can reach', () => {
     const owner = (await inject(ownerCookie, 'GET', '/api/timeline')).json();
     const guest = await inject(cookie, 'GET', '/api/timeline');
     expect(guest.body).not.toContain(MARKER);
-    const ids = (body: any) => [...body.pins, ...body.undated].map((row: any) => row.event_id).sort();
-    const open = [ARTICLE.event, 'guest-article-e1', SHOW.event, 'guest-show-e1', 'guest-show-e2', FORWARDED.event].sort();
+    const ids = (body: any) => body.pins.map((row: any) => row.event_id).sort();
+    // The sixth public claim names no date, so it is not on the Timeline.
+    const open = [ARTICLE.event, 'guest-article-e1', SHOW.event, 'guest-show-e1', FORWARDED.event].sort();
     expect(ids(guest.json())).toEqual(open);
     expect(ids(owner)).toEqual([...open, ...Object.values(PRIVATE).map((item) => item.event)].sort());
     expect(owner.bounds.max).toBe('2035-04-01');
@@ -325,14 +326,16 @@ describe('what a guest can reach', () => {
     expect(dossier.statusCode).toBe(200);
     expect(dossier.body).not.toContain(MARKER);
     expect(dossier.body).not.toContain(PRIVATE.note.event);
+  });
 
-    // A release date Mark adds moves the source to the day it came out, for guests too and at once; a private source stays hidden.
-    const said = async (who: string) => (await inject(who, 'GET', '/api/timeline')).json().said.map((row: any) => [row.source_id, row.released_on]);
-    expect([await said(ownerCookie), await said(cookie)]).toEqual([[], []]);
-    for (const source of [ARTICLE.source, PRIVATE.note.source]) expect((await inject(ownerCookie, 'PUT', `/api/sources/${source}/release-date`, { released_on: '2024-09-13' })).statusCode).toBe(200);
-    expect((await said(ownerCookie)).sort()).toEqual([[ARTICLE.source, '2024-09-13'], [PRIVATE.note.source, '2024-09-13']].sort());
-    expect(await said(cookie)).toEqual([[ARTICLE.source, '2024-09-13']]);
-    for (const source of [ARTICLE.source, PRIVATE.note.source]) await inject(ownerCookie, 'PUT', `/api/sources/${source}/release-date`, { released_on: '' });
+  it('shows a release date Mark adds at once', async () => {
+    const cookie = await newGuest();
+    const cameOut = async () => (await inject(cookie, 'GET', '/api/topics?tag=open')).json().claims.find((item: any) => item.event_id === ARTICLE.event).released_on;
+    expect(await cameOut()).toBeNull();
+    for (const released_on of ['2024-09-13', '']) {
+      expect((await inject(ownerCookie, 'PUT', `/api/sources/${ARTICLE.source}/release-date`, { released_on })).statusCode).toBe(200);
+      expect(await cameOut()).toBe(released_on || null);
+    }
   });
 
   it('describes a public source without its text, and hides every private one', async () => {

@@ -326,15 +326,6 @@ export function timeline(from?: string, to?: string, guest?: ReadableByGuest) {
   const bounds = one<{ min: string; max: string }>(
     `SELECT min(sort_key) AS min, max(span_end) AS max FROM event_dates d JOIN events e ON e.id=d.event_id WHERE ${RESEARCH_EVENT}`,
   )!;
-  // Claims with neither a date of their own nor a source whose release date is known.
-  const undated = all(`SELECT e.id AS event_id,e.summary,e.primary_category,e.source_id,e.significance,
-    ${REFERENCE_COUNT} AS reference_count,
-    COALESCE((SELECT headline FROM event_editorial ed WHERE ed.event_id=e.id AND ed.kind='research'),e.summary) AS label,
-    s.title AS source_title
-    FROM events e JOIN sources s ON s.source_id=e.source_id
-    WHERE ${RESEARCH_EVENT} AND s.released_on IS NULL AND NOT EXISTS(SELECT 1 FROM event_dates d WHERE d.event_id=e.id)
-    ORDER BY s.captured_at DESC,e.id`);
-  const said = saidOn(from, to);
   if (guest) {
     // A guest's Timeline holds only the claims a guest may read; its range and mention counts follow what is left.
     const shown = (row: any) => guest.events.has(row.event_id);
@@ -342,45 +333,12 @@ export function timeline(from?: string, to?: string, guest?: ReadableByGuest) {
     const counted = (row: any) => ({ ...row, reference_count: mentions(row.event_id, row.source_id) });
     const guestPins = pins.filter(shown).map(counted);
     return {
-      pins: guestPins, captures: captures.filter((row) => guest.events.has(row.id)), undated: undated.filter(shown).map(counted),
-      said: said.filter((row) => guest.sources.has(row.source_id))
-        .map((row) => ({ ...row, claims: row.claims.filter((claim) => guest.events.has(claim.event_id)) })).filter((row) => row.claims.length),
+      pins: guestPins, captures: captures.filter((row) => guest.events.has(row.id)),
       bounds: { min: guestPins.map((pin) => pin.sort_key).filter(Boolean).sort()[0] ?? null, max: guestPins.map((pin) => pin.span_end).filter(Boolean).sort().at(-1) ?? null },
       event_count: new Set(guestPins.map((pin) => pin.event_id)).size,
     };
   }
-  return { pins, captures, bounds, undated, said, event_count: new Set(pins.map((pin) => pin.event_id)).size };
-}
-
-export type SaidEntry = {
-  source_id: string; title: string; source_type: string | null; source_url: string | null;
-  released_on: string; precision: 'day' | 'month' | 'year'; sort_key: string;
-  claims: Array<{ event_id: string; label: string; primary_category: string; significance: number }>;
-};
-
-/**
- * One Timeline entry per source on the day it came out, with the claims drawn
- * from it, strongest first. This is when something was said, which the
- * Timeline keeps apart from the dates its events happened on.
- */
-function saidOn(from?: string, to?: string): SaidEntry[] {
-  const claims = new Map<string, SaidEntry['claims']>();
-  for (const row of all<any>(`SELECT e.id AS event_id, e.source_id, e.primary_category, e.significance,
-      COALESCE((SELECT headline FROM event_editorial ed WHERE ed.event_id=e.id AND ed.kind='research'),e.summary) AS label
-      FROM events e JOIN sources s ON s.source_id=e.source_id WHERE s.released_on IS NOT NULL AND ${RESEARCH_EVENT}
-      ORDER BY e.significance DESC, e.id`)) {
-    const { source_id: sourceId, ...claim } = row;
-    claims.set(sourceId, [...(claims.get(sourceId) ?? []), claim]);
-  }
-  return all<any>(`SELECT source_id, COALESCE(NULLIF(title,''), NULLIF(source_label,''), 'Stored source') AS title, source_type, source_url, released_on
-      FROM sources WHERE released_on IS NOT NULL ORDER BY released_on DESC, source_id`)
-    .filter((source) => claims.has(source.source_id))
-    .map((source) => ({
-      ...source, claims: claims.get(source.source_id)!,
-      precision: source.released_on.length === 10 ? 'day' as const : source.released_on.length === 7 ? 'month' as const : 'year' as const,
-      sort_key: `${source.released_on}-01-01`.slice(0, 10),
-    }))
-    .filter((entry) => (!from || entry.sort_key >= from) && (!to || entry.sort_key <= to));
+  return { pins, captures, bounds, event_count: new Set(pins.map((pin) => pin.event_id)).size };
 }
 
 function dossierParagraph(value: unknown, limit = 420) {
@@ -539,7 +497,6 @@ export function timelineDossier(id: string, guest?: ReadableByGuest): any {
       title: editorial?.headline || event.summary,
       category: event.primary_category,
       date: event.subject_date,
-      said_on: source?.released_on ?? null,
       reference_count: guest ? sources.length : event.reference_count,
       significance: event.significance,
     },

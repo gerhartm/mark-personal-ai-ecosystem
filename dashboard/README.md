@@ -14,9 +14,8 @@ primary screens are:
   topics inside 13 fixed research categories; each topic has a specific title
   and a one-line context. Venture adds a funding-rounds table built only from
   names and amounts written in the stored claims.
-- **Timeline:** the uniform category and date view Mark designed, in two parts:
-  what happened, on dates the evidence spells out, and what was said, on the
-  day each source came out.
+- **Timeline:** what happened and when, in the uniform category and date view
+  Mark designed: each event on the date its evidence gives.
 - **Prep:** readable theses, supporting points, evidence, counterarguments, and
   source context generated from a question and selected corpus topics.
 - **Haseeb bot** and **Tarun bot:** Mark's own tweets and blog posts with
@@ -37,9 +36,9 @@ its 15 past sessions stay in the database.
 Topics refresh every 30 seconds and Timeline every minute while visible, and on focus.
 Successful source registration queues evidence extraction through native Hermes;
 received, processing, ready and failed states are shown separately. Timeline uses
-supported event dates with their actual precision, the release date of each
-source (see "When a source came out"), and lists evidence with neither
-separately. Capture time is never substituted for an unknown date.
+supported event dates with their actual precision and leaves out claims without
+one; those are in Topics and on their source's page. Neither the time a source
+was added nor the day it came out is ever substituted for an unknown date.
 
 ## Run it
 
@@ -701,12 +700,9 @@ start without one.
   say when something older than about three months was said.
 - **Topic pages** show when each source came out and when each claim was said;
   the 30 and 90 day filters go by it.
-- **The Timeline** has three views. *What happened* is the old Timeline: claims
-  that spell out a date. *What was said* has one entry per source on the day it
-  came out, opening to its claims, strongest first. *Everything* shows both, month
-  by month. A source known only by its month is listed in it without a day, and
-  one known only by its year after the months. Claims with neither date are under
-  **No date yet**.
+- **The Timeline** does not use release dates to place anything: it is for when
+  things happened (Mark, 23 December 2026). An event's window says when each of
+  its sources came out.
 
 `test/release-dates.test.ts` gives every source an upload date in 2031 and checks
 that no AI request and no page contains it.
@@ -1206,7 +1202,18 @@ New source processing stores separate validated headline, explanation and
 significance fields in `event_editorial`. The dossier labels inferred significance
 as analysis and keeps supporting passages and full sources inspectable. Source
 metadata and duplicate claims remain archived and resolvable, while research
-views exclude them. Undated items open complete dossiers without invented dates.
+views exclude them.
+
+Events stand in the order they happened: by day, then those known only to the
+month. An event known only by its quarter or year is listed after the months, and
+counts in its year's bar but in no month's. A record can hold several dates, and
+each is an event of its own here. Claims without a date are not listed.
+
+All 55 records with a date come from the original import. None of the claims the
+site has extracted since then has one (checked 23 December 2026: 3,253 claims
+without a date, 152 of which name a year), so the Timeline still holds only what
+was imported.
+
 Events with no claims keep a label from the original eleven-label taxonomy after
 a Topics rebuild; the Timeline shows them under today's matching category
 (governance under Tokens & governance, exploit incident under Security &

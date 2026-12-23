@@ -204,11 +204,13 @@ export function shortQuote(value: unknown) {
 const TOPIC = ['tag', 'title', 'dek', 'description', 'category', 'unfiled', 'claim_count', 'event_count', 'source_count',
   'latest_subject_date', 'latest_added_at', 'max_significance', 'tags'] as const;
 const WAITING = ['ref', 'event_id', 'source_id', 'text', 'source', 'category', 'subject_date', 'added_at'] as const;
-const CLAIM = ['event_id', 'position', 'text', 'primary_category', 'significance', 'subject_date', 'source_id', 'source_title', 'source_type', 'spelling'] as const;
+const CLAIM = ['event_id', 'position', 'text', 'primary_category', 'significance', 'subject_date', 'source_id', 'source_title', 'source_type', 'released_on', 'about_on', 'spelling'] as const;
 const ANALYSIS = ['topic_key', 'topic_title', 'generated_at', 'written_with', 'claims', 'thesis', 'points', 'counterpoints', 'quotes',
   'meaning', 'why_it_matters', 'contested', 'watch', 'connections', 'new_claims', 'removed_claims', 'out_of_date'] as const;
 const PIN = ['event_id', 'position', 'date', 'precision', 'label', 'category', 'sort_key', 'span_end', 'primary_category', 'significance',
   'summary', 'key_takeaway', 'source_id', 'source_title', 'reference_count'] as const;
+const SAID = ['source_id', 'title', 'source_type', 'released_on', 'precision', 'sort_key'] as const;
+const SAID_CLAIM = ['event_id', 'label', 'primary_category', 'significance'] as const;
 const UNDATED = ['event_id', 'summary', 'label', 'primary_category', 'significance', 'source_id', 'source_title', 'reference_count'] as const;
 const ROUND = ['id', 'refs', 'event_id', 'source_id', 'company', 'amount_text', 'amount_usd', 'stage', 'investors', 'valuation_text',
   'valuation_usd', 'added_at', 'source_title', 'topic_key'] as const;
@@ -233,6 +235,7 @@ export const guestTimeline = (payload: any) => ({
   bounds: payload.bounds, event_count: payload.event_count,
   pins: payload.pins.map((pin: any) => ({ ...pick(pin, PIN), source_label: publicLabel(pin.source_label), source_url: publicUrl(pin.source_url) })),
   undated: payload.undated.map((row: any) => pick(row, UNDATED)),
+  said: payload.said.map((row: any) => ({ ...pick(row, SAID), source_url: publicUrl(row.source_url), claims: row.claims.map((claim: any) => pick(claim, SAID_CLAIM)) })),
 });
 
 export const guestDossier = (dossier: any) => dossier && ({
@@ -248,7 +251,7 @@ export const guestRounds = (rounds: any[]) => ({ rounds: rounds.map((round) => (
 
 /** A source's page: what it is, where to find the original and the claims drawn from it. Never its text. */
 export const guestSource = (source: any, readable: GuestReadable) => ({
-  ...pick(source, ['source_id', 'title', 'source_type', 'captured_at']),
+  ...pick(source, ['source_id', 'title', 'source_type', 'captured_at', 'released_on']),
   source_url: publicUrl(source.source_url),
   events: (source.events ?? []).filter((event: any) => readable.events.has(event.id)).map((event: any) => pick(event, ['id', 'summary'])),
 });

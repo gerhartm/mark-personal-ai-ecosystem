@@ -78,7 +78,7 @@ afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 describe('checking a proposed title', () => {
   const claim = (ref: string, text: string) => ({ ref, event_id: ref.slice(0, 1), position: 0, text, source_id: 's1', source: 'A Crypto Native Financial System | Felipe Montealegre',
-    primary_category: null, significance: 3, subject_date: null, captured_at: null });
+    primary_category: null, significance: 3, subject_date: null, captured_at: null, said_on: null, about_on: null });
   const entry = {
     alias: 't1',
     topic: { key: 'k', category: 'tokens_governance' as const, title: 'Insiders favor equity over tokens, Felipe argues', dek: 'Felipe says insiders direct new value to equity holders.', description: '', claims: [], created_at: '', updated_at: '' },
@@ -127,7 +127,7 @@ describe('checking a proposed title', () => {
 describe('what the refresh shows the AI', () => {
   // One source with many strong claims, and two smaller sources with weaker ones.
   const claim = (ref: string, source: string, significance: number) => ({ ref, event_id: ref.slice(0, ref.indexOf(':')), position: 0, text: `Claim ${ref} from ${source}.`,
-    source_id: source, source, primary_category: null, significance, subject_date: null, captured_at: null });
+    source_id: source, source, primary_category: null, significance, subject_date: null, captured_at: null, said_on: null, about_on: null });
   const claims = [
     ...Array.from({ length: 10 }, (_, index) => claim(`a${index}:0`, 'Big source', 5)),
     claim('b0:0', 'Second source', 3), claim('b1:0', 'Second source', 2), claim('c0:0', 'Third source', 1),

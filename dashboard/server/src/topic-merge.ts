@@ -23,6 +23,7 @@ import {
   TopicOrganizationError, TOPICS_TASK, ungroundedNames, ungroundedNumbers, wordSet, writeJson,
   type CategoryId, type ClaimRow, type HermesFailure, type OrganizationV2, type TopicV2,
 } from './topic-organization.js';
+import { claimDates, DATE_FIELDS } from './release-dates.js';
 import { carryReadingMarks } from './topic-reading.js';
 
 export const MERGE_PROPOSAL_KEY = 'topics.merge.proposal';
@@ -89,7 +90,8 @@ type MergeSnapshot = {
 const clean = (value: unknown) => String(value ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
 const now = () => new Date().toISOString();
 const pause = (ms: number) => (ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve());
-const monthOf = (claim: ClaimRow) => String(claim.subject_date ?? claim.captured_at ?? '').slice(0, 7);
+/** The month a claim was said in, else the one it is about; empty when neither is known to the month. */
+const monthOf = (claim: ClaimRow) => [claim.said_on, claim.about_on].map((date) => /^\d{4}-\d{2}/.exec(date ?? '')?.[0]).find(Boolean) ?? '';
 
 /* ------------------------------------------------------------------ *
  * What the finder reads
@@ -224,6 +226,7 @@ export function checkInstructions(markInstruction: string) {
     'The merged title and dek cover the whole story, including the part each kept topic tells, not one angle or finding of it.',
     'When you keep fewer than two, the topics are linked as related instead: give subject (a few words naming what they have in common) and reason (one sentence on why they are separate stories).',
     'In reason and subject, refer to topics by what they cover, never by their alias.',
+    `Dates: ${DATE_FIELDS}`,
     `MARK'S TOPICS INSTRUCTION\n${markInstruction}`,
     `FIXED RULES\n${[...FIXED_TOPIC_RULES.slice(3, 5), FIXED_TOPIC_RULES[6]].map((rule) => `- ${rule}`).join('\n')}`,
     'Return JSON only: {"keep":["t1","t2"],"title":"...","dek":"...","category":"...","reason":"..."}, or {"keep":[],"subject":"...","reason":"..."} for separate stories.',
@@ -238,7 +241,7 @@ export function checkInput(aliases: string[], topicOf: (alias: string) => TopicV
       category: topic.category,
       title: topic.title,
       dek: topic.dek,
-      claims: claimsOf(alias).map((claim) => ({ date: claim.subject_date ?? claim.captured_at ?? null, source: claim.source.slice(0, 80), claim: claim.text.slice(0, 320) })),
+      claims: claimsOf(alias).map((claim) => ({ ...claimDates(claim), source: claim.source.slice(0, 80), claim: claim.text.slice(0, 320) })),
     });
   }).join('\n')}`;
 }

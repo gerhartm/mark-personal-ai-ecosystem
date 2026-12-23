@@ -260,7 +260,7 @@ export function insertClaims(sourceId: string, claims: ExtractedClaim[]) {
       `topic_${hash(claim.topic.toLowerCase()).slice(0, 20)}`, claim.topic);
     for (const tag of claim.tags) run('INSERT OR IGNORE INTO event_tags(event_id,tag) VALUES (?,?)', id, tag.toLowerCase());
     if (claim.round) rounds.push({ claim: { ref: claimRef(id, 0), event_id: id, position: 0, text: claim.claim, source_id: sourceId, source: source.title,
-      primary_category: claim.category, significance: claim.significance, subject_date: null, captured_at: source.captured_at, evidence: claim.quote }, round: claim.round });
+      primary_category: claim.category, significance: claim.significance, subject_date: null, captured_at: source.captured_at, said_on: source.released_on ?? null, about_on: claim.dates[0]?.value ?? null, evidence: claim.quote }, round: claim.round });
     for (const entity of claim.entities) run('INSERT OR IGNORE INTO event_entities(event_id,entity_type,value) VALUES (?,\'protocol_or_entity\',?)', id, entity);
     claim.dates.forEach((date, index) => {
       const span = dateSpan(date.value, date.precision)!;

@@ -14,8 +14,9 @@ primary screens are:
   topics inside 13 fixed research categories; each topic has a specific title
   and a one-line context. Venture adds a funding-rounds table built only from
   names and amounts written in the stored claims.
-- **Timeline:** the uniform category and date view Mark designed, populated from
-  real stored events and distinct supporting-source reference counts.
+- **Timeline:** the uniform category and date view Mark designed, in two parts:
+  what happened, on dates the evidence spells out, and what was said, on the
+  day each source came out.
 - **Prep:** readable theses, supporting points, evidence, counterarguments, and
   source context generated from a question and selected corpus topics.
 - **Haseeb bot** and **Tarun bot:** Mark's own tweets and blog posts with
@@ -33,11 +34,12 @@ draft routes remain in the backend without a page. The old site's Quiz was
 removed on 18 December 2026, with the old site's screens that no page reached;
 its 15 past sessions stay in the database.
 
-Topics refresh every 30 seconds and Timeline every ten seconds while visible, and on focus.
+Topics refresh every 30 seconds and Timeline every minute while visible, and on focus.
 Successful source registration queues evidence extraction through native Hermes;
 received, processing, ready and failed states are shown separately. Timeline uses
-supported event dates with their actual precision and lists undated evidence
-separately. Capture time is never substituted for an unknown event date.
+supported event dates with their actual precision, the release date of each
+source (see "When a source came out"), and lists evidence with neither
+separately. Capture time is never substituted for an unknown date.
 
 ## Run it
 
@@ -671,6 +673,44 @@ evidence passage (or the stored claim when no passage was kept), never as a
 fragment of a longer name, and each claim yields at most one round
 (`venture.rounds.v1`).
 
+### When a source came out
+
+Added 23 December 2026 at Mark's request, after 120 of the 128 analysis pages
+turned out to give the day a source was uploaded as the day something was said.
+
+`sources.released_on` holds the day an episode was published, an article went up
+or a post was sent, as precisely as it is known: `2024-09-13`, `2024-09` or
+`2024`. `released_via` says where the date came from ("Apple Podcasts", "Mark")
+and `released_url` may link to it (schema migration 012, columns only).
+`captured_at` stays what it was, the day a source was added here, and nothing
+takes one for the other: a source without a release date has no date. New sources
+start without one.
+
+- **Setting it:** a source's page shows the date with Add date, Change date and
+  Remove date (`PUT /api/sources/:id/release-date`). `PUT
+  /api/sources/release-dates` saves up to 500 at once, all or none. A date that
+  does not exist, lies in the future or is before 2008 is refused. Each change is
+  audited as `source.release_date` with the value before and after. **Sources and
+  imports** can list the sources with claims that still have no date.
+- **What the AI is told:** every job that used the upload date now gets two
+  others instead: `said`, when the claim's source came out, and `about`, a date
+  the claim's own passage spells out, as precisely as it does. Either is null
+  when it is not known, with the instruction never to guess it. This covers
+  analysis pages, topic titles, duplicate topics, Prep, Ask, the bots and Saved
+  work. Analysis pages, Prep, Ask and the bots are also told today's date, and to
+  say when something older than about three months was said.
+- **Topic pages** show when each source came out and when each claim was said;
+  the 30 and 90 day filters go by it.
+- **The Timeline** has three views. *What happened* is the old Timeline: claims
+  that spell out a date. *What was said* has one entry per source on the day it
+  came out, opening to its claims, strongest first. *Everything* shows both, month
+  by month. A source known only by its month is listed in it without a day, and
+  one known only by its year after the months. Claims with neither date are under
+  **No date yet**.
+
+`test/release-dates.test.ts` gives every source an upload date in 2031 and checks
+that no AI request and no page contains it.
+
 ### Analysis pages
 
 A topic with at least two claims can have an analysis page, shown above its
@@ -694,7 +734,9 @@ evidence kept for the contested section. Fixed rules keep every fact, figure,
 name and date to that evidence and keep the page about the topic rather than
 its material. Each answer is checked: every point
 names claim IDs from the topic, every written figure must appear in the claims,
-passages, notes or claim dates (number words such as "two" count as wording), a
+passages, notes or claim dates (number words such as "two" count as wording),
+every date written out must be one of those dates or spelled out in the evidence,
+wording that means something else later ("this year", "last month") is refused, a
 quote must keep at least nine in ten of its passage's words and add no figure,
 a connection must name one of the related topics, and no section may talk about
 the material it was written from ("corpus", the request's section names in
@@ -711,12 +753,28 @@ with the claims they were written from, and are never deleted, so a topic
 brought back by an undo finds its page again. A page shows how many claims were
 added since it was written; once the claims added and removed reach a fifth of
 what it was written from (and at least two), it counts as out of date and is
-written again by the next run.
+written again by the next run. Each page also keeps the release dates it was
+given (`said`): a page is out of date too when one of them has changed since, or
+when it is from before the site had release dates. Guests do not get a page of
+that last kind until it has been written again.
+
+**Choosing the model for one page.** A topic page offers a rewrite with each of
+the page models (`PAGE_MODELS`: `gpt-6.2-sol` and `gpt-6-astra`), the one set in
+the AI connection first. When another model writes the page, the version it
+replaces is kept beside it (`topics.analysis-kept.<key>`): Mark can read either
+one and put the other back (`POST /api/topics/:tag/analysis/use-kept`). A page he
+moved to another model stays on it in later runs, until he picks the usual model
+for it again. A run that refreshes a page drops the kept version, which would lack
+the new claims or dates.
 
 Control center writes pages in the background (`topics.analysis.job`): Write 5
 sample pages takes the five largest topics without a current page, Write all
-remaining takes the rest, and Rewrite on a topic page rewrites that topic. Each
-page is saved as soon as it is written. A topic with no usable answer is listed
+remaining takes the rest, and Rewrite on a topic page rewrites that topic. A run
+can also be given the topics to write, up to 800, in order (`POST
+/api/prompt-controls/analysis/write` with `mode: "list"` and `topics`); it runs on
+the server, so no browser has to stay open. **Stop after these** ends any of these
+runs once the pages being written are finished. Each page is saved as soon as it
+is written. A topic with no usable answer is listed
 with the reason and the run moves on; the next run retries it. On the direct
 route four pages are written at once; through Hermes, one at a time, since a
 cut-off on one Hermes call breaks a call beside it. Two topics in a row with no
@@ -1103,7 +1161,8 @@ sent, and anything it does not name is private, including anything added later:
   video without a public link, since Mark may have recorded it himself.
 - **Topics:** only those whose every claim is public, because a topic's title
   and summary are written from all its claims. An analysis that rests on a
-  private claim is left off, and links lead only to topics a guest can open.
+  private claim is left off, as is one from before the site had release dates,
+  and links lead only to topics a guest can open.
 - **Fields:** each answer lists its fields. Never the text of a source: its
   page gives the title, a link to the original (or a YouTube search for the
   title when none is stored) and the points drawn from it. Supporting passages
@@ -1122,7 +1181,7 @@ so a private call added as a transcript must be hidden there. Settings are
 Building a guest's answer reads the whole corpus, so each is kept for a minute
 and shared by all guests, up to 400 of them; changes Mark makes show at once.
 Guests are limited to 240 requests a minute from one address, and their pages
-refresh every ten minutes instead of every 10 or 30 seconds.
+refresh every ten minutes instead of every 30 seconds or every minute.
 
 `test/guest-access.test.ts` runs the whole server with private material added,
 each piece marked, and checks that no answer to a guest carries a mark and that

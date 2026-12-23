@@ -5,7 +5,7 @@ import { api, invalidate, useQuery } from '../lib/api';
 import { IconBookmark, IconCheck, IconStar } from '../components/icons';
 import { TopicAnalysisSection, type CitedClaim } from '../components/TopicAnalysis';
 import { TopicAsk } from '../components/TopicAsk';
-import { categoryColor, categoryLabel, compact, formatDate, plural, sourceKind, titleCase } from '../lib/desk';
+import { categoryColor, categoryLabel, compact, formatDate, plainTitle, plural, sourceKind, titleCase } from '../lib/desk';
 import { DEFAULT_SORT, prepHref, sorters, topicHref, type TopicsV2 } from '../lib/topics';
 import { GUEST_REFRESH_MS, useIsGuest } from '../lib/viewer';
 import './topics.css';
@@ -19,7 +19,10 @@ type Claim = {
   text: string;
   primary_category: string;
   significance: number;
-  subject_date: string;
+  /** A date the claim itself names, and when its source came out. */
+  subject_date: string | null;
+  about_on: string | null;
+  released_on: string | null;
   source_id: string;
   source_title?: string;
   source_label?: string;
@@ -41,6 +44,17 @@ const sourceFilterLabel = (claim: Claim) => {
   const label = sourceKind(claim.source_type);
   return label === 'Transcript' ? 'Transcripts' : label;
 };
+
+/** Said within the last so many days, going by when its source came out; a month or a year counts from its first day. */
+const saidWithin = (claim: Pick<Claim, 'released_on' | 'subject_date'>, days: number) => {
+  const date = claim.released_on ?? claim.subject_date;
+  if (!date) return false;
+  const age = Date.now() - new Date(`${date}-01-01`.slice(0, 10)).getTime();
+  return age >= 0 && age <= days * 86_400_000;
+};
+/** When a claim was said, and the date it is about when it names one. */
+const claimDate = (claim: Pick<Claim, 'released_on' | 'about_on'>) =>
+  [claim.released_on ? `said ${formatDate(claim.released_on)}` : '', claim.about_on ? `about ${formatDate(claim.about_on)}` : ''].filter(Boolean).join(' · ') || 'date unknown';
 
 export function TopicDetail() {
   const { tag = '' } = useParams();
@@ -71,7 +85,7 @@ export function TopicDetail() {
   useEffect(() => { setReading(savedReading); }, [savedReading]);
   const newRefs = useMemo(() => new Set(reading.new_refs), [reading.new_refs]);
   const claimsByRef = useMemo(() => new Map<string, CitedClaim>(claims.map((claim) => [`${claim.event_id}:${claim.position}`, {
-    text: claim.text, source: compact(claim.source_title, 110) || claimSpeaker(claim), date: claim.subject_date,
+    text: claim.text, source: compact(plainTitle(claim.source_title), 110) || claimSpeaker(claim), date: claim.released_on,
   }])), [claims]);
   // A numbered mark in the analysis shows the claim it cites: filters are cleared and the claim is scrolled to and outlined.
   // Each click is a new request, so the same mark clicked again scrolls back to its claim.
@@ -109,7 +123,7 @@ export function TopicDetail() {
     }));
   }, [claims]);
   const windows = useMemo<FilterItem[]>(() => {
-    const countWithin = (days: number) => claims.filter((claim) => Date.now() >= new Date(`${claim.subject_date}T00:00:00Z`).getTime() && Date.now() - new Date(`${claim.subject_date}T00:00:00Z`).getTime() <= days * 86400000).length;
+    const countWithin = (days: number) => claims.filter((claim) => saidWithin(claim, days)).length;
     return [
       { label: 'All time', n: claims.length },
       { label: 'Last 30 days', n: countWithin(30) },
@@ -121,7 +135,7 @@ export function TopicDetail() {
     if (sourceType && sourceFilterLabel(claim) !== sourceType) return false;
     if (window === 'Last 30 days' || window === 'Last 90 days') {
       const days = window === 'Last 30 days' ? 30 : 90;
-      return Date.now() >= new Date(`${claim.subject_date}T00:00:00Z`).getTime() && Date.now() - new Date(`${claim.subject_date}T00:00:00Z`).getTime() <= days * 86400000;
+      return saidWithin(claim, days);
     }
     return true;
   });
@@ -139,7 +153,7 @@ export function TopicDetail() {
     const keyOf = (claim: Claim) => (bySource ? claim.source_id : claim.primary_category);
     return Array.from(new Set(visible.map(keyOf))).map((key) => {
       const items = visible.filter((claim) => keyOf(claim) === key);
-      return { key, heading: bySource ? compact(items[0].source_title, 110) || claimSpeaker(items[0]) : titleCase(key), items };
+      return { key, heading: bySource ? compact(plainTitle(items[0].source_title), 110) || claimSpeaker(items[0]) : titleCase(key), items };
     });
   }, [visible, bySource]);
   const filtered = speaker !== 'Everyone' || sourceType !== null || window !== 'All time';
@@ -174,7 +188,7 @@ export function TopicDetail() {
     const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     document.getElementById(id)?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
   };
-  const years = claims.map((claim) => Number(claim.subject_date?.slice(0, 4))).filter(Boolean);
+  const years = claims.map((claim) => Number((claim.released_on ?? claim.subject_date)?.slice(0, 4))).filter(Boolean);
   const coverage = years.length
     ? Math.min(...years) === Math.max(...years)
       ? String(Math.min(...years))
@@ -244,7 +258,7 @@ export function TopicDetail() {
 
       <div data-testid="topic-layout" className="grid grid-cols-1 items-start gap-7 lg:grid-cols-[minmax(0,1fr)_214px]">
         <div className="min-w-0">
-          {category ? <TopicAnalysisSection tag={topic} analysis={analysis} claimCount={claims.length} claimsByRef={claimsByRef} onCite={cite} onWritten={result.refetch} /> : null}
+          {category ? <TopicAnalysisSection tag={topic} analysis={analysis} kept={result.data?.analysis_kept ?? null} models={result.data?.page_models ?? []} claimCount={claims.length} claimsByRef={claimsByRef} onCite={cite} onWritten={result.refetch} /> : null}
 
           <section id="evidence" className="scroll-mt-24" aria-labelledby="evidence-heading">
             <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
@@ -278,7 +292,7 @@ export function TopicDetail() {
                         <span className="block leading-snug">{group.heading}</span>
                         {/* Separators end each item so a wrapped line never starts with one. */}
                         {bySource ? (
-                          <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[11px] font-normal text-dim"><span>{plural(group.items.length, 'claim')} ·</span><span>{sourceKind(group.items[0].source_type)}</span></span>
+                          <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[11px] font-normal text-dim"><span>{plural(group.items.length, 'claim')} ·</span><span>{sourceKind(group.items[0].source_type)} ·</span><span data-testid="topic-source-date">{group.items[0].released_on ? `came out ${formatDate(group.items[0].released_on)}` : 'release date unknown'}</span></span>
                         ) : (
                           <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[11px] font-normal text-dim"><span><span className="text-[var(--accent-text)]">{plural(new Set(group.items.map(claimSpeaker)).size, 'source label')}</span> ·</span><span>{plural(group.items.length, 'claim')} ·</span><span>grounded in stored sources</span></span>
                         )}
@@ -295,7 +309,7 @@ export function TopicDetail() {
                           {claim.spelling?.length ? <p className="mb-1.5 font-mono text-[11px] text-dim" data-testid="topic-claim-spelling">Spelling corrected: {claim.spelling.map((pair) => `${pair.wrong} → ${pair.right}`).join(', ')}. Quotes keep the transcript's spelling.</p> : null}
                           {claim.evidence_quote ? <details className="mb-2 text-[13px] text-muted-foreground"><summary className="cursor-pointer">Supporting passage</summary><blockquote className="mt-2 border-l-2 border-[var(--brass)] pl-3">{claim.evidence_quote}</blockquote></details> : null}
                           <Link to={`/sources/${encodeURIComponent(claim.source_id)}`} className="mb-2 inline-block font-mono text-[11.5px] text-[var(--accent-text)] underline decoration-[var(--line-strong)] underline-offset-2 hover:decoration-current">{guest ? 'About this source' : 'Read retained source'}</Link>
-                          {claim.source_url ? <a href={claim.source_url} target="_blank" rel="noreferrer" aria-label={`Open original source for ${claimSpeaker(claim)}`} className="block no-underline"><Provenance source={claimSpeaker(claim)} kind={sourceKind(claim.source_type)} when={formatDate(claim.subject_date)} /></a> : <Provenance source={claimSpeaker(claim)} kind={sourceKind(claim.source_type)} when={formatDate(claim.subject_date)} />}
+                          {claim.source_url ? <a href={claim.source_url} target="_blank" rel="noreferrer" aria-label={`Open original source for ${claimSpeaker(claim)}`} className="block no-underline"><Provenance source={claimSpeaker(claim)} kind={sourceKind(claim.source_type)} when={claimDate(claim)} /></a> : <Provenance source={claimSpeaker(claim)} kind={sourceKind(claim.source_type)} when={claimDate(claim)} />}
                         </article>
                       ))}
                     </div>

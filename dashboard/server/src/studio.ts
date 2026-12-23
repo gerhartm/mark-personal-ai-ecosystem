@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { audit, db, one } from './db.js';
 import { runHermesAgent } from './hermes-client.js';
 import { sourceContent } from './ingestion.js';
+import { claimDates, DATE_FIELDS, todayUtc } from './release-dates.js';
 import * as tools from './tools.js';
 
 export const STUDIO_TEMPLATES = [
@@ -87,7 +88,7 @@ export function eventRecord(id: string) {
   return {
     id: event.id,
     kind: 'event',
-    subject_date: event.subject_date,
+    ...claimDates(event),
     category: event.primary_category,
     significance: event.significance,
     summary: compact(event.summary, 800),
@@ -129,7 +130,7 @@ async function sourceRecord(id: string, focus: string) {
     kind: 'source',
     title: compact(source.title ?? source.source_label, 300),
     source_type: source.source_type,
-    captured_at: source.captured_at ?? source.timestamp,
+    said: source.released_on ?? null,
     content: compact(content, 5_000),
     events: Array.isArray(source.events)
       ? source.events.slice(0, 5).map((event: any) => ({
@@ -275,6 +276,7 @@ export async function buildStudioContext(value: StudioDraftInput) {
     `DRAFT FORMAT\n${input.template}`,
     `FOCUS\n${input.focus}`,
     `DATE WINDOW\n${period}`,
+    `DATES\nToday is ${todayUtc()}. ${DATE_FIELDS} Say when something older than about three months was said, and never present it as current.`,
     `WRITING LENS\n${input.writingLens === 'creator_reference' ? 'Creator Reference' : 'Mark'}`,
     `SOURCE SELECTION\n${input.sourceIds.length ? input.sourceIds.join('\n') : 'Automatically selected from the corpus'}`,
     `OUTPUT CONTRACT\n${templateContract[input.template]}`,

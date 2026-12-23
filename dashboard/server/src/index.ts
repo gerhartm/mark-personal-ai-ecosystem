@@ -76,7 +76,9 @@ import {
   retryReextraction, startReextraction, startReextractionWorker, switchReextraction, undoReextraction,
 } from './reextraction.js';
 import { FeedError, feedOverview, reconcileFeed, saveFeedSettings, setSkipped, startFeedWorker, startSend, tickOnSite } from './transcript-feed.js';
-import { queueTopicAnalysis, startTopicAnalysisWorker, topicAnalysisBusy, topicAnalysisStatus } from './topic-analysis-job.js';
+import { LIST_LIMIT, queueTopicAnalysis, startTopicAnalysisWorker, stopTopicAnalysis, topicAnalysisBusy, topicAnalysisStatus } from './topic-analysis-job.js';
+import { pageModels, TopicAnalysisError, useKeptAnalysis } from './topic-analysis.js';
+import { ReleaseDateError, setReleaseDate, setReleaseDates } from './release-dates.js';
 import { AiConfigurationError, aiConnection, OPENAI_CODE, saveAiConnection, sideBySideModels, testAiRoute } from './ai-client.js';
 import { CREATORS, creatorMaterialSummary, type CreatorName } from './creator-material.js';
 import { TopicOrganizationError, activeOrganizationV2, classifyHermesFailure, failureText, canUndoRebuild, estimateRebuildCalls, listRounds, liveClaimRefs, tidySummary, tidyTopics, undoTidy, undoTopicRebuild } from './topic-organization.js';
@@ -101,7 +103,7 @@ import {
   guestView,
   guestsAllowed,
   readableByGuests,
-  setGuestsAllowed,
+  setGuestsAllowed, forgetGuestView,
 } from './guest-access.js';
 
 
@@ -430,6 +432,32 @@ app.get('/api/sources/:id', async (req, reply) => {
     content = await sourceContent((source as any).source_id, 1_000_001);
   } catch {}
   return { ...source, content: content.slice(0, 1_000_000), content_truncated: content.length > 1_000_000, processing: one('SELECT * FROM source_processing WHERE source_id=?', (source as any).source_id), guests: guestSourceState(source as any) };
+});
+
+const releaseDateProblem = (error: unknown) => (error instanceof ReleaseDateError
+  ? { status: error.status, body: { error: error.code, message: error.message } }
+  : { status: 500, body: { error: 'release_date_failed', message: 'The date was not saved. Try again.' } });
+/** When a source came out (see release-dates.ts). An empty date clears it. */
+app.put('/api/sources/:id/release-date', async (req, reply) => {
+  try {
+    const saved = setReleaseDate(requestActor(req), (req.params as { id: string }).id, (req.body ?? {}) as Record<string, unknown>);
+    forgetGuestView();
+    return saved;
+  } catch (error) {
+    const { status, body } = releaseDateProblem(error);
+    return reply.code(status).send(body);
+  }
+});
+/** Many at once: all of them are saved, or none. */
+app.put('/api/sources/release-dates', async (req, reply) => {
+  try {
+    const saved = setReleaseDates(requestActor(req), (req.body as { sources?: unknown } | undefined)?.sources);
+    forgetGuestView();
+    return saved;
+  } catch (error) {
+    const { status, body } = releaseDateProblem(error);
+    return reply.code(status).send(body);
+  }
 });
 
 app.get('/api/topics', async (req) => {
@@ -777,16 +805,27 @@ app.post('/api/ai/connection/test', async (req, reply) => {
 });
 app.post('/api/prompt-controls/analysis/write', async (req, reply) => {
   const actor = requestActor(req);
-  const mode = (req.body as { mode?: unknown } | undefined)?.mode;
-  if (mode !== 'sample' && mode !== 'all') return reply.code(400).send({ error: 'invalid_mode', message: 'Choose sample or all.' });
+  const body = (req.body ?? {}) as { mode?: unknown; topics?: unknown };
+  const mode = body.mode;
+  if (mode !== 'sample' && mode !== 'all' && mode !== 'list') return reply.code(400).send({ error: 'invalid_mode', message: 'Choose sample, all or list.' });
+  const named = mode === 'list' && Array.isArray(body.topics) ? [...new Set(body.topics.map(String))] : [];
+  if (mode === 'list' && (!named.length || named.length > LIST_LIMIT)) return reply.code(400).send({ error: 'invalid_topics', message: `Name 1 to ${LIST_LIMIT} topics to write.` });
   const remote = String(req.headers['cf-connecting-ip'] ?? req.ip);
   if (isStudioRateLimited(`${actor}:${remote}`)) {
     return reply.code(429).send({ error: 'rate_limited', message: 'Please wait before starting analysis pages again.' });
   }
   if (topicJobsBusy()) return reply.code(409).send({ error: 'topics_busy', message: 'Wait for the current rebuild, preview or regrouping to finish first.' });
   if (topicAnalysisBusy()) return reply.code(409).send(ANALYSIS_RUNNING);
-  if (!activeOrganizationV2()) return reply.code(409).send({ error: 'no_topics', message: 'Rebuild Topics first. There are no topics to analyse yet.' });
-  return reply.code(202).send(queueTopicAnalysis(actor, mode));
+  const organization = activeOrganizationV2();
+  if (!organization) return reply.code(409).send({ error: 'no_topics', message: 'Rebuild Topics first. There are no topics to analyse yet.' });
+  const known = new Set(organization.topics.map((topic) => topic.key));
+  const missing = named.filter((key) => !known.has(key));
+  if (missing.length) return reply.code(400).send({ error: 'invalid_topics', message: `${missing.length} of those topics no longer exist. Refresh Topics and try again.` });
+  return reply.code(202).send(queueTopicAnalysis(actor, mode, undefined, mode === 'list' ? { topics: named } : {}));
+});
+app.post('/api/prompt-controls/analysis/stop', async (req) => {
+  stopTopicAnalysis(requestActor(req));
+  return topicAnalysisStatus();
 });
 app.post('/api/topics/:tag/analysis', async (req, reply) => {
   const tag = (req.params as { tag: string }).tag;
@@ -794,7 +833,21 @@ app.post('/api/topics/:tag/analysis', async (req, reply) => {
   if (!organization?.topics.some((topic) => topic.key === tag)) return reply.code(404).send({ error: 'not_found', message: 'That topic no longer exists. Refresh Topics and try again.' });
   if (topicJobsBusy()) return reply.code(409).send({ error: 'topics_busy', message: 'Wait for the current rebuild, preview or regrouping to finish first.' });
   if (topicAnalysisBusy()) return reply.code(409).send(ANALYSIS_RUNNING);
-  return reply.code(202).send(queueTopicAnalysis(requestActor(req), 'one', tag));
+  const model = (req.body as { model?: unknown } | undefined)?.model;
+  if (model !== undefined && !pageModels().includes(String(model))) return reply.code(400).send({ error: 'invalid_model', message: 'That model is not available for analysis pages.' });
+  return reply.code(202).send(queueTopicAnalysis(requestActor(req), 'one', tag, model === undefined ? {} : { model: String(model) }));
+});
+/** Puts the version another model wrote on the topic page, keeping the one it replaces. */
+app.post('/api/topics/:tag/analysis/use-kept', async (req, reply) => {
+  if (topicAnalysisBusy()) return reply.code(409).send(ANALYSIS_RUNNING);
+  try {
+    const result = useKeptAnalysis(requestActor(req), (req.params as { tag: string }).tag);
+    forgetGuestView();
+    return result;
+  } catch (error) {
+    if (error instanceof TopicAnalysisError) return reply.code(error.status).send({ error: error.code, message: error.message });
+    return reply.code(500).send({ error: 'version_failed', message: 'The other version could not be used. Nothing was changed.' });
+  }
 });
 const topicsBusy = () => ['queued', 'running'].includes(topicRebuildStatus().status) || topicWaitingBusy() || topicMergeBusy() || titleRefreshBusy();
 app.get('/api/prompt-controls/topics/tidy', async () => tidySummary());

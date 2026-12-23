@@ -201,6 +201,21 @@ if (!hasMigration('011')) db.transaction(() => {
     .run('011', 'replaced_claims', new Date().toISOString());
 })();
 
+/**
+ * Runtime migration 012: when a source came out (see release-dates.ts), apart
+ * from captured_at, the day it was added here. The columns only add to the
+ * table, so a code restore stays compatible: earlier releases ignore them.
+ */
+if (!hasMigration('012')) db.transaction(() => {
+  db.exec(`
+    ALTER TABLE sources ADD COLUMN released_on TEXT;
+    ALTER TABLE sources ADD COLUMN released_via TEXT;
+    ALTER TABLE sources ADD COLUMN released_url TEXT;
+  `);
+  db.prepare('INSERT INTO schema_migrations(id,name,applied_at) VALUES (?,?,?)')
+    .run('012', 'source_release_dates', new Date().toISOString());
+})();
+
 /** The private media archive. Unset means media is unavailable in this environment. */
 export const MEDIA_ROOT = process.env.CRYPTO_MEDIA_ROOT ?? null;
 

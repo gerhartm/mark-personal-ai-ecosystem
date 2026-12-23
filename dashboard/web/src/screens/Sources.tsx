@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { api, useQuery } from '../lib/api';
+import { api, invalidate, useQuery } from '../lib/api';
 import { ErrorState, LoadingRows, ViewHead } from '../components/Desk';
-import { formatDate, sourceKind } from '../lib/desk';
+import { formatDate, plainTitle, plural, sourceKind } from '../lib/desk';
 import { useIsGuest } from '../lib/viewer';
 import './workspace-utilities.css';
 
@@ -34,6 +34,7 @@ export function Sources() {
   const [textType, setTextType] = useState<Item['source_type']>('transcript');
   const [items, setItems] = useState<Item[]>([]);
   const [query, setQuery] = useState('');
+  const [undatedOnly, setUndatedOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState('');
@@ -100,7 +101,10 @@ export function Sources() {
   if (sources.loading && !sources.data) return <LoadingRows />;
   if (sources.error) return <ErrorState error={sources.error} retry={sources.refetch} />;
   const jobs = new Map<string, any>((processing.data?.sources ?? []).map((row: any) => [row.source_id, row]));
-  const visible = (sources.data?.sources ?? []).filter((source: any) => `${source.title} ${source.source_type}`.toLowerCase().includes(query.toLowerCase()));
+  const everySource: any[] = sources.data?.sources ?? [];
+  // Only sources with claims need a date: the date is there for what was drawn from them.
+  const needDate = everySource.filter((source) => !source.released_on && Number(source.event_count ?? 0) > 0);
+  const visible = (undatedOnly ? needDate : everySource).filter((source: any) => `${source.title} ${source.source_type}`.toLowerCase().includes(query.toLowerCase()));
   return <section className="workspace-utilities"><ViewHead title="Sources and imports">Add articles, message exports and transcripts. Each source is retained, then processed into supported claims and dates.</ViewHead>
     <div className="utility-panel">
       <h2>Add sources</h2>
@@ -119,13 +123,11 @@ export function Sources() {
     {processing.error ? <ErrorState error={processing.error} retry={processing.refetch} /> : null}
     {processing.data?.imports?.length ? <details className="utility-panel" open={processing.data.imports.some((row: any) => row.status !== 'ready')}><summary>Import activity ({processing.data.imports.length})</summary><div className="utility-scroll">{processing.data.imports.map((row: any) => <article key={row.id} className="utility-row"><div><strong>{row.title}</strong><p className="utility-muted">{row.status === 'ready' ? `Source saved · evidence ${row.evidence_status || 'queued'}` : row.status}{row.last_error ? ` · ${row.last_error}` : ''}</p></div>{row.status === 'failed' ? <button onClick={() => act(`/imports/${row.id}/retry`)}>Retry import</button> : null}</article>)}</div></details> : null}
     <div className="utility-actions"><h2>Retained sources ({visible.length})</h2><input aria-label="Search sources" placeholder="Find a source" value={query} onChange={e => setQuery(e.target.value)} /></div>
-    {visible.length === 0 ? <p>No sources match this search.</p> : null}
-    {visible.map((source: any) => { const job = jobs.get(source.source_id); return <article className="utility-row" key={source.source_id}><div><Link to={`/sources/${encodeURIComponent(source.source_id)}`}>{source.title || source.source_label}</Link><p className="utility-muted">{sourceKind(source.source_type)} · captured {formatDate(source.captured_at)} · {job ? job.status === 'ready' ? `${job.event_count} claims · ${job.dated_count} date entries` : `${job.status} · ${job.chunks_done}/${job.chunks_total || '?'} sections processed` : `${source.event_count ?? 0} existing events`}</p>{job?.last_error ? <p className="utility-error">{job.last_error}</p> : null}</div>{job?.status === 'failed' ? <button onClick={() => act(`/processing/${encodeURIComponent(source.source_id)}/retry`)}>Retry processing</button> : null}</article>; })}
+    {needDate.length || undatedOnly ? <div className="utility-actions" data-testid="sources-undated"><p className="utility-muted">{plural(needDate.length, 'source')} with claims {needDate.length === 1 ? 'has' : 'have'} no release date.</p><button type="button" aria-pressed={undatedOnly} onClick={() => setUndatedOnly((on) => !on)}>{undatedOnly ? 'Show all sources' : 'Show them'}</button></div> : null}
+    {visible.length === 0 ? <p>{undatedOnly && !query ? 'Every source with claims has a release date.' : 'No sources match this search.'}</p> : null}
+    {visible.map((source: any) => { const job = jobs.get(source.source_id); return <article className="utility-row" key={source.source_id}><div><Link to={`/sources/${encodeURIComponent(source.source_id)}`}>{source.title || source.source_label}</Link><p className="utility-muted">{sourceKind(source.source_type)} · {source.released_on ? `came out ${formatDate(source.released_on)}` : 'no release date'} · added {formatDate(source.captured_at)} · {job ? job.status === 'ready' ? `${job.event_count} claims · ${job.dated_count} date entries` : `${job.status} · ${job.chunks_done}/${job.chunks_total || '?'} sections processed` : `${source.event_count ?? 0} existing events`}</p>{job?.last_error ? <p className="utility-error">{job.last_error}</p> : null}</div>{job?.status === 'failed' ? <button onClick={() => act(`/processing/${encodeURIComponent(source.source_id)}/retry`)}>Retry processing</button> : null}</article>; })}
   </section>;
 }
-
-/** Words to look a published episode up by: its title without the file ending it was uploaded with. */
-const searchWords = (title: string) => title.replace(/(\.(docx?|txt|pdf|md))+$/i, '').replace(/_/g, ' ').trim();
 
 export function RetainedSource() {
   const guest = useIsGuest();
@@ -135,8 +137,9 @@ export function RetainedSource() {
   if (source.error) return <ErrorState error={source.error} retry={source.refetch} />;
   const data = source.data;
   if (guest) return <SourceForGuest data={data} />;
-  return <section className="workspace-utilities"><Link to="/sources">Back to sources</Link><ViewHead title={data?.title || 'Retained source'}>{sourceKind(data?.source_type)} · captured {formatDate(data?.captured_at)}</ViewHead>
+  return <section className="workspace-utilities"><Link to="/sources">Back to sources</Link><ViewHead title={data?.title || 'Retained source'}>{sourceKind(data?.source_type)} · {data?.released_on ? `came out ${formatDate(data.released_on)} · ` : ''}added {formatDate(data?.captured_at)}</ViewHead>
     {data?.source_url ? <a href={data.source_url} target="_blank" rel="noreferrer">Open original source</a> : null}
+    {data ? <ReleaseDate key={`date-${data.source_id}`} source={data} onSaved={source.refetch} /> : null}
     {data?.guests ? <GuestChoice key={data.source_id} id={data.source_id} canRead={data.guests.can_read} onSaved={source.refetch} /> : null}
     {data?.content_truncated ? <p role="alert">The displayed text is limited to one million characters. The original remains in private memory.</p> : null}
     {data?.events?.length ? <details className="utility-panel"><summary>Extracted events ({data.events.length})</summary>{data.events.map((event: any) => <p key={event.id}>{event.summary}</p>)}</details> : null}
@@ -146,13 +149,55 @@ export function RetainedSource() {
 
 /** A guest reads what a source is, where to find the original and what was drawn from it, never its text. */
 function SourceForGuest({ data }: { data: any }) {
-  const words = searchWords(String(data?.title ?? ''));
-  return <section className="workspace-utilities" data-testid="guest-source"><Link to="/">Back to topics</Link><ViewHead title={words || 'Source'}>{sourceKind(data?.source_type)} · added {formatDate(data?.captured_at)}</ViewHead>
+  const words = plainTitle(data?.title);
+  return <section className="workspace-utilities" data-testid="guest-source"><Link to="/">Back to topics</Link><ViewHead title={words || 'Source'}>{sourceKind(data?.source_type)}{data?.released_on ? ` · came out ${formatDate(data.released_on)}` : ''}</ViewHead>
     {data?.source_url
       ? <p><a href={data.source_url} target="_blank" rel="noreferrer noopener">Open the original</a></p>
       : <p><a href={`https://www.youtube.com/results?search_query=${encodeURIComponent(words)}`} target="_blank" rel="noreferrer noopener">Search YouTube for this title</a></p>}
     {data?.events?.length ? <><h2>What this site draws from it ({data.events.length})</h2><ul className="guest-source-points">{data.events.map((event: any) => <li key={event.id}>{event.summary}</li>)}</ul></> : null}
   </section>;
+}
+
+/**
+ * When this source came out, for Mark to add or correct. Analysis pages, Ask,
+ * Prep and the Timeline date its claims by this, never by the day it was added.
+ */
+function ReleaseDate({ source, onSaved }: { source: any; onSaved: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState<string>(source.released_on ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const save = async (next: string) => {
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/sources/${encodeURIComponent(source.source_id)}/release-date`, { method: 'PUT', body: JSON.stringify({ released_on: next.trim() }) });
+      for (const prefix of ['/topics', '/timeline', '/sources']) invalidate(prefix);
+      setValue(next.trim());
+      setEditing(false);
+      onSaved();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'The date was not saved.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!editing) return <div className="utility-actions" data-testid="release-date">
+    <p className="utility-muted">{source.released_on
+      ? <>Came out {formatDate(source.released_on)}{source.released_via && source.released_via !== 'Mark' ? <> · from {source.released_url ? <a href={source.released_url} target="_blank" rel="noreferrer">{source.released_via}</a> : source.released_via}</> : ''}.</>
+      : 'No release date yet, so its claims have no date in analysis pages or on the Timeline.'}</p>
+    <button type="button" onClick={() => { setValue(source.released_on ?? ''); setEditing(true); }}>{source.released_on ? 'Change date' : 'Add date'}</button>
+  </div>;
+  return <form className="utility-panel" data-testid="release-date-form" onSubmit={(event) => { event.preventDefault(); void save(value); }}>
+    <label>Date it came out <input autoFocus inputMode="numeric" placeholder="2024-09-13" value={value} onChange={(event) => setValue(event.target.value)} maxLength={10} aria-describedby="release-date-help" /></label>
+    <p id="release-date-help" className="utility-muted">Year, month and day, like 2024-09-13. If you only know the month, 2024-09 is fine.</p>
+    <div className="utility-actions">
+      <button type="submit" className="desk-button" disabled={busy || !value.trim()}>{busy ? 'Saving' : 'Save date'}</button>
+      <button type="button" disabled={busy} onClick={() => { setEditing(false); setError(''); }}>Cancel</button>
+      {source.released_on ? <button type="button" disabled={busy} onClick={() => void save('')}>Remove date</button> : null}
+    </div>
+    {error ? <p role="alert" className="utility-error">{error}</p> : null}
+  </form>;
 }
 
 /** Whether the public can see this source, and Mark's switch for it. */

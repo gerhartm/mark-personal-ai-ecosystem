@@ -68,6 +68,7 @@ const topic = (key: string, category: string, title: string, claims: string[]) =
   key, category, title, dek: `${title} in one line.`, description: '', claims, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z',
 });
 const analysisOf = (key: string, claims: string[], connections: Array<{ topic: string; text: string }>) => ({
+  said: {},
   version: 1, topic_key: key, topic_title: key, claims, generated_at: '2026-12-02T00:00:00Z', generated_by: 'mark', instruction_revision: 1,
   written_with: { via: 'openai', model: 'gpt-6-astra', reasoning: 'high' }, thesis: `The argument of ${key}.`, points: [{ text: 'One point.', claims: claims.slice(0, 1) }],
   counterpoints: [], quotes: [], meaning: 'What it means.', why_it_matters: 'Why it matters.', contested: '', watch: [],
@@ -286,6 +287,12 @@ describe('what a guest can reach', () => {
     // An analysis that also rests on a private claim is not shown.
     expect((await inject(ownerCookie, 'GET', '/api/topics?tag=also-open')).json().analysis).toBeTruthy();
     expect((await inject(cookie, 'GET', '/api/topics?tag=also-open')).json().analysis).toBeNull();
+    // Nor is one from before the site had release dates, which gives upload dates as the day things were said.
+    const { said: _said, ...old } = analysisOf('open', [`${ARTICLE.event}:0`], []);
+    setMeta('topics.analysis.open', old);
+    guests.forgetGuestView();
+    expect((await inject(ownerCookie, 'GET', '/api/topics?tag=open')).json().analysis).toMatchObject({ thesis: 'The argument of open.', dates_changed: true });
+    expect((await inject(cookie, 'GET', '/api/topics?tag=open')).json().analysis).toBeNull();
   });
 
   it('cuts supporting passages to a short quote', async () => {
@@ -318,13 +325,21 @@ describe('what a guest can reach', () => {
     expect(dossier.statusCode).toBe(200);
     expect(dossier.body).not.toContain(MARKER);
     expect(dossier.body).not.toContain(PRIVATE.note.event);
+
+    // A release date Mark adds moves the source to the day it came out, for guests too and at once; a private source stays hidden.
+    const said = async (who: string) => (await inject(who, 'GET', '/api/timeline')).json().said.map((row: any) => [row.source_id, row.released_on]);
+    expect([await said(ownerCookie), await said(cookie)]).toEqual([[], []]);
+    for (const source of [ARTICLE.source, PRIVATE.note.source]) expect((await inject(ownerCookie, 'PUT', `/api/sources/${source}/release-date`, { released_on: '2024-09-13' })).statusCode).toBe(200);
+    expect((await said(ownerCookie)).sort()).toEqual([[ARTICLE.source, '2024-09-13'], [PRIVATE.note.source, '2024-09-13']].sort());
+    expect(await said(cookie)).toEqual([[ARTICLE.source, '2024-09-13']]);
+    for (const source of [ARTICLE.source, PRIVATE.note.source]) await inject(ownerCookie, 'PUT', `/api/sources/${source}/release-date`, { released_on: '' });
   });
 
   it('describes a public source without its text, and hides every private one', async () => {
     const cookie = await newGuest();
     const source = await inject(cookie, 'GET', `/api/sources/${ARTICLE.source}`);
     expect(source.body).not.toContain(MARKER);
-    expect(Object.keys(source.json()).sort()).toEqual(['captured_at', 'events', 'source_id', 'source_type', 'source_url', 'title']);
+    expect(Object.keys(source.json()).sort()).toEqual(['captured_at', 'events', 'released_on', 'source_id', 'source_type', 'source_url', 'title']);
     expect(source.json().events.map((event: any) => Object.keys(event).sort().join())).toEqual(['id,summary', 'id,summary']);
     expect((await inject(ownerCookie, 'GET', `/api/sources/${ARTICLE.source}`)).body).toContain(`${MARKER}FULL-TEXT`);
     expect((await inject(cookie, 'GET', `/api/sources/${FORWARDED.source}`)).statusCode).toBe(200);

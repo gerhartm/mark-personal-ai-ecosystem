@@ -872,6 +872,34 @@ lists only the new claims, `GET /api/brief` reports `replaced_claims`, and
 `PRAGMA integrity_check` and `PRAGMA foreign_key_check` stay clean. Then
 rebuild Topics; filing new claims into the old topics waits until then.
 
+### Release dates and schema migration 012
+
+Release dates (dashboard README, "When a source came out") add schema migration
+012, so their operator deploy needs `--allow-schema-change`.
+
+Compatibility review (23 December 2026):
+
+- Migration 012 runs once at startup, in one transaction: it adds three empty
+  text columns to `sources` (`released_on`, `released_via`, `released_url`) and
+  is recorded as `012 source_release_dates` in `schema_migrations`. No row is
+  rewritten and no other table changes.
+- Earlier releases keep working on the migrated table: every insert into
+  `sources` names its columns, and nothing reads the table by position. The test
+  suite of the release before it gives the same results on a migrated database,
+  apart from the one test that lists the migrations.
+- Pages written afterwards carry a `said` field, and a page Mark had rewritten by
+  another model has its earlier version under `topics.analysis-kept.<key>` in
+  `generation_meta`. Earlier releases ignore both.
+
+`mark-dashboard-release operator revert` refuses to go back across a change to
+`db.ts`. If this release has to be undone after its health check passed, release
+a `ux/` branch on top of it that restores the other files and leaves `db.ts` as
+it is. The columns can stay. A code restore does not restore a database; the
+helper's pre-release backup is only for an explicitly required data rollback.
+
+The dates themselves are data, not part of a release. They are saved through
+`PUT /api/sources/release-dates`, and the audit log keeps each earlier value.
+
 # Cloudflare domain change gate
 
 `intel.forkedbrain.fyi` is the live legacy Crypto Intelligence endpoint on the old VPS. Treat its DNS record, `crypto-intel` tunnel, public-hostname route, and connector as protected production state.

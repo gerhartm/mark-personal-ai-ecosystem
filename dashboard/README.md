@@ -153,6 +153,14 @@ here and stops the release (17 November, 16 December and 22 December 2026). Befo
 giving out a release command, run a new test against an emptied copy of the
 database too; `test/guest-access.test.ts` shows how to empty one.
 
+A test stops at its first failed check. One that already fails on a local
+database therefore hides any check after it, and an outdated number behind one
+stopped the release of 24 December 2026. So before giving out a release command,
+also compare the branch with the live code check by check: in a copy of the
+tests, turn every `expect(` inside a test into `expect.soft(`, run both, and look
+at the checks that fail only on the branch. A new migration changes the count in
+`test/api.test.ts` and the list in `test/dashboard.test.ts`.
+
 104 tests: reconciliation against the handoff manifest, canonical identity
 preservation, facet derivation, precision spans, taxonomy verbatim, append-only
 notes, the identity register, unified search determinism, media authorisation

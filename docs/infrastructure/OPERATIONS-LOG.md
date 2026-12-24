@@ -1582,3 +1582,10 @@ This is an append-only operational record. Newest entries go at the bottom. Neve
 - On the made-up library of 331 sources, with a local stand-in for OpenAI, headless Chrome went through five sources, the preview, the rest, the switch, big events only, a wrong and a right date, taking an event off and putting it back, dark mode, a phone-width screen and a guest's view. The only console error was the wrong date being refused, as intended. The version before it (`d87ac12`), started on a copy of that database, showed the imported dates and all its pages answered.
 - One real article's wording (the Bitget hack), with an answer written by hand, passed every check.
 - Not verified yet: anything on the live site, and what Sol answers under these instructions. The stand-in only gives well-formed answers.
+
+## 2026-12-24 UTC: First attempt to release `ux/timeline-events` stopped by its checks
+
+- Operator: Mark, who ran the release of `ux/timeline-events@c649b83`; its checks started at 00:04:22 UTC. 365 of 366 tests passed and one failed: `api.test.ts` still expected 11 database migrations, and migration 012 makes it 12. Nothing was published or migrated; the site stayed on `19cb795`.
+- Cause: Claude updated the list of migrations in `dashboard.test.ts` but not the count in `api.test.ts`. The local runs did not show it, because that test stops earlier on Claude's local database, at a count that only the release check's data has.
+- Fix: the expected number. No code of the site changed.
+- To find anything else hidden that way, the whole suite was run again with every check counted on its own, on the branch and on the live code: 49 and 53 checks fail on the local data, and none fails only on the branch. The README's section on tests now asks for this before a release command is given out.

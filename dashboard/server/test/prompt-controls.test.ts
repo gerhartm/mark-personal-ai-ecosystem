@@ -3,7 +3,7 @@ import { db } from '../src/db.js';
 import {
   PromptControlError,
   getPageInstructions,
-  getPromptControl,
+  listPromptControls,
   promptHistory,
   restorePromptControl,
   savePromptControl,
@@ -35,10 +35,11 @@ afterAll(() => {
 });
 
 describe('page prompt controls', () => {
-  it('keeps the Timeline contract visible and non-editable', () => {
-    const control = getPromptControl('timeline');
-    expect(control.mode).toBe('evidence');
-    expect(() => savePromptControl('timeline', 'x'.repeat(100), ACTOR)).toThrow(PromptControlError);
+  it('gives every page an instruction, and refuses a page it does not know', () => {
+    const controls = listPromptControls();
+    expect(controls.map((control) => control.id)).toEqual(['topics', 'analysis', 'timeline', 'prep', 'haseeb', 'tarun']);
+    expect(controls.every((control) => control.default_instructions.length >= 80 && control.default_instructions.length <= 4_000)).toBe(true);
+    expect(() => savePromptControl('quiz', 'x'.repeat(100), ACTOR)).toThrow(PromptControlError);
   });
 
   it('saves and restores an append-only revision history', () => {

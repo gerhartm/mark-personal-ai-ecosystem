@@ -115,8 +115,11 @@ Timeline when you like what you see; you can go back to the imported dates from
 the same place. After that:
 
 - `~11` beside an event means about the 11th. The window says which words the date
-  comes from, and when the day itself is from the AI's general knowledge.
-- **Big events only** hides the small ones.
+  comes from, when it is an estimate because the source only had it as that
+  week's news, and when the day itself is from the AI's general knowledge.
+- **Big events only** hides the small ones. The search looks through every year.
+- To get more, fewer or other events, change the instruction on the same page of
+  Control center. The site then offers to read your sources again, with the cost.
 - Open an event to change its date or take it off the Timeline. Control center
   lists what you took off, so you can put it back.
 - New sources are read as they come in. Add the release date on a new source's

@@ -203,6 +203,29 @@ export function readTiming(words: string[], released: string | null | undefined,
   return null;
 }
 
+/** Days between news and the source that reports it, about: an episode goes over the past week and comes out days after it is recorded. */
+const NEWS_LAG = { spoken: 5, written: 2 };
+/** The AI's own guess at the day counts when it falls in the weeks a source calls news. */
+const NEWS_WINDOW = 21;
+
+/**
+ * About when something happened that a source treats as news of the moment
+ * without saying the day. Null when the words behind it point elsewhere, or
+ * when the day or month the source came out is not known. It is an estimate,
+ * and is shown as one.
+ */
+export function newsDate(proposed: unknown, words: string[], source: { released: string | null; written: boolean }): { date: string; precision: 'about' | 'month' } | null {
+  const came = releaseSpan(source.released);
+  if (!came || came.precision === 'year') return null;
+  if (came.precision === 'month') return { date: source.released!, precision: 'month' };
+  const [day] = came.span;
+  const own = String(proposed ?? '').trim();
+  const near = dateSpan(own, 'day') && own >= addDays(day, -NEWS_WINDOW) && own <= day;
+  const date = near ? own : addDays(day, -(source.written ? NEWS_LAG.written : NEWS_LAG.spoken));
+  const timing = readTiming(words, source.released, source.written);
+  return timing && gapDays(timing.span, [date, date]) > 7 ? null : { date, precision: 'about' };
+}
+
 /* ------------------------------------------------------------------ *
  * Checking a proposed date
  * ------------------------------------------------------------------ */

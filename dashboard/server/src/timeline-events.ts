@@ -15,8 +15,21 @@
  * keeps showing the imported dates until Mark switches it over.
  */
 import { all, audit, one, run } from './db.js';
-import { dateSpan, gapDays, type Precision } from './event-timing.js';
+import { dateSpan, gapDays, releaseSpan, type Precision } from './event-timing.js';
 import { readJson, writeJson, type ReadableByGuest } from './topic-organization.js';
+
+/**
+ * Which events are worth an entry. Mark can change this in Control center; what
+ * an event is, how it is written down and how its date is checked stay fixed
+ * (timeline-reading.ts). The examples are from the first five episodes read on
+ * 24 December 2026, where one story became up to seven entries.
+ */
+export const DEFAULT_TIMELINE_INSTRUCTION = [
+  'List what will be worth looking up later: a launch or major upgrade; a hack, outage or lost peg; a law, vote, ruling, charge or settlement; a funding round, acquisition, listing or bankruptcy; a crash, record or milestone; an appointment, departure or arrest; a large deal.',
+  'Be selective. Most half hours of talk hold two to five such events, some hold none, and a look back at a year can hold more. Leave out small ones: product tweaks, single posts, interviews and comments, routine updates, internal proposals that went nowhere, and amounts or levels that are not a record.',
+  'One story is one entry, with its details, reactions and follow-ups in the text. A hack, the pause after it and where the money went are one entry. So are several banks blocking AI agents in the same weeks, several companies cutting off a sanctioned service, or several software flaws disclosed in the same days. A later step gets an entry of its own only when it made headlines by itself, such as the money coming back, a conviction, or a bill passing the second chamber.',
+  'Something the source only mentions in passing, as background, a comparison or an example, counts only when the whole crypto or AI industry knows it, such as the collapse of FTX or the approval of US spot Bitcoin ETFs. Leave out general market and company history that has nothing to do with crypto, AI, payments or their regulation.',
+].join('\n\n');
 
 export const READ_PREFIX = 'timeline.read.';
 export const EVENTS_KEY = 'timeline.events.v1';
@@ -40,6 +53,8 @@ export type Finding = {
   /** How firm the date is: see event-timing.ts. -1: an imported date, which says nothing about where it came from. */
   trust: -1 | 0 | 1 | 2 | 3 | null;
   known: string | null;
+  /** No day is given, but the source treats it as news of the moment: the date is an estimate from the day it came out. */
+  news?: boolean;
 };
 export type ReadRecord = {
   version: 1;
@@ -51,6 +66,11 @@ export type ReadRecord = {
   parts: number;
   failed_parts: number;
   left_out: Record<string, number>;
+  /** Entries the AI had to write again, by the check they failed. */
+  corrected?: Record<string, number>;
+  /** The rules and instruction it was read with, so a source read under earlier ones can be read again. */
+  rules?: number;
+  instruction?: string;
   written_with?: { via: 'openai' | 'hermes'; model: string | null; reasoning: string | null };
   findings: Finding[];
 };
@@ -135,14 +155,23 @@ export function agree(a: Dated, b: Dated) {
 
 const PRECISE: Record<Precision, number> = { day: 50, about: 30, month: 24, quarter: 12, year: 6 };
 const lagDays = (finding: Located) => {
-  const came = finding.source.released_on && dateSpan(finding.source.released_on, finding.source.released_on.length === 10 ? 'day' : finding.source.released_on.length === 7 ? 'month' : 'year');
+  const came = releaseSpan(finding.source.released_on)?.span;
   const on = dateSpan(finding.date!, finding.precision!);
   return came && on ? gapDays(on, came) : 365;
 };
+/** A day the AI knows can be the news a source reports only when it is just before that came out; otherwise it is an earlier event like it. */
+const isThisNews = (day: string, finding: Located) => {
+  const came = releaseSpan(finding.source.released_on)?.span;
+  return Boolean(came) && day <= came![1] && gapDays([day, day], came!) <= 45;
+};
 
-/** How an event's date is known. known: only from the AI's general knowledge, or its day is; said: what the sources give. */
+/**
+ * How an event's date is known. known: only from the AI's general knowledge, or
+ * its day is; news: estimated from the day a source came out that treats it as
+ * that week's news; said: what the sources give.
+ */
 export type EventDate = Dated & {
-  by: 'said' | 'known' | 'import' | 'mark';
+  by: 'said' | 'news' | 'known' | 'import' | 'mark';
   from: Located | null;
   said: Dated | null;
   /** Dates from other sources that cannot be the same day. */
@@ -154,15 +183,20 @@ export type EventDate = Dated & {
 /**
  * The date an event gets from its findings. A date the sources spell out beats
  * one counted back from "last week", a source that came out soon after beats a
- * later one, and dates that agree support each other. A day the AI knows from
- * elsewhere only fills in what the sources leave open, and is marked as that.
+ * later one, and dates that agree support each other. When the firmest one gives
+ * only a month or a year, a finer one that fits it is shown. A day the AI knows
+ * from elsewhere only fills in what the sources leave open, and is marked as
+ * that; it does replace an estimate.
  */
 export function chooseDate(findings: Located[]): EventDate | null {
-  const dated = findings.filter((finding) => finding.date && finding.precision);
+  // Of several sources that had it as news, the first is nearest to it.
+  const [earliest] = findings.filter((finding) => finding.news).sort((a, b) => a.date!.localeCompare(b.date!) || a.ref.localeCompare(b.ref));
+  const dated = findings.filter((finding) => finding.date && finding.precision && (!finding.news || finding === earliest));
   const score = (finding: Located) => PRECISE[finding.precision!] + ({ '-1': -25, 0: -20, 1: 6, 2: 12, 3: 18 } as Record<string, number>)[String(finding.trust ?? 0)]
     + Math.min(12, 4 * new Set(dated.filter((other) => other.source.source_id !== finding.source.source_id && agree(finding as Dated, other as Dated)).map((other) => other.source.source_id)).size)
     - Math.min(8, lagDays(finding) / 45);
-  const best = [...dated].sort((a, b) => score(b) - score(a) || a.ref.localeCompare(b.ref))[0];
+  const ranked = [...dated].sort((a, b) => score(b) - score(a) || a.ref.localeCompare(b.ref));
+  const best = ranked[0] && (ranked.find((finding) => finding.trust !== -1 && PRECISE[finding.precision!] > PRECISE[ranked[0].precision!] && agree(finding as Dated, ranked[0] as Dated)) ?? ranked[0]);
 
   const counts = new Map<string, number>();
   for (const { known } of findings) if (known) counts.set(known, (counts.get(known) ?? 0) + 1);
@@ -171,9 +205,9 @@ export function chooseDate(findings: Located[]): EventDate | null {
   if (!best) return known ? { date: known, precision: 'day', by: 'known', from: null, said: null, others: [], known_differs: null } : null;
   const said: Dated = { date: best.date!, precision: best.precision! };
   const others = dated.filter((other) => (other.trust ?? 0) >= 1 && !agree(said, other as Dated)).map((other) => ({ date: other.date!, precision: other.precision!, from: other }));
-  const fits = known && agree(said, { date: known, precision: 'day' });
+  const fits = known && (agree(said, { date: known, precision: 'day' }) || (best.news === true && isThisNews(known, best)));
   if (known && fits && said.precision !== 'day') return { date: known, precision: 'day', by: 'known', from: best, said, others, known_differs: null };
-  return { ...said, by: best.trust === -1 ? 'import' : 'said', from: best, said, others, known_differs: known && !fits ? known : null };
+  return { ...said, by: best.trust === -1 ? 'import' : best.news ? 'news' : 'said', from: best, said, others, known_differs: known && !fits ? known : null };
 }
 
 export type EventView = {

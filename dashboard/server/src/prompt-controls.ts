@@ -1,15 +1,15 @@
 import { all, audit, db, one } from './db.js';
+import { DEFAULT_TIMELINE_INSTRUCTION } from './timeline-events.js';
 import { DEFAULT_ANALYSIS_INSTRUCTION } from './topic-analysis.js';
 import { DEFAULT_TOPICS_INSTRUCTION, groupWaitingClaims, previewTopicsV2, rebuildTopicsV2, type Progress } from './topic-organization.js';
 
-export const PROMPT_PAGE_IDS = ['topics', 'analysis', 'prep', 'haseeb', 'tarun'] as const;
+export const PROMPT_PAGE_IDS = ['topics', 'analysis', 'timeline', 'prep', 'haseeb', 'tarun'] as const;
 export type PromptPageId = (typeof PROMPT_PAGE_IDS)[number];
 
 type PromptDefinition = {
-  id: string;
+  id: PromptPageId;
   label: string;
   purpose: string;
-  mode: 'generated' | 'evidence';
   instructions: string;
   application: string;
 };
@@ -19,7 +19,6 @@ const DEFINITIONS: PromptDefinition[] = [
     id: 'topics',
     label: 'Topics',
     purpose: 'Controls how claims are grouped into topics and how topic titles and context lines are written.',
-    mode: 'generated',
     application: 'New claims are filed with this instruction as sources finish processing. Preview it on a sample, then rebuild Topics to apply it to everything.',
     instructions: DEFAULT_TOPICS_INSTRUCTION,
   },
@@ -27,23 +26,20 @@ const DEFINITIONS: PromptDefinition[] = [
     id: 'analysis',
     label: 'Topic analysis',
     purpose: 'Controls how Hermes writes each topic\'s analysis page: the argument in outline, key quotes, what it means, what is contested, what to watch, and connections to other topics.',
-    mode: 'generated',
     application: 'Saved changes apply to the next analysis pages written. Write five samples first, then the rest; pages already written keep the instruction they were written with until they are rewritten.',
     instructions: DEFAULT_ANALYSIS_INSTRUCTION,
   },
   {
     id: 'timeline',
     label: 'Timeline',
-    purpose: 'Shows what happened and when, each event with the sources behind it.',
-    mode: 'evidence',
-    application: 'This view is evidence-only, so there is no prompt to edit.',
-    instructions: 'Preserve the stored date, what happened, why it matters, the context in which a source mentioned it, and the original supporting source. Keep uncertainty and date precision visible. Never invent reactions, chronology, or significance.',
+    purpose: 'Controls which events the site takes from your sources for the Timeline, and what goes together in one entry.',
+    application: 'Saved changes apply to the next sources read; sources read before can be read again. The site always checks every date against the words of the source, whatever is written here.',
+    instructions: DEFAULT_TIMELINE_INSTRUCTION,
   },
   {
     id: 'prep',
     label: 'Prep',
     purpose: 'Controls how Hermes turns selected evidence into a speaking preparation brief.',
-    mode: 'generated',
     application: 'Saved changes apply to the next brief Mark generates.',
     instructions: 'Lead with a concise answer to the exact question. Build a speakable thesis, explain the mechanism, and support it with distinct points rather than disconnected statistics. Include useful counterarguments and uncertainty. Keep every claim narrow enough to trace to the cited evidence.',
   },
@@ -51,7 +47,6 @@ const DEFINITIONS: PromptDefinition[] = [
     id: 'haseeb',
     label: 'Haseeb bot',
     purpose: 'Controls the editorial lens used with Haseeb creator reference material.',
-    mode: 'generated',
     application: 'Saved changes apply to the next Haseeb draft or revision.',
     instructions: 'Write with a direct, analytical, mechanism-first lens. Correct lazy consensus when the evidence supports it. Make each output feel native to its selected format and stop when the argument is complete. Use creator reference material for supported expression and framing, never for invented opinions or personal details.',
   },
@@ -59,13 +54,11 @@ const DEFINITIONS: PromptDefinition[] = [
     id: 'tarun',
     label: 'Tarun bot',
     purpose: 'Controls the editorial lens used with Tarun creator reference material.',
-    mode: 'generated',
     application: 'Saved changes apply to the next Tarun draft or revision.',
     instructions: 'Write with a calm, first-principles lens. Make incentives, power, legitimacy, constraints, and value capture explicit. Make each output feel native to its selected format and stop when the argument is complete. Use creator reference material for supported expression and framing, never for invented opinions or personal details.',
   },
 ];
 
-const EDITABLE = new Set<string>(PROMPT_PAGE_IDS);
 const MIN_LENGTH = 80;
 const MAX_LENGTH = 4_000;
 
@@ -94,12 +87,11 @@ function setting(pageId: string) {
 }
 
 function publicControl(item: PromptDefinition) {
-  const saved = item.mode === 'generated' ? setting(item.id) : undefined;
+  const saved = setting(item.id);
   return {
     id: item.id,
     label: item.label,
     purpose: item.purpose,
-    mode: item.mode,
     application: item.application,
     instructions: saved?.instructions ?? item.instructions,
     default_instructions: item.instructions,
@@ -123,8 +115,7 @@ export function getPageInstructions(pageId: PromptPageId) {
 }
 
 export function promptHistory(pageId: string, limit = 30) {
-  const item = definition(pageId);
-  if (item.mode !== 'generated') return [];
+  definition(pageId);
   const safeLimit = Math.max(1, Math.min(Number(limit) || 30, 100));
   return all(
     `SELECT page_id, revision, instructions, actor, action, created_at
@@ -139,10 +130,7 @@ function cleanInstructions(value: unknown) {
 }
 
 function validateInstructions(pageId: string, value: unknown) {
-  const item = definition(pageId);
-  if (item.mode !== 'generated' || !EDITABLE.has(pageId)) {
-    throw new PromptControlError('evidence_only', 'This page is evidence-only and has no generation prompt to edit.', 409);
-  }
+  definition(pageId);
   const instructions = cleanInstructions(value);
   if (instructions.length < MIN_LENGTH) {
     throw new PromptControlError('instructions_too_short', `Use at least ${MIN_LENGTH} characters so the instruction is specific enough.`);
@@ -181,11 +169,7 @@ export function savePromptControl(pageId: string, value: unknown, actor: string)
 }
 
 export function restorePromptControl(pageId: string, actor: string) {
-  const item = definition(pageId);
-  if (item.mode !== 'generated' || !EDITABLE.has(pageId)) {
-    throw new PromptControlError('evidence_only', 'This page is evidence-only and has no generation prompt to restore.', 409);
-  }
-  return writePrompt(pageId, item.instructions, actor, 'restore');
+  return writePrompt(pageId, definition(pageId).instructions, actor, 'restore');
 }
 
 export type TopicOrganizationItem = {

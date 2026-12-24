@@ -37,9 +37,10 @@ its 15 past sessions stay in the database.
 Topics refresh every 30 seconds and Timeline every minute while visible, and on focus.
 Successful source registration queues evidence extraction through native Hermes;
 received, processing, ready and failed states are shown separately. Timeline shows
-events with their actual date precision and leaves out what has no date. Neither
-the time a source was added nor the day it came out is ever substituted for an
-unknown date.
+events with their actual date precision and leaves out what has no date. The time
+a source was added is never used for one. The day it came out is used only to
+work out wording such as "last week", and for an estimate, marked as one, when a
+source reports something as news without saying the day.
 
 ## Run it
 
@@ -709,9 +710,10 @@ start without one.
   say when something older than about three months was said.
 - **Topic pages** show when each source came out and when each claim was said;
   the 30 and 90 day filters go by it.
-- **The Timeline** does not use release dates to place anything: it is for when
-  things happened (Mark, 23 December 2026). An event's window says when each of
-  its sources came out.
+- **The Timeline** is for when things happened (Mark, 23 December 2026), so no
+  source stands on it by the day it came out. That day only helps to work out when
+  an event happened (see "Timeline events"), and an event's window says when each
+  of its sources came out.
 
 `test/release-dates.test.ts` gives every source an upload date in 2031 and checks
 that no AI request and no page contains it.
@@ -726,12 +728,18 @@ read once more, only for what happened.
 - **Reading** (`timeline-reading.ts`, task `crypto_timeline` in the AI
   connection). A source goes in parts of up to 24,000 characters, with the day it
   came out and never the day it was added. For each event the AI gives a
-  headline, one or two sentences, a category, a weight from 1 to 3, the passage,
+  headline, up to three sentences, a category, a weight from 1 to 3, the passage,
   and the words that say when, copied from the source. A plan or forecast is not
   an event. Figures and names have to be in the source, allowing for numbers said
   in words and names a transcript misspells; an entry that fails a check is
   written once more and then left out. The legal page at the end of research
   firms' articles is not read.
+- **What to list** is Mark's to change: Control center, Timeline. The default asks
+  for a handful of events an hour, one entry for one story with its details in
+  the text, and passing mentions only of what the whole industry knows. It came
+  out of the first five episodes (24 December 2026), where one story had become up
+  to seven entries. What an event is, how it is written down and how its date is
+  checked are fixed in the code.
 - **Dates** (`event-timing.ts`). The AI proposes a date and the site checks it: it
   reads the same words, works out which days they can mean next to the release
   date, and refuses a date outside them. The date is cut to what the words
@@ -739,31 +747,44 @@ read once more, only for what happened.
   ~11), "last year" a year. A weekday is exact in writing and approximate in talk,
   which is recorded days before it comes out. Without a release date, only words
   that hold the year count.
+- **News without a day.** Shows go through the week's news without saying the day.
+  When the AI marks an event as that and no words date it, the site estimates it:
+  the AI's own guess if that falls in the three weeks before the source came out,
+  otherwise five days before a recording and two before an article. It is shown
+  as about that day, the event's window says it is an estimate, and any date a
+  source gives replaces it.
 - **What the AI knows.** For a widely reported event the AI may also give the day
   it knows from elsewhere. That is stored apart (`known`). It fills in what the
   sources leave open ("the sources say February 2025", then the day), the
   event's window says that it did, and it never replaces a date the sources give.
-  Where the two disagree, the event is listed in Control center for a look.
+  It replaces an estimate only when it falls in the weeks before the source came
+  out, because the AI can also remember an earlier event like it. Where the two
+  disagree, the event is listed in Control center for a look.
 - **One event, several sources.** New findings are compared with the events
   already there, 25 at a time. Only entries that share a name or wording and whose
   dates can match are offered to the AI, and only an offered match is taken. The
   date that is best supported wins: spelled out over counted back, an early source
-  over a late one, dates that agree over one that stands alone.
+  over a late one, dates that agree over one that stands alone. If it is only a
+  month or a year, a finer date that fits it is shown.
 - **The imported dates** come in as findings with the least say, because nothing
   records where they were from. An imported day that is only the day the item was
   captured counts as about that day.
 
 Control center's **Timeline** page has the panel: read the sources that are left
-(with an estimate of the cost from what the last ones used), stop, preview at
-`/timeline?preview=1`, and **Put them on the Timeline**. Until Mark does that,
-everyone sees the imported dates, and he can go back to them at any time. After
-it, the site reads new sources by itself, and reads one again when its release
-date changes. In an event's window he can change the date or take the event off;
-both survive later runs and can be undone. **Big events only** keeps those the
-whole industry knows (weight 3) or that three sources tell.
+(with an estimate of the cost from their length and what the last long run used),
+stop, preview at `/timeline?preview=1`, and **Put them on the Timeline**. Until Mark
+does that, everyone sees the imported dates, and he can go back to them at any
+time. After it, the site reads new sources by itself, and reads one again when its
+release date changes. After a change to the instruction the panel offers to read
+the earlier ones again; the site never does that by itself. In an event's window
+he can change the date or take the event off; both survive later runs, also when
+the event's only source is read again, and can be undone. **Big events only**
+keeps those the whole industry knows (weight 3) or that three sources tell. The
+search looks through every year.
 
 `generation_meta` holds `timeline.read.<source_id>` (what one source says
-happened, with the release date it was read with) and `timeline.events.v1` (which
+happened, with the release date, the rules and the instruction it was read with,
+and how often the AI had to correct an entry, by check) and `timeline.events.v1` (which
 findings are one event, and Mark's changes). `timeline.events.live` and
 `timeline.events.job` are in `app_settings`. No schema change, and no claim,
 imported date or source is changed. APIs: `GET /api/prompt-controls/timeline/events`,

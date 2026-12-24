@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, checkDate, coarsen, dateSpan, readTiming, type Precision } from '../src/event-timing.js';
+import { addDays, checkDate, coarsen, dateSpan, newsDate, readTiming, type Precision } from '../src/event-timing.js';
 
 const TODAY = '2026-12-23';
 /** Friday 2 October 2026 unless a case says otherwise. */
@@ -109,5 +109,25 @@ describe('checking a proposed date', () => {
     expect(dateSpan('2024-13', 'month')).toBeNull();
     expect(coarsen('2026-05-19', 'about', 'quarter')).toEqual({ date: '2026-Q2', precision: 'quarter' });
     expect(coarsen('2026-Q2', 'quarter', 'month')).toEqual({ date: '2026-Q2', precision: 'quarter' });
+  });
+});
+
+describe('news without a day', () => {
+  const about = (proposed: string | null, words: string[], released: string | null = '2026-10-02', written = false) => newsDate(proposed, words, { released, written });
+
+  it('is placed just before its source came out, or on the AI\'s own guess when that is near', () => {
+    expect(about(null, [])).toEqual({ date: '2026-09-27', precision: 'about' });
+    expect(about(null, [], '2026-10-02', true)).toEqual({ date: '2026-09-30', precision: 'about' });
+    expect(about('2026-09-24', ['a week of multiple hacks'])).toEqual({ date: '2026-09-24', precision: 'about' });
+    // A guess outside those weeks, or after the source came out, is not used.
+    for (const guess of ['2026-08-30', '2026-10-03', '2026-09', 'soon']) expect([guess, about(guess, [])]).toEqual([guess, { date: '2026-09-27', precision: 'about' }]);
+    // Known only to the month.
+    expect(about(null, [], '2026-10')).toEqual({ date: '2026-10', precision: 'month' });
+  });
+
+  it('is left alone when the words point elsewhere or nobody knows when the source came out', () => {
+    for (const words of [['last year'], ['back in March'], ['three months ago']]) expect([words, about(null, words)]).toEqual([words, null]);
+    expect(about(null, ['just'])).toEqual({ date: '2026-09-27', precision: 'about' });
+    for (const released of [null, '2026']) expect([released, about(null, [], released)]).toEqual([released, null]);
   });
 });

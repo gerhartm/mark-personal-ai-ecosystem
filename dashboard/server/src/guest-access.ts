@@ -234,11 +234,11 @@ export const guestTimeline = (payload: any) => ({
 });
 
 export const guestDossier = (dossier: any) => dossier && ({
-  ...pick(dossier, ['event', 'significance', 'so_what', 'watch', 'analysis_labeled', 'spelling', 'verified_at']),
+  ...pick(dossier, ['event', 'significance', 'so_what', 'watch', 'analysis_labeled', 'spelling', 'verified_at', 'found', 'dated']),
   evidence_quote: shortQuote(dossier.evidence_quote),
   reactions: dossier.reactions.map((row: any) => ({ ...pick(row, ['event_id', 'source_id', 'stance', 'line']), who: publicLabel(row.who) ?? 'Another source' })),
   sources: dossier.sources.map((row: any) => ({
-    ...pick(row, ['source_id', 'headline', 'kind', 'when', 'event_id']), outlet: publicLabel(row.outlet) ?? '', url: publicUrl(row.url),
+    ...pick(row, ['source_id', 'headline', 'kind', 'when', 'event_id']), outlet: publicLabel(row.outlet) ?? '', url: publicUrl(row.url), ...(row.passage ? { passage: shortQuote(row.passage) } : {}),
   })),
 });
 

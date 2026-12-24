@@ -159,8 +159,9 @@ function SourceForGuest({ data }: { data: any }) {
 }
 
 /**
- * When this source came out, for Mark to add or correct. Analysis pages, Ask,
- * Prep and the Timeline date its claims by this, never by the day it was added.
+ * When this source came out, for Mark to add or correct. Analysis pages, Ask
+ * and Prep date its claims by this, and the Timeline counts "last week" back
+ * from it; nothing uses the day it was added.
  */
 function ReleaseDate({ source, onSaved }: { source: any; onSaved: () => void }) {
   const [editing, setEditing] = useState(false);
@@ -185,7 +186,7 @@ function ReleaseDate({ source, onSaved }: { source: any; onSaved: () => void }) 
   if (!editing) return <div className="utility-actions" data-testid="release-date">
     <p className="utility-muted">{source.released_on
       ? <>Came out {formatDate(source.released_on)}{source.released_via && source.released_via !== 'Mark' ? <> · from {source.released_url ? <a href={source.released_url} target="_blank" rel="noreferrer">{source.released_via}</a> : source.released_via}</> : ''}.</>
-      : 'No release date yet, so its claims have no date in analysis pages or on the Timeline.'}</p>
+      : 'No release date yet, so analysis pages can\'t date its claims, and the Timeline can\'t place what it dates with words like "last week".'}</p>
     <button type="button" onClick={() => { setValue(source.released_on ?? ''); setEditing(true); }}>{source.released_on ? 'Change date' : 'Add date'}</button>
   </div>;
   return <form className="utility-panel" data-testid="release-date-form" onSubmit={(event) => { event.preventDefault(); void save(value); }}>

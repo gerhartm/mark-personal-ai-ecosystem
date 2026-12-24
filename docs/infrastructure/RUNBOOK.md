@@ -900,6 +900,24 @@ helper's pre-release backup is only for an explicitly required data rollback.
 The dates themselves are data, not part of a release. They are saved through
 `PUT /api/sources/release-dates`, and the audit log keeps each earlier value.
 
+### Timeline events
+
+The events found in the sources (dashboard README, "Timeline events") need no
+schema change. They are rows in `generation_meta` (`timeline.read.<source_id>` and
+`timeline.events.v1`) and two keys in `app_settings` (`timeline.events.live` and
+`timeline.events.job`). Claims, sources and the imported dates are not changed.
+
+- Back to the imported dates: Control center, Timeline, **Go back to the imported
+  dates**. It takes effect at once, for guests too. What was found is kept, and the
+  site stops reading new sources for events by itself.
+- Going back a release: earlier code ignores these keys and shows the imported
+  dates. If the release before it already has migration 012, `operator revert`
+  works. If this branch is released together with migration 012, the rule in the
+  section above applies.
+- Load the release dates before the first reading. Without one, the site cannot
+  place wording such as "last week"; a source is read again when its date is
+  added later.
+
 # Cloudflare domain change gate
 
 `intel.forkedbrain.fyi` is the live legacy Crypto Intelligence endpoint on the old VPS. Treat its DNS record, `crypto-intel` tunnel, public-hostname route, and connector as protected production state.

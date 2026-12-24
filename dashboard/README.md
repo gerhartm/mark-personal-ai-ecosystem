@@ -15,7 +15,8 @@ primary screens are:
   and a one-line context. Venture adds a funding-rounds table built only from
   names and amounts written in the stored claims.
 - **Timeline:** what happened and when, in the uniform category and date view
-  Mark designed: each event on the date its evidence gives.
+  Mark designed: each event on the date its sources give (see "Timeline
+  events").
 - **Prep:** readable theses, supporting points, evidence, counterarguments, and
   source context generated from a question and selected corpus topics.
 - **Haseeb bot** and **Tarun bot:** Mark's own tweets and blog posts with
@@ -35,10 +36,10 @@ its 15 past sessions stay in the database.
 
 Topics refresh every 30 seconds and Timeline every minute while visible, and on focus.
 Successful source registration queues evidence extraction through native Hermes;
-received, processing, ready and failed states are shown separately. Timeline uses
-supported event dates with their actual precision and leaves out claims without
-one; those are in Topics and on their source's page. Neither the time a source
-was added nor the day it came out is ever substituted for an unknown date.
+received, processing, ready and failed states are shown separately. Timeline shows
+events with their actual date precision and leaves out what has no date. Neither
+the time a source was added nor the day it came out is ever substituted for an
+unknown date.
 
 ## Run it
 
@@ -707,6 +708,69 @@ start without one.
 `test/release-dates.test.ts` gives every source an upload date in 2031 and checks
 that no AI request and no page contains it.
 
+### Timeline events
+
+Added 23 December 2026 at Mark's request. He uses the Timeline to see and look up
+when things happened, and it held only the original import: claims hold arguments
+as much as events, and none the site extracted carries a date. So each source is
+read once more, only for what happened.
+
+- **Reading** (`timeline-reading.ts`, task `crypto_timeline` in the AI
+  connection). A source goes in parts of up to 24,000 characters, with the day it
+  came out and never the day it was added. For each event the AI gives a
+  headline, one or two sentences, a category, a weight from 1 to 3, the passage,
+  and the words that say when, copied from the source. A plan or forecast is not
+  an event. Figures and names have to be in the source, allowing for numbers said
+  in words and names a transcript misspells; an entry that fails a check is
+  written once more and then left out. The legal page at the end of research
+  firms' articles is not read.
+- **Dates** (`event-timing.ts`). The AI proposes a date and the site checks it: it
+  reads the same words, works out which days they can mean next to the release
+  date, and refuses a date outside them. The date is cut to what the words
+  support. "On February 11" gives a day, "late last week" about a day (shown as
+  ~11), "last year" a year. A weekday is exact in writing and approximate in talk,
+  which is recorded days before it comes out. Without a release date, only words
+  that hold the year count.
+- **What the AI knows.** For a widely reported event the AI may also give the day
+  it knows from elsewhere. That is stored apart (`known`). It fills in what the
+  sources leave open ("the sources say February 2025", then the day), the
+  event's window says that it did, and it never replaces a date the sources give.
+  Where the two disagree, the event is listed in Control center for a look.
+- **One event, several sources.** New findings are compared with the events
+  already there, 25 at a time. Only entries that share a name or wording and whose
+  dates can match are offered to the AI, and only an offered match is taken. The
+  date that is best supported wins: spelled out over counted back, an early source
+  over a late one, dates that agree over one that stands alone.
+- **The imported dates** come in as findings with the least say, because nothing
+  records where they were from. An imported day that is only the day the item was
+  captured counts as about that day.
+
+Control center's **Timeline** page has the panel: read the sources that are left
+(with an estimate of the cost from what the last ones used), stop, preview at
+`/timeline?preview=1`, and **Put them on the Timeline**. Until Mark does that,
+everyone sees the imported dates, and he can go back to them at any time. After
+it, the site reads new sources by itself, and reads one again when its release
+date changes. In an event's window he can change the date or take the event off;
+both survive later runs and can be undone. **Big events only** keeps those the
+whole industry knows (weight 3) or that three sources tell.
+
+`generation_meta` holds `timeline.read.<source_id>` (what one source says
+happened, with the release date it was read with) and `timeline.events.v1` (which
+findings are one event, and Mark's changes). `timeline.events.live` and
+`timeline.events.job` are in `app_settings`. No schema change, and no claim,
+imported date or source is changed. APIs: `GET /api/prompt-controls/timeline/events`,
+`POST .../read` with `{"mode":"all"}` or `{"mode":"list","sources":[...]}`,
+`POST .../stop`, `POST .../live` with `{"on":true}`, and `PATCH /api/timeline/:id`
+with `date` or `hidden`.
+
+A guest gets the events only after the switch, and each is built from the sources
+a guest may read: an event told only by a private one is not there, and the
+wording, date, passages and count of an event told by both come from the public
+ones.
+
+`test/event-timing.test.ts` checks the time words, and `test/timeline-events.test.ts`
+the rest, on made-up sources and with a stand-in for OpenAI.
+
 ### Analysis pages
 
 A topic with at least two claims can have an analysis page, shown above its
@@ -934,6 +998,7 @@ and Ask:
 | Claim extraction | `crypto_claims` | each part of every new source |
 | Topic sorting | `crypto_topics` | rebuilds, previews, Group waiting claims and filing |
 | Analysis pages | `crypto_analysis` | one call per topic page |
+| Timeline events | `crypto_timeline` | each part of every source once, and comparing what was found |
 | Haseeb and Tarun bots | `crypto_creators` | each draft, and its one correction if the checks fail |
 | Ask | `crypto_ask` | each answer on a topic page |
 
@@ -943,12 +1008,14 @@ ones were added on 16 December 2026, approved by Mark, so claim extraction can
 be compared on OpenAI's current models before the podcast backlog) and a
 reasoning level (low, medium or high), set in Control
 center's AI connection panel and stored as `ai.routes` in `app_settings`; every
-change is audited, and routes cannot change while a Topics or analysis job runs.
+change is audited, and routes cannot change while a Topics, analysis or Timeline job runs.
 The bots also have a second model, for the side-by-side page, stored as
 `ai.second` (see "Haseeb and Tarun bots").
 Topic sorting and analysis pages default to OpenAI direct with `gpt-6-astra` at
 high reasoning; the bots default to OpenAI direct with `gpt-6.2-astra` at medium
 reasoning and Ask at low reasoning, because a person waits for each answer.
+Timeline events default to OpenAI direct with `gpt-6.2-sol` at high reasoning
+(approved by Mark on 23 December 2026).
 Claim extraction defaults to Hermes, as before the panel had it: Hermes runs it
 on its main model, `gpt-5.6-sol` at high reasoning. A change
 applies from the next call, so a source that is part-way through when the route
@@ -965,7 +1032,7 @@ input that does not say it ends with a line asking for the JSON answer), and the
 every four seconds (every second for Ask, where a person is waiting; after a
 failed check, every four again) until it is done, then deletes the stored copy. There is no
 60-second window and no output-token cap. The site cancels a request that is
-still queued after 5 minutes, or unfinished after 15 minutes (claim extraction),
+still queued after 5 minutes, or unfinished after 15 minutes (claim extraction and Timeline events),
 25 minutes (Topics), 30 minutes (analysis pages), 5 minutes (bots) or 3 minutes
 (Ask); brief network errors while
 checking are tolerated. Failures are reported in the fixed wording above. A part
@@ -1206,13 +1273,13 @@ views exclude them.
 
 Events stand in the order they happened: by day, then those known only to the
 month. An event known only by its quarter or year is listed after the months, and
-counts in its year's bar but in no month's. A record can hold several dates, and
-each is an event of its own here. Claims without a date are not listed.
+counts in its year's bar but in no month's. An imported record can hold several
+dates, and each is an event of its own here. Claims without a date are not listed.
 
-All 55 records with a date come from the original import. None of the claims the
-site has extracted since then has one (checked 23 December 2026: 3,253 claims
-without a date, 152 of which name a year), so the Timeline still holds only what
-was imported.
+Until Mark puts the events found in the sources on the Timeline (see "Timeline
+events"), it holds 174 dates from 55 imported records. None of the claims the
+site has extracted has a date (checked 23 December 2026: 3,253 claims without
+one, 152 of which name a year).
 
 Events with no claims keep a label from the original eleven-label taxonomy after
 a Topics rebuild; the Timeline shows them under today's matching category

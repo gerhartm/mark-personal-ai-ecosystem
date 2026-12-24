@@ -76,6 +76,8 @@ import {
   retryReextraction, startReextraction, startReextractionWorker, switchReextraction, undoReextraction,
 } from './reextraction.js';
 import { FeedError, feedOverview, reconcileFeed, saveFeedSettings, setSkipped, startFeedWorker, startSend, tickOnSite } from './transcript-feed.js';
+import { queueTimelineRead, READ_LIST_LIMIT, startTimelineEventsWorker, stopTimelineRead, timelineEventsStatus, timelineJobBusy } from './timeline-events-job.js';
+import { editEvent, setTimelineLive, TimelineEventError } from './timeline-events.js';
 import { LIST_LIMIT, queueTopicAnalysis, startTopicAnalysisWorker, stopTopicAnalysis, topicAnalysisBusy, topicAnalysisStatus } from './topic-analysis-job.js';
 import { pageModels, TopicAnalysisError, useKeptAnalysis } from './topic-analysis.js';
 import { ReleaseDateError, setReleaseDate, setReleaseDates } from './release-dates.js';
@@ -669,8 +671,8 @@ app.put('/api/guest-access/sources/:id', async (req, reply) => {
 // Where the long AI jobs run: OpenAI directly or Hermes. The key itself is never sent to the browser.
 app.get('/api/ai/connection', async () => aiConnection());
 app.put('/api/ai/connection', async (req, reply) => {
-  if (topicJobsBusy() || topicAnalysisBusy()) {
-    return reply.code(409).send({ error: 'jobs_running', message: 'Wait for the running Topics or analysis job to finish before changing the AI connection.' });
+  if (topicJobsBusy() || topicAnalysisBusy() || timelineJobBusy()) {
+    return reply.code(409).send({ error: 'jobs_running', message: 'Wait for the running Topics, analysis or Timeline job to finish before changing the AI connection.' });
   }
   try {
     saveAiConnection(requestActor(req), req.body as { jobs?: unknown; second?: unknown } | undefined);
@@ -849,6 +851,46 @@ app.post('/api/topics/:tag/analysis/use-kept', async (req, reply) => {
     return reply.code(500).send({ error: 'version_failed', message: 'The other version could not be used. Nothing was changed.' });
   }
 });
+/* What happened, found in the sources (timeline-events.ts): reading, putting it on the Timeline, and Mark's changes to an event. */
+app.get('/api/prompt-controls/timeline/events', async () => timelineEventsStatus());
+app.post('/api/prompt-controls/timeline/read', async (req, reply) => {
+  const actor = requestActor(req);
+  const body = (req.body ?? {}) as { mode?: unknown; sources?: unknown };
+  if (body.mode !== 'all' && body.mode !== 'list') return reply.code(400).send({ error: 'invalid_mode', message: 'Choose all or list.' });
+  const named = body.mode === 'list' && Array.isArray(body.sources) ? [...new Set(body.sources.map(String))] : [];
+  if (body.mode === 'list') {
+    if (!named.length || named.length > READ_LIST_LIMIT) return reply.code(400).send({ error: 'invalid_sources', message: `Name 1 to ${READ_LIST_LIMIT} sources to read.` });
+    const missing = named.filter((id) => !t.getSource(id));
+    if (missing.length) return reply.code(400).send({ error: 'invalid_sources', message: `${missing.length} of those sources are not on the site.` });
+  }
+  const remote = String(req.headers['cf-connecting-ip'] ?? req.ip);
+  if (isStudioRateLimited(`${actor}:${remote}`)) return reply.code(429).send({ error: 'rate_limited', message: 'Please wait before starting again.' });
+  if (timelineJobBusy()) return reply.code(409).send({ error: 'timeline_running', message: 'Sources are being read already. Wait for that to finish, or stop it.' });
+  queueTimelineRead(actor, body.mode, body.mode === 'list' ? named : undefined);
+  return reply.code(202).send(timelineEventsStatus());
+});
+app.post('/api/prompt-controls/timeline/stop', async (req) => {
+  stopTimelineRead(requestActor(req));
+  return timelineEventsStatus();
+});
+app.post('/api/prompt-controls/timeline/live', async (req, reply) => {
+  const on = (req.body as { on?: unknown } | undefined)?.on;
+  if (typeof on !== 'boolean') return reply.code(400).send({ error: 'invalid_choice', message: 'Say whether the Timeline should show these events.' });
+  if (on && !timelineEventsStatus().events.dated) return reply.code(409).send({ error: 'no_events', message: 'No events have been found yet. Read some sources first.' });
+  setTimelineLive(requestActor(req), on);
+  forgetGuestView();
+  return timelineEventsStatus();
+});
+app.patch('/api/timeline/:id', async (req, reply) => {
+  try {
+    const event = editEvent(requestActor(req), (req.params as { id: string }).id, (req.body ?? {}) as { date?: unknown; hidden?: unknown });
+    forgetGuestView();
+    return event;
+  } catch (error) {
+    if (error instanceof TimelineEventError) return reply.code(error.status).send({ error: error.code, message: error.message });
+    return reply.code(500).send({ error: 'event_failed', message: 'The event could not be changed.' });
+  }
+});
 const topicsBusy = () => ['queued', 'running'].includes(topicRebuildStatus().status) || topicWaitingBusy() || topicMergeBusy() || titleRefreshBusy();
 app.get('/api/prompt-controls/topics/tidy', async () => tidySummary());
 app.post('/api/prompt-controls/topics/tidy', async (req, reply) => {
@@ -922,7 +964,7 @@ app.get('/api/ask/history', async (req) => {
 
 app.get('/api/timeline', async (req) => {
   const q = req.query as Record<string, string>;
-  return t.timeline(q.from, q.to);
+  return t.timeline(q.from, q.to, undefined, q.preview === '1');
 });
 
 app.get('/api/timeline/:id/dossier', async (req, reply) => {
@@ -1426,6 +1468,7 @@ if (process.env.NODE_ENV !== 'test') {
   startReextractionWorker();
   startFeedWorker();
   startTopicAnalysisWorker({ hermesInUse: topicFilingRunning });
+  startTimelineEventsWorker();
   startTopicFilingWorker();
   console.log(`Crypto Intelligence backend on http://${HOST}:${PORT}`);
   console.log(`  media archive: ${MEDIA_ROOT ? 'mounted' : 'not mounted (degraded, documented)'}`);

@@ -12,6 +12,7 @@ import { activeOrganizationV2, listTopicsV2, topicsForGuest, type ReadableByGues
 import { analysisView, keptAnalysis, pageModels } from './topic-analysis.js';
 import { eventEditorial, notReplaced, replacedAt, RESEARCH_EVENT } from './editorial-store.js';
 import { repeats } from './editorial.js';
+import { eventDossier, eventPins, timelineLive } from './timeline-events.js';
 
 /* ------------------------------------------------------------------ */
 /* filters                                                             */
@@ -291,7 +292,19 @@ function guestMentions(guest: ReadableByGuest) {
   return (eventId: string, sourceId: string) => new Set([sourceId, ...(linked.get(eventId) ?? [])]).size;
 }
 
-export function timeline(from?: string, to?: string, guest?: ReadableByGuest) {
+/**
+ * What happened, by date. Once Mark has switched it over, these are the events
+ * found in the sources (timeline-events.ts); until then, the dates of the
+ * original import. preview shows him the first before he does.
+ */
+export function timeline(from?: string, to?: string, guest?: ReadableByGuest, preview = false) {
+  if (timelineLive().on || (preview && !guest)) {
+    const found = eventPins(guest).filter((pin) => (!from || pin.span_end >= from) && (!to || pin.sort_key <= to));
+    return {
+      pins: found as any[], captures: [] as any[], found: true, event_count: found.length,
+      bounds: { min: found.map((pin) => pin.sort_key).sort()[0] ?? null, max: found.map((pin) => pin.span_end).sort().at(-1) ?? null },
+    };
+  }
   const p: any[] = [];
   let clause = `WHERE ${RESEARCH_EVENT}`;
   if (from || to) {
@@ -373,6 +386,10 @@ function dossierParagraph(value: unknown, limit = 420) {
  * model to invent reactions, sources, or follow-up claims.
  */
 export function timelineDossier(id: string, guest?: ReadableByGuest): any {
+  if (id.startsWith('event_')) {
+    const found = guest && !timelineLive().on ? null : eventDossier(id, guest);
+    return guest && found?.event.hidden ? null : found;
+  }
   const editorial = eventEditorial(id);
   if (editorial?.kind === 'source_metadata') return null;
   if (editorial?.kind === 'duplicate' && editorial.related_event_id && editorial.related_event_id !== id) return timelineDossier(editorial.related_event_id, guest);

@@ -32,6 +32,8 @@ The Crypto dashboard now follows Mark's accepted evidence-first Lovable informat
 
 **Release dates, 23 December 2026 (approved by Mark).** The Crypto site now keeps the day each source came out (`sources.released_on`, schema migration 012) apart from the day it was added, and no AI job or page uses the second in place of the first. The Timeline holds only what happened, in date order, and a topic page can be written again by Sol or Astra with the earlier version kept beside it. No new outside connection: the first dates were looked up by hand and loaded through the site. Details: dashboard README, "When a source came out"; review and rollback in the RUNBOOK.
 
+**Timeline events, 23 December 2026 (approved by Mark).** The Crypto site can read each source once more for what happened, on its own OpenAI key and the route in its AI connection (`crypto_timeline`, `gpt-6.2-sol`), and build the Timeline from that. The Timeline keeps the imported dates until Mark switches it over, and can go back. No schema change and no new outside connection. Details: dashboard README, "Timeline events".
+
 ## Documents
 
 - [Build log](./BUILD-LOG.md) — chronological record of every change made so far.

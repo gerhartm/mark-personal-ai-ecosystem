@@ -97,7 +97,7 @@ beforeEach(() => {
 describe('claim extraction route', () => {
   it('stays on Hermes until a model is chosen', async () => {
     expect(ai.aiRoutes().crypto_claims).toEqual({ via: 'hermes', model: 'gpt-5.6-sol', reasoning: 'high' });
-    expect(ai.aiConnection().jobs.map((job) => job.task)).toEqual(['crypto_claims', 'crypto_topics', 'crypto_analysis', 'crypto_creators', 'crypto_ask']);
+    expect(ai.aiConnection().jobs.map((job) => job.task)).toEqual(['crypto_claims', 'crypto_topics', 'crypto_analysis', 'crypto_timeline', 'crypto_creators', 'crypto_ask']);
     await processor.extractChunk('A short passage about lending markets that is long enough to quote.', 'Episode');
     expect(hermes.tasks).toEqual(['crypto_claims']);
     expect(openai.requests).toEqual([]);

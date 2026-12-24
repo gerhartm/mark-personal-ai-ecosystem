@@ -65,6 +65,7 @@ export const AI_JOBS = [
   { task: 'crypto_claims', label: 'Claim extraction', detail: 'Pulling claims out of each new source, part by part' },
   { task: 'crypto_topics', label: 'Topic sorting', detail: 'Filing new claims, grouping waiting claims, rebuilds and previews' },
   { task: 'crypto_analysis', label: 'Analysis pages', detail: 'One call per topic page' },
+  { task: 'crypto_timeline', label: 'Timeline events', detail: 'Finding what happened in each source, and when' },
   { task: 'crypto_creators', label: 'Haseeb and Tarun bots', detail: 'Your posts with their lines and opinions from every episode they speak on' },
   { task: 'crypto_ask', label: 'Ask', detail: 'Answers to questions asked from a topic page' },
 ] as const;
@@ -98,6 +99,8 @@ const DEFAULT_ROUTE: AiRoute = { via: 'openai', model: 'gpt-6-astra', reasoning:
  */
 const DEFAULT_ROUTES: Partial<Record<AiTask, AiRoute>> = {
   crypto_claims: { via: 'hermes', model: 'gpt-5.6-sol', reasoning: 'high' },
+  // Sol, 23 Dec 2026 (approved by Mark): one long reading job over every source.
+  crypto_timeline: { via: 'openai', model: 'gpt-6.2-sol', reasoning: 'high' },
   // The bots moved off Hermes on 18 Dec 2026 (approved by Mark); a person waits for these, so medium reasoning.
   crypto_creators: { via: 'openai', model: 'gpt-6.2-astra', reasoning: 'medium' },
   // Ask moved off Hermes on 18 Dec 2026 (approved by Mark); answers should come back quickly.
@@ -122,7 +125,7 @@ const USAGE_DAYS = 30;
 
 /** Waiting between checks on a background answer, the longest an answer may stay queued, and per-job time limits. */
 export const openAITiming = { pollMs: 4_000, queuedLimitMs: 5 * 60_000, httpTimeoutMs: 60_000 };
-const OPENAI_TIME_LIMIT: Record<string, number> = { crypto_claims: 15 * 60_000, crypto_topics: 25 * 60_000, crypto_analysis: 30 * 60_000, crypto_creators: 5 * 60_000, crypto_ask: 3 * 60_000 };
+const OPENAI_TIME_LIMIT: Record<string, number> = { crypto_claims: 15 * 60_000, crypto_topics: 25 * 60_000, crypto_analysis: 30 * 60_000, crypto_timeline: 15 * 60_000, crypto_creators: 5 * 60_000, crypto_ask: 3 * 60_000 };
 /** Jobs a person waits on, checked every second instead of every four, so an answer shows soon after it is ready (Ask, 18 Dec 2026, approved by Mark). */
 const QUICK_POLL_MS: Record<string, number> = { crypto_ask: 1_000 };
 
@@ -303,6 +306,13 @@ function recordUsage(task: string, entry: { ok: boolean; via: string; model?: st
   job.last = { at: new Date().toISOString(), ok: entry.ok, via: entry.via, model: entry.model, seconds: Math.round(entry.seconds), ...(entry.ok ? {} : { error: failureLabel(entry.error) }) };
   usage[task] = job;
   run('INSERT OR REPLACE INTO app_settings(key,value) VALUES (?,?)', USAGE_KEY, JSON.stringify(usage));
+}
+
+/** A job's calls and tokens over the days kept, so a run can say what it used. */
+export function taskTotals(task: AiTask) {
+  const days = Object.values(readUsage()[task]?.days ?? {});
+  const sum = (field: keyof DayUsage) => days.reduce((total, day) => total + (day[field] ?? 0), 0);
+  return { calls: sum('calls'), input: sum('input'), output: sum('output') };
 }
 
 /** Each job's route, what it will actually use, and its calls and tokens over the last seven days. */

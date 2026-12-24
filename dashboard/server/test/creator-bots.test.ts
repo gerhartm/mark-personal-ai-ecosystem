@@ -112,16 +112,16 @@ describe('Chopping Block material', () => {
   it('keeps only the creator\'s passages and drops an episode stored twice', () => {
     const long = '[Haseeb]\n' + 'Perp venues compete on distribution, not on matching engines, and the fee switch shows who owns the user. '.repeat(3);
     const episodes: Episode[] = [
-      { source_id: 'a', title: 'Episode A', captured_at: '2026-12-01', content: long },
-      { source_id: 'b', title: 'Episode A.docx', captured_at: '2026-12-02', content: long },
-      { source_id: 'c', title: 'Episode C', captured_at: '2026-12-03', content: '[Tarun]\n' + 'Governance is a legitimacy problem before it is a voting problem, and every token vote shows it. '.repeat(3) },
+      { source_id: 'a', title: 'Episode A', said: '2026-12-01', content: long },
+      { source_id: 'b', title: 'Episode A.docx', said: '2026-12-02', content: long },
+      { source_id: 'c', title: 'Episode C', said: '2026-12-03', content: '[Tarun]\n' + 'Governance is a legitimacy problem before it is a voting problem, and every token vote shows it. '.repeat(3) },
     ];
     expect(material.creatorPassages(episodes, 'Haseeb').map((passage) => passage.source_id)).toEqual(['a']);
     expect(material.creatorPassages(episodes, 'Tarun').map((passage) => passage.source_id)).toEqual(['c']);
   });
 
   it('chooses the best matches first, at most three per episode, then fills with recent episodes', () => {
-    const passage = (source_id: string, captured_at: string, text: string): Passage => ({ source_id, title: source_id, captured_at, text });
+    const passage = (source_id: string, said: string, text: string): Passage => ({ source_id, title: source_id, said, text });
     const filler = ' This is the rest of what he said on the show, at enough length to count as a substantial passage of his voice.'.repeat(4);
     const passages = [
       ...Array.from({ length: 5 }, (_, n) => passage('match', '2026-01-01', `Stablecoin yield ${n} is a distribution fight.${filler}`)),
@@ -138,10 +138,10 @@ describe('Chopping Block material', () => {
     const quick = ['[Tom]', 'Is the fee switch bullish for holders?', '', '[Haseeb]', 'Only if you think a fee switch is a business model rather than a tax.', '',
       '[Tarun]', 'It is a tax on the makers who were being subsidized all along, to be honest.', '', '[Haseeb]', 'Yeah, totally.', '',
       '[Tom]', 'Okay, moving on to the next story.', '', '[Haseeb]', 'And yes, the guest showed up on time.'].join('\n');
-    const remarks = material.creatorRemarks([{ source_id: 'q', title: 'Quick', captured_at: '2026-12-01', content: quick }], 'Haseeb');
+    const remarks = material.creatorRemarks([{ source_id: 'q', title: 'Quick', said: '2026-12-01', content: quick }], 'Haseeb');
     expect(remarks.map((remark) => remark.text)).toEqual(['Only if you think a fee switch is a business model rather than a tax.']);
     expect(remarks[0].in_reply_to).toBe('Is the fee switch bullish for holders?');
-    expect(material.creatorRemarks([{ source_id: 'q', title: 'Quick', captured_at: '2026-12-01', content: quick }], 'Tarun').map((remark) => remark.text))
+    expect(material.creatorRemarks([{ source_id: 'q', title: 'Quick', said: '2026-12-01', content: quick }], 'Tarun').map((remark) => remark.text))
       .toEqual(['It is a tax on the makers who were being subsidized all along, to be honest.']);
   });
 
@@ -155,13 +155,13 @@ describe('Chopping Block material', () => {
       '[Haseeb]', 'A foundation that owns the brand is not the same thing as a DAO that owns it.', '',
       '[Tom]', 'Fair enough, on to the next story then.', '',
       '[Haseeb]', `Welcome to The Chopping Block. ${'Every token with two owners ends up as a fight about which owner the users actually trust with the money. '.repeat(2)}`].join('\n');
-    const episode = [{ source_id: 's', title: 'Show', captured_at: '2026-12-01', content: show }];
+    const episode = [{ source_id: 's', title: 'Show', said: '2026-12-01', content: show }];
     expect(material.creatorRemarks(episode, 'Haseeb')).toEqual([expect.objectContaining({ text: 'A foundation that owns the brand is not the same thing as a DAO that owns it.', in_reply_to: 'It was brewing for years before anyone noticed it.' })]);
     expect(material.creatorPassages(episode, 'Haseeb').map((passage) => passage.text)).toEqual(['Every token with two owners ends up as a fight about which owner the users actually trust with the money. Every token with two owners ends up as a fight about which owner the users actually trust with the money.']);
   });
 
   it('chooses remarks that match first, then those from the episodes that discussed the subject', () => {
-    const remark = (source_id: string, text: string): Remark => ({ source_id, title: source_id, captured_at: '2026-01-01', text });
+    const remark = (source_id: string, text: string): Remark => ({ source_id, title: source_id, said: '2026-01-01', text });
     const remarks = [
       remark('elsewhere', 'Stablecoins are just narrow banks with better marketing departments.'),
       remark('match', 'Restaking is leverage with extra steps and a nicer logo on top.'),
@@ -216,7 +216,7 @@ describe('Haseeb and Tarun drafts', () => {
   });
 
   it('accepts marks only when their span is in the post and his view or words rest on his exact words', () => {
-    const voice = { id: SOURCE, kind: 'source', context_role: 'creator_voice', title: 'Zorblax Week', captured_at: '', speaker: 'Haseeb Qureshi',
+    const voice = { id: SOURCE, kind: 'source', context_role: 'creator_voice', title: 'Zorblax Week', said: '', speaker: 'Haseeb Qureshi',
       passages: [PASSAGE], remarks: [{ text: REMARK, in_reply_to: 'Is that bullish for the token?' }] } as any;
     const claim = { id: 'event-claim-1', kind: 'event', context_role: 'show_claim', summary: 'Zorblax clears 40% of the volume.' } as any;
     const tweet = 'Zorblax turning on its fee switch is a distribution story. The venue that owns the user keeps the margin; it clears 40% of the volume.';

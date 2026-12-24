@@ -9,9 +9,10 @@ import { all, one, db } from './db.js';
 import { buildSourceBrief, eventPresentation } from './presentation.js';
 import { activeTopicOrganization } from './prompt-controls.js';
 import { activeOrganizationV2, listTopicsV2, topicsForGuest, type ReadableByGuest } from './topic-organization.js';
-import { analysisView } from './topic-analysis.js';
+import { analysisView, keptAnalysis, pageModels } from './topic-analysis.js';
 import { eventEditorial, notReplaced, replacedAt, RESEARCH_EVENT } from './editorial-store.js';
 import { repeats } from './editorial.js';
+import { eventDossier, eventPins, timelineLive } from './timeline-events.js';
 
 /* ------------------------------------------------------------------ */
 /* filters                                                             */
@@ -40,8 +41,10 @@ const SORTS: Record<string, string> = {
   significance: 'e.significance DESC, subject_date DESC, e.id ASC',
 };
 
-/** Event dates remain separate from capture timestamps, including undated records. */
+/** Event dates remain separate from capture timestamps, including undated records, and from when a source came out. */
 const SUBJECT_DATE = `(SELECT MIN(d.sort_key) FROM event_dates d WHERE d.event_id = e.id)`;
+/** The same date as precisely as the passage gives it: a month stays a month. */
+const ABOUT_DATE = `(SELECT d.date FROM event_dates d WHERE d.event_id = e.id ORDER BY d.sort_key, d.position LIMIT 1)`;
 
 /** Distinct retained sources connected to an event, including its own source. */
 const REFERENCE_COUNT = `(SELECT count(DISTINCT linked.source_id) FROM (
@@ -175,7 +178,9 @@ export function ftsQuery(input: string) {
 
 export function getEvent(id: string) {
   const event = one(
-    `SELECT e.*, ${SUBJECT_DATE} AS subject_date FROM events e WHERE e.id = ?`,
+    `SELECT e.*, ${SUBJECT_DATE} AS subject_date, ${ABOUT_DATE} AS about_on,
+            (SELECT s.released_on FROM sources s WHERE s.source_id = e.source_id) AS said_on
+       FROM events e WHERE e.id = ?`,
     id,
   );
   if (!event) return null;
@@ -287,7 +292,19 @@ function guestMentions(guest: ReadableByGuest) {
   return (eventId: string, sourceId: string) => new Set([sourceId, ...(linked.get(eventId) ?? [])]).size;
 }
 
-export function timeline(from?: string, to?: string, guest?: ReadableByGuest) {
+/**
+ * What happened, by date. Once Mark has switched it over, these are the events
+ * found in the sources (timeline-events.ts); until then, the dates of the
+ * original import. preview shows him the first before he does.
+ */
+export function timeline(from?: string, to?: string, guest?: ReadableByGuest, preview = false) {
+  if (timelineLive().on || (preview && !guest)) {
+    const found = eventPins(guest).filter((pin) => (!from || pin.span_end >= from) && (!to || pin.sort_key <= to));
+    return {
+      pins: found as any[], captures: [] as any[], found: true, event_count: found.length,
+      bounds: { min: found.map((pin) => pin.sort_key).sort()[0] ?? null, max: found.map((pin) => pin.span_end).sort().at(-1) ?? null },
+    };
+  }
   const p: any[] = [];
   let clause = `WHERE ${RESEARCH_EVENT}`;
   if (from || to) {
@@ -322,14 +339,6 @@ export function timeline(from?: string, to?: string, guest?: ReadableByGuest) {
   const bounds = one<{ min: string; max: string }>(
     `SELECT min(sort_key) AS min, max(span_end) AS max FROM event_dates d JOIN events e ON e.id=d.event_id WHERE ${RESEARCH_EVENT}`,
   )!;
-  const undated = all(`SELECT e.id AS event_id,e.summary,e.primary_category,e.source_id,e.significance,
-    ${REFERENCE_COUNT} AS reference_count,
-    COALESCE((SELECT headline FROM event_editorial ed WHERE ed.event_id=e.id AND ed.kind='research'),e.summary) AS label,
-    s.title AS source_title,s.source_url,s.captured_at,
-    (SELECT quote FROM event_evidence proof WHERE proof.event_id=e.id) AS evidence_quote
-    FROM events e JOIN sources s ON s.source_id=e.source_id
-    WHERE ${RESEARCH_EVENT} AND NOT EXISTS(SELECT 1 FROM event_dates d WHERE d.event_id=e.id)
-    ORDER BY s.captured_at DESC,e.id`);
   if (guest) {
     // A guest's Timeline holds only the claims a guest may read; its range and mention counts follow what is left.
     const shown = (row: any) => guest.events.has(row.event_id);
@@ -337,12 +346,12 @@ export function timeline(from?: string, to?: string, guest?: ReadableByGuest) {
     const counted = (row: any) => ({ ...row, reference_count: mentions(row.event_id, row.source_id) });
     const guestPins = pins.filter(shown).map(counted);
     return {
-      pins: guestPins, captures: captures.filter((row) => guest.events.has(row.id)), undated: undated.filter(shown).map(counted),
+      pins: guestPins, captures: captures.filter((row) => guest.events.has(row.id)),
       bounds: { min: guestPins.map((pin) => pin.sort_key).filter(Boolean).sort()[0] ?? null, max: guestPins.map((pin) => pin.span_end).filter(Boolean).sort().at(-1) ?? null },
       event_count: new Set(guestPins.map((pin) => pin.event_id)).size,
     };
   }
-  return { pins, captures, bounds, undated, event_count: new Set(pins.map((pin) => pin.event_id)).size };
+  return { pins, captures, bounds, event_count: new Set(pins.map((pin) => pin.event_id)).size };
 }
 
 function dossierParagraph(value: unknown, limit = 420) {
@@ -377,6 +386,10 @@ function dossierParagraph(value: unknown, limit = 420) {
  * model to invent reactions, sources, or follow-up claims.
  */
 export function timelineDossier(id: string, guest?: ReadableByGuest): any {
+  if (id.startsWith('event_')) {
+    const found = guest && !timelineLive().on ? null : eventDossier(id, guest);
+    return guest && found?.event.hidden ? null : found;
+  }
   const editorial = eventEditorial(id);
   if (editorial?.kind === 'source_metadata') return null;
   if (editorial?.kind === 'duplicate' && editorial.related_event_id && editorial.related_event_id !== id) return timelineDossier(editorial.related_event_id, guest);
@@ -411,7 +424,7 @@ export function timelineDossier(id: string, guest?: ReadableByGuest): any {
      SELECT e.id, e.summary, e.primary_category, e.significance,
             ${SUBJECT_DATE} AS subject_date,
             e.source_id, s.title AS source_title, s.source_label,
-            s.source_type, s.source_channel, s.source_url, s.captured_at,
+            s.source_type, s.source_channel, s.source_url, s.released_on,
             (SELECT i.text FROM event_insights i
               WHERE i.event_id = e.id ORDER BY i.position LIMIT 1) AS insight
        FROM related_ids r
@@ -431,7 +444,7 @@ export function timelineDossier(id: string, guest?: ReadableByGuest): any {
           headline: source.title,
           outlet: source.source_label || source.source_channel || source.source_type,
           kind: source.source_type || event.source_type || 'source',
-          when: source.captured_at,
+          when: source.released_on ?? null,
           url: source.source_url || event.source_url || null,
           event_id: event.id,
         }
@@ -441,7 +454,7 @@ export function timelineDossier(id: string, guest?: ReadableByGuest): any {
       headline: row.source_title,
       outlet: row.source_label || row.source_channel || row.source_type,
       kind: row.source_type || 'source',
-      when: row.captured_at,
+      when: row.released_on ?? null,
       url: row.source_url || null,
       event_id: row.id,
     })),
@@ -714,11 +727,19 @@ export function listTopics(limit?: number, selected?: string, guest?: ReadableBy
     if (!selected) return limit == null ? payload.topics : payload.topics.slice(0, Math.max(1, limit));
     if (payload) {
       const topic = organizedV2.topics.find((item) => item.key === selected);
-      payload.analysis = topic ? analysisView(topic, organizedV2, payload.claims.map((claim: any) => `${claim.event_id}:${claim.position}`)) : null;
+      const refs = payload.claims.map((claim: any) => `${claim.event_id}:${claim.position}`);
+      payload.analysis = topic ? analysisView(topic, organizedV2, refs) : null;
+      if (!guest && topic) {
+        // The version another model wrote, for Mark to compare, and the models he can have the page written by.
+        const kept = keptAnalysis(topic.key);
+        payload.analysis_kept = kept ? analysisView(topic, organizedV2, refs, kept) : null;
+        payload.page_models = pageModels();
+      }
       if (guest && payload.analysis) {
-        // An analysis can rest on claims that have since left its topic, and link to topics a guest cannot open.
+        // An analysis can rest on claims that have since left its topic, and link to topics a guest cannot open. One from before
+        // the site had release dates gives upload dates as the day things were said, so a guest waits until it is written again.
         const open = new Set(topicsForGuest(organizedV2, guest).map((item) => item.key));
-        const readable = payload.analysis.claims.every((ref: string) => guest.events.has(ref.slice(0, ref.lastIndexOf(':'))));
+        const readable = Boolean(payload.analysis.said) && payload.analysis.claims.every((ref: string) => guest.events.has(ref.slice(0, ref.lastIndexOf(':'))));
         payload.analysis = readable ? { ...payload.analysis, connections: payload.analysis.connections.filter((item: any) => open.has(item.topic)) } : null;
       }
       return payload;

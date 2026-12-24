@@ -84,11 +84,11 @@ describe('source-to-dashboard pipeline', () => {
     expect(database.one<any>('SELECT count(*) n FROM events WHERE source_id=?', sourceId)?.n).toBe(1);
     expect(queue.processingSummary()).toMatchObject({ ready: 1, failed: 0, events: 1, dated: 1 });
   });
-  it('keeps undated claims visible without substituting capture time', () => {
+  it('keeps a claim without a date off the Timeline instead of using its capture time', () => {
     processor.commitSourceClaims(sourceId, [{ ...claim, claim: 'The source explains liquidity incentives without specifying an event date.', editorial: undefined, quote: 'The source explains liquidity incentives without specifying an event date.', dates: [] }]);
-    const undated = tools.timeline().undated.find((item: any) => item.source_id === sourceId);
-    expect(undated).toBeTruthy();
-    const detail = tools.getEvent(undated!.event_id) as any;
+    const undated = database.one<{ id: string }>("SELECT id FROM events WHERE source_id=? AND summary LIKE 'The source explains liquidity incentives%'", sourceId)!;
+    expect(tools.timeline().pins.some((pin: any) => pin.event_id === undated.id)).toBe(false);
+    const detail = tools.getEvent(undated.id) as any;
     expect(detail.subject_date).toBeNull();
   });
   it('does not present capture dates as event dates when rebuilding topic groups', async () => {

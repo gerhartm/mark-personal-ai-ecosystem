@@ -89,7 +89,11 @@ export type ClaimRow = {
   primary_category: string | null;
   significance: number;
   subject_date: string | null;
+  /** The day the source was added here; never the day something was said. */
   captured_at: string | null;
+  /** When the source came out, and a date the passage itself spells out (see release-dates.ts). */
+  said_on: string | null;
+  about_on: string | null;
   evidence?: string;
 };
 
@@ -177,7 +181,8 @@ export function loadClaims(options: { sourceId?: string; refs?: string[]; withEv
     `SELECT i.event_id, i.position, i.text, e.source_id, e.primary_category, e.significance,
             (SELECT min(d.sort_key) FROM event_dates d WHERE d.event_id = e.id) AS subject_date,
             COALESCE(NULLIF(s.title,''), NULLIF(s.source_label,''), NULLIF(s.source_channel,''), 'Stored source') AS source,
-            s.captured_at
+            s.captured_at, s.released_on AS said_on,
+            (SELECT d.date FROM event_dates d WHERE d.event_id = e.id ORDER BY d.sort_key, d.position LIMIT 1) AS about_on
             ${options.withEvidence ? ", COALESCE((SELECT quote FROM event_evidence proof WHERE proof.event_id = e.id), '') AS evidence" : ''}
        FROM event_insights i JOIN events e ON e.id = i.event_id JOIN sources s ON s.source_id = e.source_id
       WHERE ${where.join(' AND ')}
@@ -2094,7 +2099,8 @@ export function listTopicsV2(organization: OrganizationV2, selected?: string, gu
     const detailClaims = all<any>(
       `SELECT i.event_id, i.position, i.text, e.primary_category, e.significance,
               (SELECT min(d.sort_key) FROM event_dates d WHERE d.event_id = e.id) AS subject_date,
-              e.source_id, s.title AS source_title, s.source_label, s.source_channel, s.source_type, s.source_url,
+              e.source_id, s.title AS source_title, s.source_label, s.source_channel, s.source_type, s.source_url, s.released_on,
+              (SELECT d.date FROM event_dates d WHERE d.event_id = e.id ORDER BY d.sort_key, d.position LIMIT 1) AS about_on,
               (SELECT quote FROM event_evidence proof WHERE proof.event_id = e.id) AS evidence_quote
          FROM events e JOIN event_insights i ON i.event_id = e.id JOIN sources s ON s.source_id = e.source_id
         WHERE e.id IN (${placeholders})

@@ -61,7 +61,6 @@ describe('research editorial quality', () => {
     const event = database.one<any>('SELECT id FROM events WHERE source_id=?', sourceId)!;
     store.saveEditorial(event.id, { kind: 'source_metadata', headline: '', explanation: '', why_it_matters: '', watch: [], reason: 'Source information only.' });
     expect(tools.timeline().pins.some((pin: any) => pin.event_id === event.id)).toBe(false);
-    expect(tools.timeline().undated.some((item: any) => item.event_id === event.id)).toBe(false);
     expect(tools.timelineDossier(event.id)).toBeNull();
     expect(tools.getSource(sourceId)?.events).toEqual([]);
     expect(tools.findEvents({}).events.some((item: any) => item.id === event.id)).toBe(false);

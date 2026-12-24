@@ -13,11 +13,19 @@
  * One analysis is stored per topic key in generation_meta
  * (`topics.analysis.<key>`), with the claims it was written from, so a topic
  * that later gains claims shows how many are new. Analyses are never deleted,
- * so a topic brought back by an undo finds its analysis again.
+ * so a topic brought back by an undo finds its analysis again. It also keeps
+ * the release dates it was given: a page written before a date was known, or
+ * before the site had release dates at all, is due again (23 December 2026,
+ * when 120 pages turned out to state upload dates as the day of a remark).
+ *
+ * Mark can have one page written again by another model. The version it
+ * replaces is kept beside it (`topics.analysis-kept.<key>`), so he can read
+ * both and choose, and a page he moved to another model stays on it.
  */
-import { all, one, run } from './db.js';
+import { all, audit, db, one, run } from './db.js';
 import { prose } from './editorial.js';
-import { effectiveRoute, generate } from './ai-client.js';
+import { AI_MODELS, aiRoutes, effectiveRoute, generate, openAIConfigured, type AiRoute } from './ai-client.js';
+import { claimDates, DATE_FIELDS, releaseDates, todayUtc } from './release-dates.js';
 import {
   HermesUnavailableError, activeOrganizationV2, categoryLabel, classifyHermesFailure, liveClaimRefs, loadClaims,
   parseModelJson, timing, ungroundedNumbers, type ClaimRow, type HermesFailure, type OrganizationV2, type TopicV2,
@@ -30,6 +38,7 @@ export const ANALYSIS_CALL = { maxTokens: 24_000, timeoutMs: 900_000 };
 /** What one request carries: the topic's strongest claims, a bounded passage for each, and the most related other topics. */
 export const ANALYSIS_LIMITS = { claims: 40, passageChars: 900, noteChars: 600, others: 24 };
 const KEY_PREFIX = 'topics.analysis.';
+const KEPT_PREFIX = 'topics.analysis-kept.';
 
 export const RELATIONS = ['same_mechanism', 'tension', 'cause', 'effect', 'context'] as const;
 export type Relation = (typeof RELATIONS)[number];
@@ -46,8 +55,10 @@ export type TopicAnalysis = {
   claims: string[];
   generated_at: string;
   generated_by: string;
-  /** Which route, model and reasoning level wrote it. */
-  written_with?: { via: 'openai' | 'hermes'; model: string | null; reasoning: string | null };
+  /** The release date each source had when the page was written; missing on pages from before the site had them. */
+  said?: Record<string, string | null>;
+  /** Which route, model and reasoning level wrote it. chosen: Mark picked the model for this page, so a later rewrite keeps to it. */
+  written_with?: { via: 'openai' | 'hermes'; model: string | null; reasoning: string | null; chosen?: boolean };
   instruction_revision: number;
   thesis: string;
   points: AnalysisPoint[];
@@ -79,6 +90,8 @@ export const DEFAULT_ANALYSIS_INSTRUCTION = [
 
 export const FIXED_ANALYSIS_RULES = [
   'Facts, figures, names and dates come only from the supplied claims, passages and notes. You may interpret them, weigh them against each other and draw out implications, but never add a fact, figure, name or date they do not contain. Say whose view a point is when it is one source\'s opinion.',
+  `Dates: ${DATE_FIELDS} The date of a claim is its "said" date: use it to date a figure or a statement, as a month and year ("in September 2024"), or the exact day only when the day matters. When it is null, name who said it and give no date. "This year", "last month", "now" and "today" in a passage count from its "said" date: write the year or month they mean, and leave them out when "said" is null.`,
+  'Time has passed: you are writing on TODAY, and a plan, forecast, price or open question is only as fresh as its "said" date. When that is more than about three months before TODAY, say when it was said and keep it in the past ("in October 2024 the exchange was still planned"), never as if it were current or still ahead. When a later claim here shows how it turned out, say so.',
   'Write about the topic itself, never about the material you were given: do not mention claims, passages, notes, the corpus, ids or what they leave out. Where something is unknown, say so plainly ("how much came from outside depositors is unclear").',
   'thesis: the topic\'s central argument in one or two plain sentences a reader could repeat in conversation and agree or disagree with, 60 to 500 characters.',
   'points: two to six points that build the argument in order, each making one point in plain words that reads on its own, its subject named before the evidence, with the specific names and numbers behind it, 40 to 450 characters, each listing the ids of the claims it rests on. Use only what bears on the thesis: leave a claim out rather than add it as an aside.',
@@ -87,7 +100,7 @@ export const FIXED_ANALYSIS_RULES = [
   'meaning: what is really going on, explained the way you would explain it to a smart friend: the mechanism in plain words, built only from what bears on the thesis, in two to five sentences (120 to 1,200 characters).',
   'why_it_matters: the so-what: who should care and what changes for them, for investors, builders or policy only where it really applies, in two to five sentences (120 to 1,200 characters).',
   'contested: the open questions and real disagreements in plain words: what is still unknown, where people disagree and what would settle it, in one to four sentences (60 to 900 characters).',
-  'watch: up to four concrete developments to watch, each 20 to 260 characters, grounded in the claims.',
+  'watch: up to four concrete developments that could still happen after TODAY, each 20 to 260 characters, grounded in the claims. Leave out anything the claims show is already settled, and anything that was due before TODAY.',
   'connections: up to four links to OTHER TOPICS, by their exact keys, only where the link is real. relation is same_mechanism, tension (an opposing view or conflict), cause (this topic drives the other), effect (the other drives this one) or context. Each text says in 40 to 400 characters how they connect and why that matters together.',
   'Plain text in every field: no Markdown, bullet characters, URLs or em dashes.',
 ];
@@ -158,7 +171,7 @@ export function analysisInput(topic: TopicV2, organization: OrganizationV2, stor
   const sourceOf = new Map(stored.map((claim) => [claim.ref, claim.source_id]));
   const wanted = topic.claims.filter((ref) => sourceOf.has(ref));
   const claims = loadClaims({ refs: wanted, withEvidence: true })
-    .sort((a, b) => b.significance - a.significance || String(b.subject_date ?? b.captured_at ?? '').localeCompare(String(a.subject_date ?? a.captured_at ?? '')) || a.ref.localeCompare(b.ref))
+    .sort((a, b) => b.significance - a.significance || String(b.said_on ?? b.about_on ?? '').localeCompare(String(a.said_on ?? a.about_on ?? '')) || a.ref.localeCompare(b.ref))
     .slice(0, ANALYSIS_LIMITS.claims);
   const events = [...new Set(claims.map((claim) => claim.event_id))];
   const passages = new Map<string, string>();
@@ -182,8 +195,8 @@ export function analysisInput(topic: TopicV2, organization: OrganizationV2, stor
   const others = relatedTopics(topic, organization, sourceOf);
   const support = [
     topic.title, topic.dek, topic.description,
-    // The claim dates the request shows, so a year or month taken from them counts as grounded.
-    ...claims.map((claim) => (claim.subject_date ?? claim.captured_at ?? '').slice(0, 10)),
+    // The claim dates the request shows, so a year taken from them counts as grounded. TODAY is left out: nothing was said on it.
+    ...claims.flatMap((claim) => Object.values(claimDates(claim))).filter((date): date is string => Boolean(date)),
     ...claims.map((claim) => claim.text), ...passages.values(),
     ...[...notes.values()].flatMap((note) => [note.headline, note.explanation, note.why]),
   ].join('\n');
@@ -191,18 +204,21 @@ export function analysisInput(topic: TopicV2, organization: OrganizationV2, stor
 }
 
 /** The request body: the topic, its claims, the passages behind them, and the related topics it may link to. */
-export function analysisPrompt(input: AnalysisInput) {
+export function analysisPrompt(input: AnalysisInput, now = Date.now()) {
   const { topic, claims, passages, notes, sources, others } = input;
   const byEvent = new Map<string, string[]>();
   for (const claim of claims) byEvent.set(claim.event_id, [...(byEvent.get(claim.event_id) ?? []), claim.ref]);
   const lines = [
+    'TODAY',
+    todayUtc(now),
+    '',
     'TOPIC',
     JSON.stringify({ key: topic.key, category: categoryLabel(topic.category), title: topic.title, dek: topic.dek, description: topic.description }),
     '',
     'CLAIMS',
     ...claims.map((claim) => JSON.stringify({
       id: claim.ref, claim: claim.text, source: sources.get(claim.source_id)?.label ?? claim.source, kind: sources.get(claim.source_id)?.kind ?? 'source',
-      date: (claim.subject_date ?? claim.captured_at ?? '').slice(0, 10) || null, significance: claim.significance,
+      ...claimDates(claim), significance: claim.significance,
     })),
     '',
     'PASSAGES',
@@ -245,6 +261,32 @@ export function faithfulQuote(quote: string, passage: string) {
  */
 const inventedFigures = (text: string, support: string) => ungroundedNumbers(text, support).filter((item) => /\d/.test(item));
 
+const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+const WRITTEN_DATE = new RegExp(`\\b(${MONTH_NAMES.map((name) => `${name}|${name.slice(0, 3)}`).join('|')}|sept)\\.?(?:\\s+(\\d{1,2})(?:st|nd|rd|th)?)?,?\\s+((?:19|20)\\d{2})\\b`, 'gi');
+/** Dates written out in prose, as '2024-09' or '2024-09-13'. */
+function writtenDates(text: string) {
+  return [...text.matchAll(WRITTEN_DATE)].map((match) => {
+    const month = String(MONTH_NAMES.findIndex((name) => name.startsWith(match[1].toLowerCase().slice(0, 3))) + 1).padStart(2, '0');
+    return { words: match[0], date: `${match[3]}-${month}${match[2] ? `-${match[2].padStart(2, '0')}` : ''}` };
+  });
+}
+
+/**
+ * Dates the prose gives that no claim has: neither when its source came out,
+ * nor a date it is about, nor one spelled out in the evidence. A month is
+ * enough when the evidence is as precise as that; a day must match a day.
+ */
+export function inventedDates(text: string, support: string) {
+  const known = new Set<string>();
+  for (const [date] of support.matchAll(/\b(?:19|20)\d{2}-\d{2}(?:-\d{2})?\b/g)) { known.add(date); known.add(date.slice(0, 7)); }
+  for (const { date } of writtenDates(support)) { known.add(date); known.add(date.slice(0, 7)); }
+  return writtenDates(text).filter(({ date }) => !known.has(date)).map(({ words }) => words);
+}
+
+/** Wording that means something else by the time the page is read ("down this year"). "Over the next year" and the like do not. */
+const DRIFTING = /(?<!\bthe )\b(?:this|last|next) (?:year|quarter|month|week)\b/i;
+export const driftingTime = (text: string) => DRIFTING.exec(text)?.[0] ?? null;
+
 /** Plain prose: whitespace collapsed, Markdown emphasis and code marks dropped, long dashes turned into commas. */
 const plain = (value: unknown) => prose(value).replace(/\*\*|__|`/g, '').replace(/\s*[—–]\s*/g, ', ').replace(/^[-•*]\s+/, '').trim();
 const withinLength = (text: string, min: number, max: number) => text.length >= min && text.length <= max;
@@ -276,6 +318,10 @@ export function validateAnalysis(raw: any, input: AnalysisInput): AnalysisCheck 
   const figures = (label: string, text: string, support = input.support) => {
     const invented = inventedFigures(text, support);
     if (invented.length) hard.push(`${label} uses figures that are not in the evidence (${[...new Set(invented)].slice(0, 4).join(', ')}). Use only figures from the claims, passages and notes.`);
+    const dates = inventedDates(text, support);
+    if (dates.length) hard.push(`${label} gives a date that is not in the evidence (${[...new Set(dates)].slice(0, 3).join(', ')}). Use only a claim's "said" or "about" date or one its passage spells out; when there is none, name who said it and give no date.`);
+    const drifting = driftingTime(text);
+    if (drifting) hard.push(`${label} says "${drifting}", which means something else by the time it is read. Give the year or month it refers to, or leave it out.`);
   };
   const talk = (label: string, value: string) => {
     const found = materialTalk(value);
@@ -329,7 +375,7 @@ export function validateAnalysis(raw: any, input: AnalysisInput): AnalysisCheck 
   const watch: string[] = [];
   for (const row of (Array.isArray(raw?.watch) ? raw.watch : []).slice(0, 4)) {
     const item = plain(row);
-    if (!withinLength(item, 20, 260) || inventedFigures(item, input.support).length || materialTalk(item)) { dropped.push('a watch item'); continue; }
+    if (!withinLength(item, 20, 260) || inventedFigures(item, input.support).length || inventedDates(item, input.support).length || driftingTime(item) || materialTalk(item)) { dropped.push('a watch item'); continue; }
     watch.push(item);
   }
 
@@ -339,7 +385,7 @@ export function validateAnalysis(raw: any, input: AnalysisInput): AnalysisCheck 
     const relation = prose(row?.relation) as Relation;
     const item = plain(row?.text);
     if (!others.has(topic) || !RELATIONS.includes(relation) || !withinLength(item, 40, 400) || materialTalk(item)
-      || inventedFigures(item, `${input.support}\n${othersSupport}`).length || connections.some((existing) => existing.topic === topic)) {
+      || inventedFigures(item, `${input.support}\n${othersSupport}`).length || inventedDates(item, `${input.support}\n${othersSupport}`).length || driftingTime(item) || connections.some((existing) => existing.topic === topic)) {
       dropped.push(`connection to ${topic || 'an unnamed topic'}`);
       continue;
     }
@@ -357,8 +403,8 @@ export function validateAnalysis(raw: any, input: AnalysisInput): AnalysisCheck 
  * Storage and freshness
  * ------------------------------------------------------------------ */
 
-export function storedAnalysis(key: string): TopicAnalysis | null {
-  const row = one<{ value: string }>('SELECT value FROM generation_meta WHERE key = ?', KEY_PREFIX + key);
+function readAnalysis(metaKey: string): TopicAnalysis | null {
+  const row = one<{ value: string }>('SELECT value FROM generation_meta WHERE key = ?', metaKey);
   if (!row?.value) return null;
   try {
     const value = JSON.parse(row.value);
@@ -368,22 +414,34 @@ export function storedAnalysis(key: string): TopicAnalysis | null {
   }
 }
 
-function saveAnalysis(analysis: TopicAnalysis) {
-  run('INSERT OR REPLACE INTO generation_meta (key, value) VALUES (?, ?)', KEY_PREFIX + analysis.topic_key, JSON.stringify(analysis));
-}
+export const storedAnalysis = (key: string) => readAnalysis(KEY_PREFIX + key);
+/** The version another model wrote before this one, kept so Mark can read both. */
+export const keptAnalysis = (key: string) => readAnalysis(KEPT_PREFIX + key);
 
-/** The claims each stored analysis was written from, by topic key, without reading every analysis in full. */
+const save = (metaKey: string, analysis: TopicAnalysis) => run('INSERT OR REPLACE INTO generation_meta (key, value) VALUES (?, ?)', metaKey, JSON.stringify(analysis));
+const dropKept = (key: string) => run('DELETE FROM generation_meta WHERE key = ?', KEPT_PREFIX + key);
+
+type Basis = Pick<TopicAnalysis, 'claims' | 'said'>;
+/** The claims and release dates each stored analysis was written from, by topic key, without reading every analysis in full. */
 function analysisBases() {
-  const rows = all<{ key: string; claims: string | null }>(
-    "SELECT substr(key, ?) AS key, json_extract(value, '$.claims') AS claims FROM generation_meta WHERE key LIKE 'topics.analysis.%'",
+  const rows = all<{ key: string; claims: string | null; said: string | null }>(
+    "SELECT substr(key, ?) AS key, json_extract(value, '$.claims') AS claims, json_extract(value, '$.said') AS said FROM generation_meta WHERE key LIKE 'topics.analysis.%'",
     KEY_PREFIX.length + 1,
   );
-  const bases = new Map<string, string[]>();
+  const bases = new Map<string, Basis>();
   for (const row of rows) {
-    try { bases.set(row.key, JSON.parse(row.claims ?? '[]')); } catch { bases.set(row.key, []); }
+    try { bases.set(row.key, { claims: JSON.parse(row.claims ?? '[]'), said: row.said ? JSON.parse(row.said) : undefined }); } catch { bases.set(row.key, { claims: [] }); }
   }
   return bases;
 }
+
+/**
+ * Whether a page states dates that are no longer what the site knows: a source
+ * it was written from has a different release date now, or the page is from
+ * before the site had release dates and used the day of the upload instead.
+ */
+export const datesChanged = (basis: Pick<TopicAnalysis, 'said'>, dates: Map<string, string | null>) =>
+  !basis.said || Object.entries(basis.said).some(([source, said]) => dates.has(source) && (dates.get(source) ?? null) !== said);
 
 /** How a topic's live claims differ from the claims its analysis was written from. */
 export function analysisChange(basis: string[], liveClaims: string[]) {
@@ -404,12 +462,13 @@ export type AnalysisTarget = { key: string; title: string; claims: number };
 /** Topics whose analysis is missing or out of date, largest first. */
 export function analysisTargets(organization: OrganizationV2, live = liveClaimRefs()): AnalysisTarget[] {
   const bases = analysisBases();
+  const dates = releaseDates();
   return organization.topics
     .map((topic) => ({ topic, claims: analysable(topic, live) }))
     .filter(({ topic, claims }) => {
       if (claims.length < 2) return false;
       const basis = bases.get(topic.key);
-      return !basis || analysisChange(basis, claims).outOfDate;
+      return !basis || analysisChange(basis.claims, claims).outOfDate || datesChanged(basis, dates);
     })
     .sort((a, b) => b.claims.length - a.claims.length || a.topic.key.localeCompare(b.topic.key))
     .map(({ topic, claims }) => ({ key: topic.key, title: topic.title, claims: claims.length }));
@@ -419,6 +478,7 @@ export function analysisSummary(organization = activeOrganizationV2()) {
   if (!organization) return { topics: 0, written: 0, out_of_date: 0, missing: 0 };
   const live = liveClaimRefs();
   const bases = analysisBases();
+  const dates = releaseDates();
   let topics = 0;
   let written = 0;
   let outOfDate = 0;
@@ -429,16 +489,16 @@ export function analysisSummary(organization = activeOrganizationV2()) {
     const basis = bases.get(topic.key);
     if (!basis) continue;
     written++;
-    if (analysisChange(basis, claims).outOfDate) outOfDate++;
+    if (analysisChange(basis.claims, claims).outOfDate || datesChanged(basis, dates)) outOfDate++;
   }
   return { topics, written, out_of_date: outOfDate, missing: topics - written };
 }
 
 /** What the topic page shows: the stored analysis, its freshness, and connections that still lead to a topic. */
-export function analysisView(topic: TopicV2, organization: OrganizationV2, liveClaims: string[]) {
-  const analysis = storedAnalysis(topic.key);
+export function analysisView(topic: TopicV2, organization: OrganizationV2, liveClaims: string[], analysis = storedAnalysis(topic.key)) {
   if (!analysis) return null;
   const { added, removed, outOfDate } = analysisChange(analysis.claims, liveClaims);
+  const newDates = datesChanged(analysis, releaseDates());
   const titles = new Map(organization.topics.map((item) => [item.key, item]));
   const present = new Set(liveClaims);
   const keep = (point: AnalysisPoint) => ({ ...point, claims: point.claims.filter((ref) => present.has(ref)) });
@@ -451,8 +511,49 @@ export function analysisView(topic: TopicV2, organization: OrganizationV2, liveC
       .map((connection) => ({ ...connection, title: titles.get(connection.topic)!.title, category: titles.get(connection.topic)!.category })),
     new_claims: added.length,
     removed_claims: removed.length,
-    out_of_date: outOfDate,
+    dates_changed: newDates,
+    out_of_date: outOfDate || newDates,
   };
+}
+
+/* ------------------------------------------------------------------ *
+ * Choosing the model for one page
+ * ------------------------------------------------------------------ */
+
+/** The models Mark can have one page written by, cheapest first: Sol and Astra, compared on three pages on 23 December 2026. */
+export const PAGE_MODELS = ['gpt-6.2-sol', 'gpt-6-astra'] as const;
+export type PageModel = (typeof PAGE_MODELS)[number];
+export const isPageModel = (value: unknown): value is PageModel => PAGE_MODELS.includes(value as PageModel);
+
+/** The models offered on a topic page: the job's own first, then the others; empty when pages are not written on OpenAI directly. */
+export function pageModels() {
+  const route = effectiveRoute(ANALYSIS_TASK);
+  if (route.via !== 'openai' || !openAIConfigured()) return [];
+  return [route.model!, ...PAGE_MODELS.filter((model) => model !== route.model)];
+}
+
+/**
+ * The route a page is written on. A model Mark picked for this page holds
+ * until he picks another, so filling in new claims never moves a page he chose
+ * Astra for back to the job's cheaper model.
+ */
+function routeFor(key: string, model?: string): { route?: AiRoute; chosen: boolean } {
+  const usual = aiRoutes()[ANALYSIS_TASK];
+  const kept = storedAnalysis(key)?.written_with;
+  const wanted = model ?? (kept?.chosen && kept.model ? kept.model : undefined);
+  if (!wanted || wanted === usual.model || !AI_MODELS.includes(wanted as AiRoute['model']) || !openAIConfigured()) return { chosen: false };
+  return { route: { ...usual, via: 'openai', model: wanted as AiRoute['model'] }, chosen: true };
+}
+
+/** Puts the kept version on the page and keeps the one it replaces. */
+export function useKeptAnalysis(actor: string, key: string) {
+  const current = storedAnalysis(key);
+  const kept = keptAnalysis(key);
+  if (!current || !kept) throw new TopicAnalysisError('nothing_kept', 'There is no other version of this analysis to use.', 404);
+  save(KEY_PREFIX + key, kept);
+  save(KEPT_PREFIX + key, current);
+  audit(actor, 'topics.analysis.version', KEY_PREFIX + key, { now: kept.written_with?.model ?? null, kept: current.written_with?.model ?? null });
+  return { model: kept.written_with?.model ?? null };
 }
 
 /* ------------------------------------------------------------------ *
@@ -467,13 +568,15 @@ const pause = (ms: number) => (ms > 0 ? new Promise((resolve) => setTimeout(reso
  * corrected retry. Throws HermesUnavailableError when Hermes never answers and
  * TopicAnalysisError when no answer passes the checks.
  */
-export async function writeTopicAnalysis(key: string, actor: string, instruction: { text: string; revision: number }) {
+export async function writeTopicAnalysis(key: string, actor: string, instruction: { text: string; revision: number }, options: { model?: string; keepOther?: boolean } = {}) {
   const organization = activeOrganizationV2();
   const topic = organization?.topics.find((item) => item.key === key);
   if (!organization || !topic) throw new TopicAnalysisError('not_found', 'That topic no longer exists.', 404);
   const input = analysisInput(topic, organization);
   if (input.claims.length < 2) throw new TopicAnalysisError('too_few_claims', 'A topic needs at least two claims for an analysis page.', 409);
-  const route = effectiveRoute(ANALYSIS_TASK);
+  const { route: picked, chosen } = routeFor(key, options.model);
+  const route = picked ?? effectiveRoute(ANALYSIS_TASK);
+  const dates = releaseDates();
   const instructions = analysisInstructions(instruction.text);
   const prompt = analysisPrompt(input);
   let issues: string[] = [];
@@ -483,7 +586,7 @@ export async function writeTopicAnalysis(key: string, actor: string, instruction
     let raw: string;
     try {
       raw = await generate(issues.length ? `${prompt}\n\nCORRECT THESE ISSUES\n${issues.slice(0, 10).join('\n')}` : prompt, {
-        instructions, task: ANALYSIS_TASK, ...ANALYSIS_CALL, temperature: 0.4,
+        instructions, task: ANALYSIS_TASK, ...ANALYSIS_CALL, temperature: 0.4, ...(picked ? { route: picked } : {}),
       });
     } catch (error) {
       failure = classifyHermesFailure(error);
@@ -503,12 +606,21 @@ export async function writeTopicAnalysis(key: string, actor: string, instruction
     const analysis: TopicAnalysis = {
       version: 1, topic_key: topic.key, topic_title: topic.title, claims: input.claims.map((claim) => claim.ref).sort(),
       generated_at: new Date().toISOString(), generated_by: actor, instruction_revision: instruction.revision,
-      written_with: route.via === 'openai' ? { via: 'openai', model: route.model ?? null, reasoning: route.reasoning ?? null } : { via: 'hermes', model: null, reasoning: null },
+      said: Object.fromEntries([...new Set(input.claims.map((claim) => claim.source_id))].sort().map((source) => [source, dates.get(source) ?? null])),
+      written_with: route.via === 'openai'
+        ? { via: 'openai', model: route.model ?? null, reasoning: route.reasoning ?? null, ...(chosen ? { chosen: true } : {}) }
+        : { via: 'hermes', model: null, reasoning: null },
       ...checked.analysis,
     };
     // Live claims beyond the request's limit still count as written from, so the page is not shown as out of date.
     analysis.claims = [...new Set([...analysis.claims, ...analysable(topic, liveClaimRefs())])].sort();
-    saveAnalysis(analysis);
+    const replaced = storedAnalysis(topic.key);
+    db.transaction(() => {
+      // Asked for one page: another model's version stays beside the new one. A refresh replaces both, since the kept one lacks the new claims or dates.
+      if (!options.keepOther) dropKept(topic.key);
+      else if (replaced && replaced.written_with?.model !== analysis.written_with?.model) save(KEPT_PREFIX + topic.key, replaced);
+      save(KEY_PREFIX + topic.key, analysis);
+    })();
     return { analysis, dropped: checked.dropped };
   }
   if (!answered) throw new HermesUnavailableError(failure);

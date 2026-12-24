@@ -42,12 +42,20 @@ export const readableText = (value: unknown, length = 900) => {
   return text.length > length ? `${text.slice(0, length - 1).trim()}…` : text;
 };
 
+/** A date as precisely as it is known: "Sep 13, 2024", "Sep 2024" or "2024". */
 export const formatDate = (value?: string | null) => {
   if (!value) return 'Date unknown';
-  const date = new Date(value.length === 10 ? `${value}T00:00:00Z` : value);
+  if (/^\d{4}$/.test(value)) return value;
+  const part = /^(\d{4})-([QH]\d)$/.exec(value);
+  if (part) return `${part[2]} ${part[1]}`;
+  const month = /^\d{4}-\d{2}$/.test(value);
+  const date = new Date(month ? `${value}-01T00:00:00Z` : value.length === 10 ? `${value}T00:00:00Z` : value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat('en', { year: 'numeric', month: 'short', day: value.length === 4 ? undefined : 'numeric', timeZone: 'UTC' }).format(date);
+  return new Intl.DateTimeFormat('en', { year: 'numeric', month: 'short', day: month ? undefined : 'numeric', timeZone: 'UTC' }).format(date);
 };
+
+/** A source's title without the file ending and underscores it was uploaded with. */
+export const plainTitle = (title?: string | null) => String(title ?? '').replace(/(\.(docx?|txt|pdf|md))+$/i, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
 
 /**
  * Labels from the original eleven-label taxonomy, read as today's categories

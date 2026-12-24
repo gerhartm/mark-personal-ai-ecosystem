@@ -218,7 +218,7 @@ describe('topic titles, context lines and funding rounds', () => {
     expect(organization.validateRound({ company: 'Acme Labs', amount_text: '$25 million', investors: ['Capital', 'Example Capital'] }, ventureQuote)?.investors).toEqual(['Example Capital']);
   });
   it('rejects groupings that mix categories, repeat or invent claims, invent numbers or start a topic with one claim', () => {
-    const claims = ['a:0', 'b:0', 'c:0'].map((ref) => ({ ref, event_id: ref.slice(0, 1), position: 0, text: 'Lendex lending moved $5M in a week', source_id: `s-${ref}`, source: 'S', primary_category: null, significance: 3, subject_date: null, captured_at: null }));
+    const claims = ['a:0', 'b:0', 'c:0'].map((ref) => ({ ref, event_id: ref.slice(0, 1), position: 0, text: 'Lendex lending moved $5M in a week', source_id: `s-${ref}`, source: 'S', primary_category: null, significance: 3, subject_date: null, captured_at: null, said_on: null, about_on: null }));
     const categoryOf = (ref: string) => (ref === 'c:0' ? 'macro' : 'defi') as any;
     const title = 'Lendex lending moved $5M in a week after the fixture depeg';
     const dek = 'A context sentence that is long enough to pass the validator.';
@@ -236,7 +236,7 @@ describe('topic titles, context lines and funding rounds', () => {
     expect(final.outcome.unsorted).toEqual(['c:0']);
   });
   it('starts a new topic only with three claims or with claims from two sources', () => {
-    const make = (ref: string, source: string) => ({ ref, event_id: ref.slice(0, ref.indexOf(':')), position: 0, text: 'Lendex lending moved $5M in a week', source_id: source, source: source.toUpperCase(), primary_category: null, significance: 3, subject_date: null, captured_at: null });
+    const make = (ref: string, source: string) => ({ ref, event_id: ref.slice(0, ref.indexOf(':')), position: 0, text: 'Lendex lending moved $5M in a week', source_id: source, source: source.toUpperCase(), primary_category: null, significance: 3, subject_date: null, captured_at: null, said_on: null, about_on: null });
     const claims = [make('a:0', 'one'), make('b:0', 'one'), make('c:0', 'one'), make('d:0', 'two')];
     const refs = claims.map((claim) => claim.ref);
     const title = 'Lendex lending moved $5M in a week after the fixture depeg';
@@ -314,7 +314,7 @@ describe('topic titles, context lines and funding rounds', () => {
   });
   it('sends an unattributed view back for a retry but keeps the topic on the final attempt', () => {
     const texts = ['A speaker argues that ending staking rewards would push Lendex to cut rates.', 'Dana asserts that six of the eight largest lenders would lose deposits.'];
-    const claims = texts.map((text, index) => ({ ref: `v${index}:0`, event_id: `v${index}`, position: 0, text, source_id: `s${index}`, source: 'Fixture podcast', primary_category: null, significance: 3, subject_date: null, captured_at: null }));
+    const claims = texts.map((text, index) => ({ ref: `v${index}:0`, event_id: `v${index}`, position: 0, text, source_id: `s${index}`, source: 'Fixture podcast', primary_category: null, significance: 3, subject_date: null, captured_at: null, said_on: null, about_on: null }));
     const categoryOf = () => 'defi' as any;
     const answer = (title: string) => ({ topics: [{ key: 'new-1', title, dek: 'Fixture guests argue that staking rewards keep lending deposits in place.', claims: ['v0:0', 'v1:0'] }], unsorted: [] });
     const stated = 'Ending staking rewards pushes Lendex to cut rates and drains lender deposits';
@@ -326,7 +326,7 @@ describe('topic titles, context lines and funding rounds', () => {
     expect(organization.validateTopicBatch(answer('Ending staking rewards would push Lendex to cut rates, guests argue'), claims, categoryOf, new Map(), new Set(), false).issues).toEqual([]);
   });
   it('salvages the final answer and lists the dropped topics a new title could save', () => {
-    const claims = ['a:0', 'b:0', 'c:0', 'd:0', 'e:0', 'f:0', 'g:0'].map((ref) => ({ ref, event_id: ref.slice(0, 1), position: 0, text: 'Lendex lending moved $5M in a week', source_id: `s-${ref}`, source: 'S', primary_category: null, significance: 3, subject_date: null, captured_at: null }));
+    const claims = ['a:0', 'b:0', 'c:0', 'd:0', 'e:0', 'f:0', 'g:0'].map((ref) => ({ ref, event_id: ref.slice(0, 1), position: 0, text: 'Lendex lending moved $5M in a week', source_id: `s-${ref}`, source: 'S', primary_category: null, significance: 3, subject_date: null, captured_at: null, said_on: null, about_on: null }));
     const categoryOf = (ref: string) => (ref === 'g:0' ? 'macro' : 'defi') as any;
     const dek = 'A context sentence that is long enough to pass the validator.';
     const answer = {
@@ -349,7 +349,7 @@ describe('topic titles, context lines and funding rounds', () => {
     expect(final.outcome.stats).toMatchObject({ claims: 7, placed: 4, unsorted: 0, dropped: 3, missing: 0, retitled: 0 });
   });
   it('keeps an existing topic\'s wording when the new wording proposed for it fails', () => {
-    const claims = ['a:0', 'b:0'].map((ref) => ({ ref, event_id: ref.slice(0, 1), position: 0, text: 'Lendex lending moved $5M in a week', source_id: 's', source: 'S', primary_category: null, significance: 3, subject_date: null, captured_at: null }));
+    const claims = ['a:0', 'b:0'].map((ref) => ({ ref, event_id: ref.slice(0, 1), position: 0, text: 'Lendex lending moved $5M in a week', source_id: 's', source: 'S', primary_category: null, significance: 3, subject_date: null, captured_at: null, said_on: null, about_on: null }));
     const current = { key: 'lendex-desks', category: 'defi' as const, title: 'Lendex desks moved $5M in a week as fixture rates shifted', dek: 'The existing context line for this fixture topic.', description: '', claims: ['z:0', 'y:0'], created_at: '', updated_at: '' };
     const answer = { topics: [{ key: 'lendex-desks', title: 'Too short', dek: 'Short.', claims: ['a:0', 'b:0'] }], unsorted: [] };
     const final = organization.validateTopicBatch(answer, claims, () => 'defi' as any, new Map([[current.key, current]]), new Set([current.title.toLowerCase()]), true);
@@ -358,7 +358,7 @@ describe('topic titles, context lines and funding rounds', () => {
     expect(final.outcome.dropped).toEqual([]);
   });
   it('asks for a whole new answer only for broken topics, views stated as fact or forgotten claims', () => {
-    const claims = ['a:0', 'b:0', 'c:0'].map((ref) => ({ ref, event_id: ref.slice(0, 1), position: 0, text: 'Lendex lending moved $5M in a week', source_id: `s-${ref}`, source: 'S', primary_category: null, significance: 3, subject_date: null, captured_at: null }));
+    const claims = ['a:0', 'b:0', 'c:0'].map((ref) => ({ ref, event_id: ref.slice(0, 1), position: 0, text: 'Lendex lending moved $5M in a week', source_id: `s-${ref}`, source: 'S', primary_category: null, significance: 3, subject_date: null, captured_at: null, said_on: null, about_on: null }));
     const categoryOf = () => 'defi' as any;
     const title = 'Lendex lending moved $5M in a week after the fixture depeg';
     const dek = 'A context sentence that is long enough to pass the validator.';

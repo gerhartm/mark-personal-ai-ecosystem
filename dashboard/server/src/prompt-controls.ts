@@ -34,7 +34,7 @@ const DEFINITIONS: PromptDefinition[] = [
   {
     id: 'timeline',
     label: 'Timeline',
-    purpose: 'Shows dated evidence and source-backed event dossiers without model generation.',
+    purpose: 'Shows what happened and when, each event with the sources behind it.',
     mode: 'evidence',
     application: 'This view is evidence-only, so there is no prompt to edit.',
     instructions: 'Preserve the stored date, what happened, why it matters, the context in which a source mentioned it, and the original supporting source. Keep uncertainty and date precision visible. Never invent reactions, chronology, or significance.',

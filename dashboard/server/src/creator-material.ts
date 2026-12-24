@@ -21,8 +21,9 @@ export type CreatorName = keyof typeof CREATORS;
 
 export type Turn = { speaker: string; text: string };
 /** `first_name: false` means only a full-name label counts as him (a show that never names him). */
-export type Episode = { source_id: string; title: string; captured_at: string; content: string; first_name?: boolean };
-export type Passage = { source_id: string; title: string; captured_at: string; text: string };
+/** said: when the episode came out (see release-dates.ts), empty when that is not known; "newest" below goes by it. */
+export type Episode = { source_id: string; title: string; said: string; content: string; first_name?: boolean };
+export type Passage = { source_id: string; title: string; said: string; text: string };
 /** A short line of his from a quick exchange, with what someone else said just before it. */
 export type Remark = Passage & { in_reply_to?: string };
 
@@ -126,7 +127,7 @@ export function creatorPassages(episodes: Episode[], creator: CreatorName): Pass
         const key = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 200);
         if (seen.has(key)) continue;
         seen.add(key);
-        passages.push({ source_id: episode.source_id, title: episode.title, captured_at: episode.captured_at, text });
+        passages.push({ source_id: episode.source_id, title: episode.title, said: episode.said, text });
       }
     }
   }
@@ -160,7 +161,7 @@ export function creatorRemarks(episodes: Episode[], creator: CreatorName): Remar
       if (seen.has(key)) return;
       seen.add(key);
       const before = turns[index - 1];
-      const remark: Remark = { source_id: episode.source_id, title: episode.title, captured_at: episode.captured_at, text };
+      const remark: Remark = { source_id: episode.source_id, title: episode.title, said: episode.said, text };
       const said = before && !isCreator(before.speaker, creator, firstName) ? withoutScript(before.text) : '';
       if (said) remark.in_reply_to = tail(said, REPLY_CONTEXT);
       remarks.push(remark);
@@ -219,7 +220,7 @@ export function choosePassages(passages: Passage[], focus: string, budget = 14_0
   }
   const byRecency = ranked
     .filter((item) => !chosen.has(item.index) && item.passage.text.length >= 400)
-    .sort((a, b) => b.passage.captured_at.localeCompare(a.passage.captured_at) || b.passage.text.length - a.passage.text.length);
+    .sort((a, b) => b.passage.said.localeCompare(a.passage.said) || b.passage.text.length - a.passage.text.length);
   for (const item of byRecency) {
     if (perEpisode.has(item.passage.source_id)) continue;
     take(item.index);
@@ -248,7 +249,7 @@ export function chooseRemarks(remarks: Remark[], focus: string, ranks: Map<strin
   const score = scorer(remarks.map((remark) => remark.text), searchTerms(focus));
   const ranked = remarks.map((remark, index) => ({ remark, index, score: score(index), rank: ranks.get(remark.source_id) ?? Number.MAX_SAFE_INTEGER }))
     .filter((item) => item.score > 0 || ranks.has(item.remark.source_id))
-    .sort((a, b) => b.score - a.score || a.rank - b.rank || b.remark.captured_at.localeCompare(a.remark.captured_at) || a.index - b.index);
+    .sort((a, b) => b.score - a.score || a.rank - b.rank || b.remark.said.localeCompare(a.remark.said) || a.index - b.index);
   const chosen = new Set<number>();
   const perEpisode = new Map<string, number>();
   let size = 0;
@@ -264,18 +265,18 @@ export function chooseRemarks(remarks: Remark[], focus: string, ranks: Map<strin
 
 /** Every Chopping Block episode on the site, newest first, matched by its title, label or channel. */
 export function choppingBlockSources() {
-  return all<{ source_id: string; title: string; captured_at: string }>(
-    `SELECT source_id, COALESCE(NULLIF(title,''), NULLIF(source_label,''), 'Chopping Block episode') AS title, COALESCE(captured_at,'') AS captured_at
+  return all<{ source_id: string; title: string; said: string }>(
+    `SELECT source_id, COALESCE(NULLIF(title,''), NULLIF(source_label,''), 'Chopping Block episode') AS title, COALESCE(released_on,'') AS said
        FROM sources
       WHERE lower(COALESCE(title,'') || ' ' || COALESCE(source_label,'') || ' ' || COALESCE(source_channel,'')) LIKE '%chopping%block%'
-      ORDER BY captured_at DESC`,
+      ORDER BY said DESC, source_id`,
   );
 }
 
 const transcriptCache = new Map<string, Episode>();
 
 /** Transcripts for the given sources, read from the site's own copy (the memory service only as a fallback). */
-async function loadEpisodes(sources: Array<{ source_id: string; title: string; captured_at: string }>): Promise<Episode[]> {
+async function loadEpisodes(sources: Array<{ source_id: string; title: string; said: string }>): Promise<Episode[]> {
   if (!sources.length) return [];
   const placeholders = sources.map(() => '?').join(',');
   const stored = new Map(all<{ canonical_id: string; body: string }>(
@@ -285,11 +286,11 @@ async function loadEpisodes(sources: Array<{ source_id: string; title: string; c
   const episodes: Episode[] = [];
   for (const source of sources) {
     let content = stored.get(source.source_id) ?? '';
-    const cacheKey = `${source.source_id}:${content.length}`;
+    const cacheKey = `${source.source_id}:${source.said}:${content.length}`;
     const cached = transcriptCache.get(cacheKey);
     if (cached) { episodes.push(cached); continue; }
     if (!content.trim()) content = await sourceContent(source.source_id, 1_000_000).catch(() => '');
-    const episode = { source_id: source.source_id, title: source.title, captured_at: source.captured_at, content };
+    const episode = { source_id: source.source_id, title: source.title, said: source.said, content };
     transcriptCache.set(cacheKey, episode);
     episodes.push(episode);
   }
@@ -314,12 +315,12 @@ export async function creatorEpisodes(creator: CreatorName): Promise<Episode[]> 
   const choppingIds = new Set(chopping.map((source) => source.source_id));
   const fullName = CREATORS[creator].fullName;
   const [first, last] = fullName.split(' ');
-  const others = all<{ source_id: string; title: string; captured_at: string; named_in: string }>(
-    `SELECT source_id, COALESCE(NULLIF(title,''), NULLIF(source_label,''), 'Untitled source') AS title, COALESCE(captured_at,'') AS captured_at,
+  const others = all<{ source_id: string; title: string; said: string; named_in: string }>(
+    `SELECT source_id, COALESCE(NULLIF(title,''), NULLIF(source_label,''), 'Untitled source') AS title, COALESCE(released_on,'') AS said,
             lower(COALESCE(title,'') || ' ' || COALESCE(source_label,'') || ' ' || COALESCE(source_channel,'')) AS named_in
        FROM sources
       WHERE source_id IN (SELECT canonical_id FROM search_index WHERE kind='source' AND field='content' AND search_index MATCH ?)
-      ORDER BY captured_at DESC`,
+      ORDER BY said DESC, source_id`,
     `"${first}" OR "${last}"`,
   ).filter((source) => !choppingIds.has(source.source_id));
   const names = (text: string) => text.toLowerCase().includes(fullName.toLowerCase()) || text.toLowerCase().includes(last.toLowerCase());
@@ -329,7 +330,7 @@ export async function creatorEpisodes(creator: CreatorName): Promise<Episode[]> 
     const named = names(others.find((source) => source.source_id === episode.source_id)?.named_in ?? '') || names(episode.content.slice(0, 3_000));
     if (labels.has(fullName.toLowerCase()) || (named && labels.has(first.toLowerCase()))) guests.push({ ...episode, first_name: named });
   }
-  return [...(await loadEpisodes(chopping)), ...guests].sort((a, b) => b.captured_at.localeCompare(a.captured_at));
+  return [...(await loadEpisodes(chopping)), ...guests].sort((a, b) => b.said.localeCompare(a.said));
 }
 
 type ClaimRecord = NonNullable<ReturnType<typeof eventRecord>> & { context_role: 'show_claim' };
@@ -364,7 +365,7 @@ export type VoiceRecord = {
   kind: 'source';
   context_role: 'creator_voice';
   title: string;
-  captured_at: string;
+  said: string;
   speaker: string;
   passages: string[];
   /** His short lines; `in_reply_to` is someone else's words, never his. */
@@ -388,7 +389,7 @@ export async function creatorMaterial(creator: CreatorName, focus: string) {
       kind: 'source' as const,
       context_role: 'creator_voice' as const,
       title: item.title,
-      captured_at: item.captured_at,
+      said: item.said,
       speaker: CREATORS[creator].fullName,
       passages: [],
       remarks: [],

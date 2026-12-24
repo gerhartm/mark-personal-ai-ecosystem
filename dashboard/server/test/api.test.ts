@@ -85,7 +85,7 @@ describe('read routes', () => {
     expect(recon.unresolvedConnections).toBe(7);
     expect(recon.orphanEvents).toBe(0);
     expect(recon.foreignKeyErrors).toBe(0);
-    expect(recon.migrations.length).toBe(11);
+    expect(recon.migrations.length).toBe(12);
   });
 
   it('builds topics and source detail from the stored corpus', async () => {
@@ -116,7 +116,7 @@ describe('read routes', () => {
 
   it('reports the AI connection without exposing a key, and refuses an unknown model', async () => {
     const connection = await json('/api/ai/connection');
-    expect(connection.jobs.map((job: any) => job.task)).toEqual(['crypto_claims', 'crypto_topics', 'crypto_analysis', 'crypto_creators', 'crypto_ask']);
+    expect(connection.jobs.map((job: any) => job.task)).toEqual(['crypto_claims', 'crypto_topics', 'crypto_analysis', 'crypto_timeline', 'crypto_creators', 'crypto_ask']);
     // Claim extraction stays on Hermes until it is switched.
     expect(connection.jobs[0].route).toEqual({ via: 'hermes', model: 'gpt-5.6-sol', reasoning: 'high' });
     // These checks run without an OpenAI key, so every job goes through Hermes.

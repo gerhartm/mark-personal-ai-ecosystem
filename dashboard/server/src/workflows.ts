@@ -4,6 +4,7 @@ import { aiRoutes, generate, routeLabel, routeNow, secondRoutes } from './ai-cli
 import { CREATORS, creatorMaterial, creatorWords } from './creator-material.js';
 import { runHermesAgent } from './hermes-client.js';
 import { getPageInstructions } from './prompt-controls.js';
+import { DATE_FIELDS, todayUtc } from './release-dates.js';
 import {
   StudioInputError,
   appendStudioRevision,
@@ -177,12 +178,13 @@ function evidenceMap(records: EvidenceRecord[]) {
   return new Map(records.map((record) => [record.id, record]));
 }
 
+/** A record as the pages show it. `when` is the day its source came out, and empty when that is not known: never the upload date. */
 export function sourceCard(id: string): EvidenceCard | null {
   if (id.startsWith('sha256:')) {
     const source = one<any>(
       `SELECT source_id AS id, COALESCE(NULLIF(title,''), NULLIF(source_label,''), 'Stored source') AS title,
               COALESCE(NULLIF(source_channel,''), NULLIF(source_label,''), 'Stored source') AS who,
-              COALESCE(captured_at, '') AS date_value,
+              COALESCE(released_on, '') AS date_value,
               COALESCE(source_type, 'source') AS source_type, COALESCE(source_url, '') AS url
          FROM sources WHERE source_id = ?`,
       id,
@@ -192,7 +194,7 @@ export function sourceCard(id: string): EvidenceCard | null {
   const event = one<any>(
     `SELECT e.id, COALESCE(NULLIF(e.summary,''), 'Stored event') AS title,
             COALESCE(NULLIF(s.source_channel,''), NULLIF(s.source_label,''), NULLIF(s.title,''), 'Stored source') AS who,
-            COALESCE((SELECT MIN(d.sort_key) FROM event_dates d WHERE d.event_id = e.id), NULLIF(e.timestamp,''), '') AS date_value,
+            COALESCE(s.released_on, '') AS date_value,
             COALESCE(s.source_type, 'source') AS source_type, COALESCE(s.source_url, '') AS url
        FROM events e JOIN sources s ON s.source_id=e.source_id WHERE e.id = ?`,
     id,
@@ -340,6 +342,7 @@ export async function generatePrepBrief(value: PrepInput, actor: string): Promis
     input.tangents.length ? `Include these selected tangents only when evidence supports them: ${input.tangents.join(', ')}.` : '',
     `MARK'S PAGE INSTRUCTIONS\n${getPageInstructions('prep')}`,
     'Writing rules: lead with the answer, use plain language, explain the mechanism, keep every paragraph focused, and make the result easy to speak from. Do not dump disconnected statistics. Do not invent facts, quotations, consensus, or certainty.',
+    `Dates: today is ${todayUtc()}. ${DATE_FIELDS} Say when something older than about three months was said, and never present it as current.`,
     'Evidence rules: every point must cite at least one exact ID below. A quote is optional, but if used it must be an exact substring of that evidence record. Each citation needs one plain sentence explaining how the source supports the point.',
     `Return only valid JSON with this shape: {"overview":"2 to 4 sentence synthesis","suggested_tangents":["subject"],"points":[{"title":"clear claim","body":"short explanation","detail":["deeper paragraph"],"counter":"where the point is weak or uncertain","tag":null,"citations":[{"id":"exact evidence ID","quote":null,"speaker":"source speaker if known","locator":"timestamp or section if known","when":"source date if known","inference":"how this evidence supports the point"}]}]}. Do not wrap JSON in Markdown.`,
     `CORPUS EVIDENCE\n${evidencePayload(records)}`,
@@ -370,7 +373,7 @@ export async function generatePrepBrief(value: PrepInput, actor: string): Promis
   const points: PrepPoint[] = (raw.points as any[]).map((item) => {
     const citations: WorkflowCitation[] = item.citations.map(cleanCitation);
     const cards = new Map<string, EvidenceCard | null>(citations.map((citation) => [citation.id, sourceCard(citation.id)]));
-    const dated = citations.map((citation) => citation.when || cards.get(citation.id)?.when || '').filter(Boolean);
+    const dated = [...new Set(citations.map((citation) => cards.get(citation.id)?.when ?? '').filter(Boolean))].sort();
     return {
       title: trim(item.title, 180),
       body: trim(item.body, 700),
@@ -382,10 +385,10 @@ export async function generatePrepBrief(value: PrepInput, actor: string): Promis
         quote: citation.quote as string,
         speaker: citation.speaker || cards.get(citation.id)?.who || 'Stored source',
         locator: citation.locator || '',
-        when: citation.when || cards.get(citation.id)?.when || 'Date retained in source',
+        when: cards.get(citation.id)?.when || '',
         read: citation.inference,
       })),
-      window: dated.length ? dated.join(' to ') : 'Stored corpus',
+      window: dated.length > 1 ? `${dated[0]} to ${dated[dated.length - 1]}` : dated[0] ?? 'Stored corpus',
       tag: item.tag == null ? null : trim(item.tag, 80),
     };
   });
@@ -597,7 +600,7 @@ export async function generateCreatorDraft(value: CreatorInput, actor: string): 
   const minimum = borrowedMinimum(input.format, input.length);
   const instructions = [
     `You draft posts for Mark Gerhart, in his own voice, on the premise he gives. Mark wants ${fullName}'s actual phrases, quirks, expertise and opinions from the podcast episodes on the site (The Chopping Block, and any other show where he speaks) worked into the post and folded in as Mark's own phrasing: no attribution, no "as ${input.creator} said", no quotation marks around borrowed lines, and no mention of him or the show. These drafts are for Mark to adopt lines and opinions from; he does not publish them.`,
-    `Records marked creator_voice hold ${fullName}'s own words from the episode transcripts: "passages" are longer stretches of him talking, and "remarks" are his short lines from quick exchanges, where his quips usually are ("in_reply_to" is what someone else said just before, not his words). Records marked show_claim are claims the site took from those episodes, and records marked research are the wider research on the site. Facts come from the records, never from his voice alone.`,
+    `Records marked creator_voice hold ${fullName}'s own words from the episode transcripts: "passages" are longer stretches of him talking, and "remarks" are his short lines from quick exchanges, where his quips usually are ("in_reply_to" is what someone else said just before, not his words). Records marked show_claim are claims the site took from those episodes, and records marked research are the wider research on the site. Facts come from the records, never from his voice alone. Today is ${todayUtc()}. ${DATE_FIELDS} Prefer what he said most recently, and never present an old event or plan as new.`,
     `Build the post around Mark's premise and work in ${fullName}'s best material for it: his memorable lines and turns of phrase, word for word or lightly adapted to fit; the opinions he actually holds, adopted as the post's own position; and ${expertise}. Choose his strongest, most specific lines, not filler. When the material describes his own work, such as a paper or an essay he wrote, its argument is one of his opinions: make it the post's own argument, never someone else's research. Where his material speaks to the premise, use his actual opinion. Where it does not, or where the premise is someone else's position, reason to a view the way he would, with the moves described in Mark's page instructions, and make it the post's own argument. Never invent lines for him: only his exact words go in a mark's basis. Leave out anything private or personal.`,
     `MARK'S PAGE INSTRUCTIONS (where they say "creator reference material", that means the creator_voice records)\n${getPageInstructions(input.creator === 'Haseeb' ? 'haseeb' : 'tarun')}`,
     `Tone: ${input.tone}. ${toneRules[input.tone]} The tone shapes how the post sounds; it never replaces his phrasing.`,

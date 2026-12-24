@@ -11,7 +11,7 @@ type Connection = { topic: string; relation: string; text: string; title: string
 export type Analysis = {
   topic_key: string;
   generated_at: string;
-  written_with?: { via: 'openai' | 'hermes'; model: string | null; reasoning: string | null };
+  written_with?: { via: 'openai' | 'hermes'; model: string | null; reasoning: string | null; chosen?: boolean };
   claims: string[];
   thesis: string;
   points: Point[];
@@ -24,18 +24,29 @@ export type Analysis = {
   connections: Connection[];
   new_claims: number;
   removed_claims: number;
+  /** A source's release date changed since, or the page is from before the site had them. */
+  dates_changed?: boolean;
   out_of_date: boolean;
 };
-export type CitedClaim = { text: string; source: string; date: string };
+export type CitedClaim = { text: string; source: string; date: string | null };
 type AnalysisJob = {
   status: 'idle' | 'queued' | 'running' | 'ready' | 'failed';
-  mode?: 'sample' | 'all' | 'one';
+  mode?: 'sample' | 'all' | 'list' | 'one';
   topic?: string;
+  model?: string;
   progress?: { done: number; total: number; current: string };
   failures?: Array<{ key: string; title: string; reason: string }>;
   error?: string;
   updated_at?: string;
 };
+
+/** "gpt-6-astra" as Mark says it: Astra. */
+export const modelName = (model?: string | null) => {
+  const name = /(astra|sol|terra)$/i.exec(model ?? '')?.[1];
+  return name ? name[0].toUpperCase() + name.slice(1).toLowerCase() : model || 'Hermes';
+};
+
+const LINK = 'cursor-pointer text-[var(--accent-text)] underline-offset-2 hover:underline disabled:cursor-wait disabled:text-dim';
 
 /** Key points shown before "Show the other points". */
 const POINTS_SHOWN = 4;
@@ -53,9 +64,13 @@ const RELATION_LABELS: Record<string, string> = {
  * means, what is contested, what to watch, and connections to other topics.
  * Numbered marks after each point lead to the claims it rests on below.
  */
-export function TopicAnalysisSection({ tag, analysis, claimCount, claimsByRef, onCite, onWritten }: {
+export function TopicAnalysisSection({ tag, analysis: current, kept, models, claimCount, claimsByRef, onCite, onWritten }: {
   tag: string;
   analysis: Analysis | null;
+  /** The version another model wrote before this one, for Mark only. */
+  kept: Analysis | null;
+  /** The models this page can be written by, the usual one first. */
+  models: string[];
   claimCount: number;
   claimsByRef: Map<string, CitedClaim>;
   onCite: (ref: string) => void;
@@ -65,6 +80,10 @@ export function TopicAnalysisSection({ tag, analysis, claimCount, claimsByRef, o
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [watching, setWatching] = useState(false);
   const [pointsOpen, setPointsOpen] = useState(false);
+  const [readingKept, setReadingKept] = useState(false);
+  const analysis = readingKept && kept ? kept : current;
+  // A new version, or another topic, opens on the version the page shows.
+  useEffect(() => { setReadingKept(false); }, [tag, current?.generated_at]);
   // A guest reads the analysis; writing it, and its status, are Mark's.
   const guest = useIsGuest();
   const job = useQuery<AnalysisJob>(guest ? null : '/prompt-controls/analysis/status', [], watching ? 5_000 : 60_000);
@@ -86,16 +105,31 @@ export function TopicAnalysisSection({ tag, analysis, claimCount, claimsByRef, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [writingThis, busy, job.data?.status, job.data?.updated_at]);
 
-  const write = async () => {
+  const write = async (model?: string) => {
     setSending(true);
     setMessage(null);
     try {
-      await api(`/topics/${encodeURIComponent(tag)}/analysis`, { method: 'POST', body: '{}' });
+      await api(`/topics/${encodeURIComponent(tag)}/analysis`, { method: 'POST', body: JSON.stringify(model ? { model } : {}) });
       setWatching(true);
-      setMessage({ text: 'Writing the analysis. It usually takes a minute or two; this page updates when it is done.' });
+      const other = current && model && current.written_with?.model !== model;
+      setMessage({ text: `${model ? `${modelName(model)} is writing` : 'Writing'} the analysis. It usually takes a minute or two; this page updates when it is done.${other ? ` ${modelName(current.written_with?.model)}'s version is kept, so you can compare them.` : ''}` });
       job.refetch();
     } catch (failure) {
       setMessage({ text: failure instanceof Error ? failure.message : 'The analysis could not be started.', error: true });
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const useKept = async () => {
+    setSending(true);
+    setMessage(null);
+    try {
+      await api(`/topics/${encodeURIComponent(tag)}/analysis/use-kept`, { method: 'POST', body: '{}' });
+      setMessage({ text: `This page now shows ${modelName(kept?.written_with?.model)}'s version. ${modelName(current?.written_with?.model)}'s is kept.` });
+      onWritten();
+    } catch (failure) {
+      setMessage({ text: failure instanceof Error ? failure.message : 'The other version could not be used.', error: true });
     } finally {
       setSending(false);
     }
@@ -132,7 +166,8 @@ export function TopicAnalysisSection({ tag, analysis, claimCount, claimsByRef, o
         <Eyebrow>Analysis</Eyebrow>
         <p className="mb-3 max-w-[66ch] font-serif text-[14px] leading-relaxed text-muted-foreground">No analysis yet. It sets out the argument, the key quotes, what it means, what is contested and how this topic connects to others, using only the claims below.</p>
         <div className="flex flex-wrap items-center gap-3">
-          <button type="button" className="desk-button secondary" disabled={sending || busy} onClick={write}>{writingThis ? 'Writing analysis' : 'Write analysis'}</button>
+          <button type="button" className="desk-button secondary" disabled={sending || busy} onClick={() => void write(models[0])}>{writingThis ? 'Writing analysis' : models.length ? `Write with ${modelName(models[0])}` : 'Write analysis'}</button>
+          {writingThis ? null : models.slice(1).map((model) => <button key={model} type="button" className="desk-button secondary" disabled={sending || busy} onClick={() => void write(model)}>Write with {modelName(model)}</button>)}
           <span className="font-mono text-[11px] text-dim">{busy && !writingThis ? 'Analysis pages are being written; try again when they finish.' : 'One AI call, a minute or two.'}</span>
         </div>
         {message ? <p role={message.error ? 'alert' : 'status'} className={`mt-3 font-mono text-[11px] ${message.error ? 'text-[var(--danger-text)]' : 'text-[var(--sage)]'}`}>{message.text}</p> : null}
@@ -149,12 +184,28 @@ export function TopicAnalysisSection({ tag, analysis, claimCount, claimsByRef, o
       <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 border-b border-[var(--line)] pb-3">
         <h2 id="analysis-heading" className="font-mono text-[11.5px] tracking-[0.12em] text-[var(--accent-text)] uppercase">Analysis</h2>
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-dim">
-          <span>Written {formatDate(analysis.generated_at)} from {plural(analysis.claims.length, 'claim')}{analysis.written_with?.via === 'openai' && analysis.written_with.model ? ` by ${analysis.written_with.model}, ${analysis.written_with.reasoning} reasoning` : analysis.written_with?.via === 'hermes' ? ' through Hermes' : ''}</span>
+          <span>Written {formatDate(analysis.generated_at)} from {plural(analysis.claims.length, 'claim')}{analysis.written_with?.via === 'openai' && analysis.written_with.model ? ` by ${modelName(analysis.written_with.model)}` : analysis.written_with?.via === 'hermes' ? ' through Hermes' : ''}</span>
+          {analysis.dates_changed && !guest ? <span className="text-[var(--accent-text)]" data-testid="analysis-dates-changed">· dates changed since</span> : null}
           {analysis.new_claims && !guest ? <span className={analysis.out_of_date ? 'text-[var(--accent-text)]' : ''} data-testid="analysis-new-claims">· {plural(analysis.new_claims, 'claim')} added since</span> : null}
-          {guest ? null : <button type="button" className="cursor-pointer text-[var(--accent-text)] underline-offset-2 hover:underline disabled:cursor-wait disabled:text-dim" disabled={sending || busy} onClick={write}>
-            {writingThis ? 'Rewriting' : analysis.out_of_date ? 'Rewrite with new claims' : 'Rewrite'}
-          </button>}
+          {guest || readingKept ? null : writingThis ? <span data-testid="analysis-rewriting">· {job.data?.model ? `${modelName(job.data.model)} is rewriting` : 'Rewriting'}</span>
+            : (models.length ? models : ['']).map((model) => (
+              <span key={model} className="whitespace-nowrap">· <button type="button" data-testid="analysis-rewrite" className={LINK} disabled={sending || busy} onClick={() => void write(model || undefined)}>
+                {model ? `Rewrite with ${modelName(model)}` : 'Rewrite'}
+              </button></span>
+            ))}
         </p>
+        {kept && current && !guest ? (
+          <p className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-dim" data-testid="analysis-versions">
+            {readingKept ? <>
+              <span className="text-foreground">You're reading {modelName(kept.written_with?.model)}'s version. The page shows {modelName(current.written_with?.model)}'s.</span>
+              <button type="button" className={LINK} disabled={sending || busy} onClick={() => void useKept()}>Use {modelName(kept.written_with?.model)}'s</button>
+              <span className="whitespace-nowrap">· <button type="button" className={LINK} onClick={() => setReadingKept(false)}>Back to {modelName(current.written_with?.model)}'s</button></span>
+            </> : <>
+              <span>{modelName(kept.written_with?.model)} wrote a version of this page too.</span>
+              <button type="button" className={LINK} onClick={() => setReadingKept(true)}>Read {modelName(kept.written_with?.model)}'s</button>
+            </>}
+          </p>
+        ) : null}
       </div>
 
       <div id="analysis-argument" className={`${card} mb-5 border-[var(--line-strong)]`}>
@@ -203,7 +254,7 @@ export function TopicAnalysisSection({ tag, analysis, claimCount, claimsByRef, o
                   <blockquote className="font-serif text-[15.5px] leading-relaxed text-pretty text-foreground italic">“{quote.text}”</blockquote>
                   <figcaption className="mt-1 flex flex-wrap items-center gap-x-1.5 font-mono text-[11px] text-dim">
                     {quote.speaker ? <span className="text-muted-foreground">{quote.speaker}</span> : null}
-                    {claim ? <span>{quote.speaker ? '· ' : ''}{compact(claim.source, 80)}{claim.date ? ` · ${formatDate(claim.date)}` : ''}</span> : null}
+                    {claim ? <span>{quote.speaker ? '· ' : ''}{compact(claim.source, 80)}{claim.date ? ` · said ${formatDate(claim.date)}` : ''}</span> : null}
                     <Cites refs={[quote.claim]} />
                   </figcaption>
                 </figure>

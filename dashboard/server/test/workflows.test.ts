@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { creatorIssues, parseHermesJson, prepIssues, sourceCard } from '../src/workflows.js';
-import { one } from '../src/db.js';
+import { creatorIssues, parseHermesJson, prepIssues } from '../src/workflows.js';
 
 const evidence = [{
   id: 'event-1',
@@ -24,18 +23,6 @@ const validPoint = {
 };
 
 describe('structured workflow validation', () => {
-  it('resolves source citations using the actual sources schema and capture date', () => {
-    const source = one<{ source_id: string; captured_at: string }>(
-      "SELECT source_id, captured_at FROM sources WHERE source_id LIKE 'sha256:%' LIMIT 1",
-    );
-    expect(source).toBeTruthy();
-    expect(sourceCard(source!.source_id)).toMatchObject({
-      id: source!.source_id,
-      kind: 'source',
-      when: source!.captured_at,
-    });
-  });
-
   it('extracts JSON without exposing code-fence formatting', () => {
     expect(parseHermesJson<{ ok: boolean }>('```json\n{"ok":true}\n```')).toEqual({ ok: true });
   });

@@ -231,7 +231,7 @@ describe('what an analysis is written from', () => {
     const input = analysis.analysisInput(topic, org);
     expect(input.claims.map((claim) => claim.ref).sort()).toEqual([...topic.claims].sort());
     const prompt = analysis.analysisPrompt(input);
-    expect(prompt.startsWith('TOPIC\n')).toBe(true);
+    expect(prompt).toMatch(/^TODAY\n\d{4}-\d{2}-\d{2}\n\nTOPIC\n/);
     for (const heading of ['CLAIMS', 'PASSAGES', 'OTHER TOPICS']) expect(prompt).toContain(`\n\n${heading}\n`);
     expect(prompt).toContain('Research note headline for the lending topic');
     expect(input.others.map((other) => other.key)).not.toContain(topic.key);

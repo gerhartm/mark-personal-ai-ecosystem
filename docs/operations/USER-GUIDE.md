@@ -100,11 +100,31 @@ search results, not as a completed answer.
 
 ### Timeline
 
-Use Timeline to understand when the underlying subject events occurred. The
-year selector includes every year available in the corpus. The system
-distinguishes unique events from dated references and identifies date
-precision. Open an event to review what happened, why it matters, its source
-context, and the original supporting record.
+Use Timeline to see what happened and when. Pick a year, then read down the
+months: events are in the order they happened, with the day beside each one, or
+just the month when the day isn't known. Events known only by their quarter or
+year come after December. Open an event to review what happened, why it matters,
+its sources and when each came out, and the original supporting record.
+
+Only events with a date are here. Opinions, forecasts and claims without a date
+are in Topics and on each source's page.
+
+**Events from your sources.** Control center, Timeline, reads your sources for what
+happened and shows you a preview before anything changes. Put them on the
+Timeline when you like what you see; you can go back to the imported dates from
+the same place. After that:
+
+- `~11` beside an event means about the 11th. The window says which words the date
+  comes from, and when the day itself is from the AI's general knowledge.
+- **Big events only** hides the small ones.
+- Open an event to change its date or take it off the Timeline. Control center
+  lists what you took off, so you can put it back.
+- New sources are read as they come in. Add the release date on a new source's
+  page, or the site cannot place "last week".
+
+The day a source came out is on its page, where you can add, change or remove it.
+Sources and imports can list the ones that still have none. The day you added a
+source to the site is never used in its place.
 
 ### Library
 

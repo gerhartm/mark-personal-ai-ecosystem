@@ -68,6 +68,7 @@ const topic = (key: string, category: string, title: string, claims: string[]) =
   key, category, title, dek: `${title} in one line.`, description: '', claims, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z',
 });
 const analysisOf = (key: string, claims: string[], connections: Array<{ topic: string; text: string }>) => ({
+  said: {},
   version: 1, topic_key: key, topic_title: key, claims, generated_at: '2026-12-02T00:00:00Z', generated_by: 'mark', instruction_revision: 1,
   written_with: { via: 'openai', model: 'gpt-6-astra', reasoning: 'high' }, thesis: `The argument of ${key}.`, points: [{ text: 'One point.', claims: claims.slice(0, 1) }],
   counterpoints: [], quotes: [], meaning: 'What it means.', why_it_matters: 'Why it matters.', contested: '', watch: [],
@@ -286,6 +287,12 @@ describe('what a guest can reach', () => {
     // An analysis that also rests on a private claim is not shown.
     expect((await inject(ownerCookie, 'GET', '/api/topics?tag=also-open')).json().analysis).toBeTruthy();
     expect((await inject(cookie, 'GET', '/api/topics?tag=also-open')).json().analysis).toBeNull();
+    // Nor is one from before the site had release dates, which gives upload dates as the day things were said.
+    const { said: _said, ...old } = analysisOf('open', [`${ARTICLE.event}:0`], []);
+    setMeta('topics.analysis.open', old);
+    guests.forgetGuestView();
+    expect((await inject(ownerCookie, 'GET', '/api/topics?tag=open')).json().analysis).toMatchObject({ thesis: 'The argument of open.', dates_changed: true });
+    expect((await inject(cookie, 'GET', '/api/topics?tag=open')).json().analysis).toBeNull();
   });
 
   it('cuts supporting passages to a short quote', async () => {
@@ -302,8 +309,9 @@ describe('what a guest can reach', () => {
     const owner = (await inject(ownerCookie, 'GET', '/api/timeline')).json();
     const guest = await inject(cookie, 'GET', '/api/timeline');
     expect(guest.body).not.toContain(MARKER);
-    const ids = (body: any) => [...body.pins, ...body.undated].map((row: any) => row.event_id).sort();
-    const open = [ARTICLE.event, 'guest-article-e1', SHOW.event, 'guest-show-e1', 'guest-show-e2', FORWARDED.event].sort();
+    const ids = (body: any) => body.pins.map((row: any) => row.event_id).sort();
+    // The sixth public claim names no date, so it is not on the Timeline.
+    const open = [ARTICLE.event, 'guest-article-e1', SHOW.event, 'guest-show-e1', FORWARDED.event].sort();
     expect(ids(guest.json())).toEqual(open);
     expect(ids(owner)).toEqual([...open, ...Object.values(PRIVATE).map((item) => item.event)].sort());
     expect(owner.bounds.max).toBe('2035-04-01');
@@ -320,11 +328,21 @@ describe('what a guest can reach', () => {
     expect(dossier.body).not.toContain(PRIVATE.note.event);
   });
 
+  it('shows a release date Mark adds at once', async () => {
+    const cookie = await newGuest();
+    const cameOut = async () => (await inject(cookie, 'GET', '/api/topics?tag=open')).json().claims.find((item: any) => item.event_id === ARTICLE.event).released_on;
+    expect(await cameOut()).toBeNull();
+    for (const released_on of ['2024-09-13', '']) {
+      expect((await inject(ownerCookie, 'PUT', `/api/sources/${ARTICLE.source}/release-date`, { released_on })).statusCode).toBe(200);
+      expect(await cameOut()).toBe(released_on || null);
+    }
+  });
+
   it('describes a public source without its text, and hides every private one', async () => {
     const cookie = await newGuest();
     const source = await inject(cookie, 'GET', `/api/sources/${ARTICLE.source}`);
     expect(source.body).not.toContain(MARKER);
-    expect(Object.keys(source.json()).sort()).toEqual(['captured_at', 'events', 'source_id', 'source_type', 'source_url', 'title']);
+    expect(Object.keys(source.json()).sort()).toEqual(['captured_at', 'events', 'released_on', 'source_id', 'source_type', 'source_url', 'title']);
     expect(source.json().events.map((event: any) => Object.keys(event).sort().join())).toEqual(['id,summary', 'id,summary']);
     expect((await inject(ownerCookie, 'GET', `/api/sources/${ARTICLE.source}`)).body).toContain(`${MARKER}FULL-TEXT`);
     expect((await inject(cookie, 'GET', `/api/sources/${FORWARDED.source}`)).statusCode).toBe(200);

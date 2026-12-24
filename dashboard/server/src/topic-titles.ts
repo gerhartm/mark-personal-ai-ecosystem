@@ -22,6 +22,7 @@ import {
   ONE_NAME_RULE, ORGANIZATION_KEY, parseModelJson, readJson, timing, titleIssues, TopicOrganizationError, TOPICS_TASK, ungroundedNames,
   ungroundedNumbers, writeJson, type ClaimRow, type HermesFailure, type OrganizationV2, type TopicV2,
 } from './topic-organization.js';
+import { DATE_FIELDS } from './release-dates.js';
 
 export const TITLES_PROPOSAL_KEY = 'topics.titles.proposal';
 export const TITLES_SNAPSHOT_KEY = 'topics.titles.previous';
@@ -69,6 +70,7 @@ export function titleInstructions(markInstruction: string) {
     "For each topic, give the title and context line it should have under Mark's Topics instruction and the fixed rules below, written from its claims and their source titles. When the current wording already follows them, answer keep; otherwise change only what needs changing.",
     'A title covers its whole topic. Each topic gives its number of claims and how many come from each source shown, and the claims shown are a sample taken in turn from all of its sources. Keep a current title that already covers the topic and follows the rules, even when one claim is more striking; never narrow a title to a side point of a larger topic. A title that names something a well-read crypto investor may not know, without saying what it is, does not follow the rules. Keep every person and firm the current title or context line names: move a name to the context line or add a firm or role the claims give, but never replace a named person with "a guest". Make room by tightening the wording, never by dropping the figure, name or fact the current title is built on.',
     `Name people so a reader who never heard the source knows who they are: full name, or name and firm, exactly as the claims or source titles give them. ${ONE_NAME_RULE} Never add a surname or firm they do not give. When they give only a first name for anyone else, leave the person out of the title and say "guests argue", or name the firm or role a source title gives; do not use that first name alone in the context line either.`,
+    `Dates: ${DATE_FIELDS} Never write "this year" or "last month": give the year or month it means, or leave the time out.`,
     `MARK'S TOPICS INSTRUCTION\n${markInstruction}`,
     `FIXED RULES\n${[FIXED_TOPIC_RULES[3], FIXED_TOPIC_RULES[4], FIXED_TOPIC_RULES[6]].map((rule) => `- ${rule}`).join('\n')}`,
     'Return JSON only, one entry for every topic: {"topics":[{"t":"t1","keep":true},{"t":"t2","title":"...","dek":"..."}]}',
@@ -113,7 +115,7 @@ export function titleInput(entries: Entry[]) {
       strongest: strongest.map((claim) => ({
         claim: claim.text.slice(0, titleLimits.claimChars),
         source: sources.indexOf(claim.source) + 1,
-        date: String(claim.subject_date ?? claim.captured_at ?? '').slice(0, 10) || undefined,
+        ...(claim.said_on ? { said: claim.said_on } : {}), ...(claim.about_on ? { about: claim.about_on } : {}),
       })),
     });
   }).join('\n')}`;

@@ -209,6 +209,7 @@ describe('reading a source', () => {
     expect(request.input).toContain('On Thursday, Harbor said');
     expect(request.input).not.toMatch(/Legal Disclosure|November 10, 2025/);
     expect(request.instructions).toContain('MetaDAO');
+    expect(request.instructions).toContain(`WHAT TO LIST\n${timeline.DEFAULT_TIMELINE_INSTRUCTION}`);
   });
 
   it('keeps each event with the words that date it, cut to what they support', async () => {
@@ -229,6 +230,19 @@ describe('reading a source', () => {
     expect((await reading.readSource(UNKNOWN)).findings.map((item) => [item.title, item.date])).toEqual([['Quarry buys a payments company', null], ['Quarry raises $12 million', '2024']]);
   });
 
+  it('places news without a day about when its source came out, and marks that as an estimate', async () => {
+    const news = { at: 'Harbor told', title: 'Harbor loses $93 million from its vaults', what: 'Harbor said attackers took $93 million.', names: ['Harbor'], news: true };
+    const read = async (row: Row) => { events = { 'The Harbor episode': [{ ...news, ...row }] }; const [finding] = (await reading.readSource(SHOW)).findings; return [finding.date, finding.precision, finding.trust, finding.news ?? false]; };
+    expect(await read({})).toEqual(['2026-09-27', 'about', 0, true]);
+    // Words that only say it is recent, and a guess of the AI's own, make it no firmer.
+    expect(await read({ words: ['and nobody slept'], date: '2026-09-24', precision: 'about' })).toEqual(['2026-09-24', 'about', 0, true]);
+    // What the source does say wins: a day about then, a named month, or a time that was not this week.
+    expect(await read({ words: ['late last week'], date: '2026-09-25', precision: 'about' })).toEqual(['2026-09-25', 'about', 1, false]);
+    expect(await read({ words: ['October 10'], date: '2025-10-10', precision: 'day' })).toEqual(['2025-10-10', 'day', 2, false]);
+    // Not news, no day: no date.
+    expect(await read({ news: false })).toEqual([null, null, null, false]);
+  });
+
   it('has an entry that fails a check written again once, and leaves it out if it fails again', async () => {
     const good = { at: 'October 10', title: 'Leveraged bets are wiped out in one night', what: 'Nineteen billion dollars of leveraged positions were closed in a single night.', words: ['October 10'], date: '2025-10-10', precision: 'day' };
     const cases: Array<[string, Row]> = [
@@ -247,6 +261,9 @@ describe('reading a source', () => {
       events = { 'The Harbor episode': [[bad], [bad]] };
       expect(await reading.readSource(SHOW)).toMatchObject({ findings: [], left_out: { failed_check: 1 } });
     }
+    // What the AI trips over is counted, by check.
+    events = { 'The Harbor episode': [[good, { ...good, title: 'Traders on Binance lose it all in a night' }, { ...good, block: 77 }], []] };
+    expect((await reading.readSource(SHOW)).corrected).toEqual({ names: 1, block: 1 });
   });
 
   it('understands numbers said in words and names a transcript spells by ear', () => {
@@ -265,6 +282,10 @@ describe('reading a source', () => {
     // Without words that date it, the sentence that shares the most with the title.
     expect(reading.excerpt(passage, [], 'Depositors wait for news of their money')).toContain('depositors are waiting for news');
     expect(reading.excerpt('One sentence only', ['nowhere'], 'x')).toBe('One sentence only');
+    // "Just" stands in the first sentence too, and inside "adjust", but only the last is about this.
+    const talk = 'It is a lot older than just this one argument about the front end and who keeps the fees from it, and they will not adjust it for anyone in that group. The company got the same complaints for years on end from everyone who held the token, and nobody there ever gave them an answer that they liked, not in the forum and not on any of the calls they held about it. A vote on unification just passed at Quarry.';
+    expect(reading.excerpt(talk, ['just'], 'Quarry holders pass the unification vote')).toMatch(/A vote on unification just passed at Quarry\.$/);
+    expect(reading.excerpt(talk, ['just'], 'Quarry holders pass the unification vote')).not.toContain('front end');
   });
 
   it('refuses a date its words do not give, and keeps the event', async () => {
@@ -305,6 +326,25 @@ describe('the same event in several sources', () => {
     // The AI compares titles and dates; it never sees where an entry came from.
     const compare = requests.filter((request) => request.kind === 'file').map((request) => request.input).join('\n');
     expect(compare).not.toMatch(/2031|tl-|event_[0-9a-f]/);
+  });
+
+  it('shows a finer date that fits the firmest one, and lets a known day replace an estimate only when it is this news', async () => {
+    const [harbor] = FOUND()['The Harbor episode'] as Row[];
+    const both = async (first: Row, second: Row) => {
+      reset();
+      events = { ...Object.fromEntries(Object.keys(events).map((title) => [title, []])), 'The Harbor episode': [{ ...harbor, words: [], date: null, precision: null, news: true, ...first }], 'A look back': [{ ...(FOUND()['A look back'] as Row[])[0], ...second }] };
+      await readAll('list');
+      const [view] = timeline.eventViews();
+      return [view.findings.length, view.when?.date, view.when?.by, view.when?.known_differs ?? null];
+    };
+    // "In September" from the later episode, and about the 27th from the one that had it as news.
+    expect(await both({}, { words: ['last fall'], date: '2026-Q3', precision: 'quarter' })).toEqual([2, '2026-09-27', 'news', null]);
+    // A later source that also calls it news does not move it.
+    expect(await both({}, { words: [], date: null, precision: null, news: true })).toEqual([2, '2026-09-27', 'news', null]);
+    expect(await both({ news: false, words: [], date: null }, { words: [], date: null, precision: null, news: true })).toEqual([2, '2027-04-01', 'news', null]);
+    // A day known from elsewhere, days before the episode, is this hack; one from years before is an earlier hack.
+    expect(await both({ known: '2026-09-24' }, { words: [], date: null })).toEqual([2, '2026-09-24', 'known', null]);
+    expect(await both({ known: '2019-05-07' }, { words: [], date: null })).toEqual([2, '2026-09-27', 'news', '2019-05-07']);
   });
 
   it('joins only entries it was asked to compare, and never what happened at another time', async () => {
@@ -372,6 +412,25 @@ describe('the same event in several sources', () => {
     }
   });
 
+  it('keeps what Mark changed when the only source of an event is read again', async () => {
+    await readAll('list');
+    const [paid, card] = [eventId(/pays its depositors/), eventId(/launches its card/)];
+    timeline.editEvent('mark', paid, { hidden: true });
+    timeline.editEvent('mark', card, { date: '2027-03-09' });
+    // The second time the AI tells them in other words and another order, and drops the one with his date.
+    events['A look back'] = [{ at: 'paid everyone', title: 'Harbor repays the depositors of its vaults', what: 'Harbor paid back everyone who had lost money in its vaults.', words: ['in January'], date: '2027-01', precision: 'month', names: ['Harbor'] },
+      (FOUND()['A look back'] as Row[])[0]];
+    jobs.queueTimelineRead('mark', 'list', [LATER]);
+    await finish();
+    const views = timeline.eventViews();
+    expect(views.find((view) => view.id === paid)).toMatchObject({ hidden: true, title: 'Harbor repays the depositors of its vaults', findings: { length: 1 } });
+    expect(views.filter((view) => /repays/.test(view.title)).length).toBe(1);
+    expect(views.find((view) => /stolen key/.test(view.title))!.findings.length).toBe(4);
+    expect(views.some((view) => view.id === card)).toBe(false);
+    // Nothing of his goes to an event that is not the same.
+    expect(views.filter((view) => view.hidden || view.when?.by === 'mark').map((view) => view.id)).toEqual([paid]);
+  });
+
   it('reads a source again when its release date changes, and replaces what it said', async () => {
     await readAll('list');
     const before = titles().length;
@@ -399,6 +458,55 @@ describe('the same event in several sources', () => {
 describe('a run', () => {
   const start = (body: unknown) => owner('POST', '/api/prompt-controls/timeline/read', body);
 
+  it('offers to read sources again after the instruction changed, and leaves them alone when it is put back', async () => {
+    const instruct = (instructions: string) => owner('PUT', '/api/prompt-controls/timeline', { instructions });
+    const older = () => { const status = jobs.timelineEventsStatus() as any; return [status.sources.older, status.remaining]; };
+    await readAll();
+    expect(older()).toEqual([0, 0]);
+    try {
+      expect((await instruct('List only hacks and thefts, and leave out everything else that a source says happened, however big.')).statusCode).toBe(200);
+      expect(older()).toEqual([5, 5]);
+      // The site itself never does that: it would cost money nobody asked it to spend.
+      timeline.setTimelineLive('mark', true);
+      expect(jobs.queueNewSources()).toBe(false);
+      requests.length = 0;
+      expect((await start({ mode: 'all' })).statusCode).toBe(202);
+      expect(await finish()).toMatchObject({ read: 5, sources: { older: 0 } });
+      expect(requests.filter((request) => request.kind === 'read').every((request) => request.instructions.includes('WHAT TO LIST\nList only hacks'))).toBe(true);
+      expect((await owner('POST', '/api/prompt-controls/timeline/restore')).statusCode).toBe(200);
+      expect(older()).toEqual([5, 5]);
+      await instruct('List only hacks and thefts, and leave out everything else that a source says happened, however big.');
+      expect(older()).toEqual([0, 0]);
+    } finally { for (const table of ['prompt_settings', 'prompt_revisions']) database.run(`DELETE FROM ${table} WHERE page_id = 'timeline'`); }
+  });
+
+  it('estimates what is left by how long it is, at what the last long run cost', async () => {
+    // A long source that had not been counted before, read on its own.
+    database.run("INSERT INTO sources (source_id, identity_basis, source_type, source_channel, captured_at, title, origin, released_on) VALUES ('tl-long', 'test', 'transcript', 'Test channel', '2031-07-09T00:00:00Z', 'A long talk', 'ingested', '2026-10-02')");
+    database.run("INSERT INTO search_index (canonical_id, kind, field, origin, title, body) VALUES ('tl-long', 'source', 'content', 'ingested', 'A long talk', ?)", Array.from({ length: 1_000 }, (_, index) => `Speaker: This is sentence number ${index}, about the weather in Lisbon and nothing that happened there.`).join('\n\n'));
+    try {
+      const before = jobs.timelineEventsStatus() as any;
+      const size = database.one<{ n: number }>("SELECT length(body) AS n FROM search_index WHERE canonical_id = 'tl-long'")!.n;
+      expect(before.estimate).toBeCloseTo(0.85 / 262_000 * size, 1);
+      jobs.queueTimelineRead('mark', 'list', ['tl-long']);
+      const status = await finish();
+      const read = timeline.readRecords().get('tl-long')!;
+      expect(size).toBeGreaterThan(60_000);
+      // Each made-up answer costs 30 cents: 100,000 tokens in and 10,000 out at Sol's price.
+      expect(status.spent.dollars).toBeCloseTo(0.3 * requests.length, 2);
+      jobs.queueTimelineRead('mark', 'list', [ARTICLE]);
+      await finish();
+      timeline.saveRecord({ ...read, instruction: 'an earlier one' });
+      // A short run after it changes nothing about the rate.
+      const again = jobs.timelineEventsStatus() as any;
+      expect(again.sources.older).toBe(1);
+      expect(again.estimate).toBeCloseTo(status.spent.dollars, 1);
+    } finally {
+      database.run("DELETE FROM sources WHERE source_id = 'tl-long'");
+      database.run("DELETE FROM search_index WHERE canonical_id = 'tl-long'");
+    }
+  });
+
   it('reads the sources it is given, says what it cost, and lists the one that failed', async () => {
     failing = [{ kind: 'read', how: 'text', title: 'A look back' }, { kind: 'read', how: 'text', title: 'A look back' }];
     expect((await start({ mode: 'list', sources: [SHOW, LATER, SHOW] })).statusCode).toBe(202);
@@ -409,7 +517,6 @@ describe('a run', () => {
     expect(status.spent.calls).toBeGreaterThanOrEqual(3);
     // The article, the note, the undated clip and the one that failed; the imported item is taken in without a request.
     expect(status.remaining).toBe(4);
-    expect(status.estimate).toBeGreaterThan(0);
   });
 
   it('refuses a list it cannot read, and a second run beside the first', async () => {
@@ -502,6 +609,10 @@ describe('the Timeline', () => {
     expect(window.sources[0]).toMatchObject({ source_id: ARTICLE, when: '2026-10-02', passage: expect.stringContaining('On Thursday, Harbor said') });
     const vantage = (await owner('GET', `/api/timeline/${eventId(/Vantage/)}/dossier`)).json();
     expect(vantage.dated).toMatchObject({ by: 'known', said: { date: '2022-11', precision: 'month' } });
+    reset();
+    events = { 'The Harbor episode': [{ ...(FOUND()['The Harbor episode'] as Row[])[0], words: [], date: null, precision: null, news: true }] };
+    await readAll('list');
+    expect((await owner('GET', `/api/timeline/${eventId(/Harbor/)}/dossier`)).json().dated).toMatchObject({ by: 'news', words: [], source_title: 'The Harbor episode', released_on: '2026-10-02' });
   });
 
   it('lets Mark set a date, take an event off, and undo both', async () => {

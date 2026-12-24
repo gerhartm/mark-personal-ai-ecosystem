@@ -42,7 +42,7 @@ type DossierSource = {
 
 /** How the date of an event found in the sources is known. */
 type DateBasis = {
-  by: 'said' | 'known' | 'import' | 'mark';
+  by: 'said' | 'news' | 'known' | 'import' | 'mark';
   /** The words that say when, the source they are in and when that came out. */
   words?: string[];
   source_title?: string;
@@ -133,10 +133,15 @@ export function Timeline() {
   const preview = !guest && params.get('preview') === '1';
   const result = useQuery<{ pins: Pin[]; event_count: number; bounds: { min: string; max: string }; found?: boolean }>(preview ? '/timeline?preview=1' : '/timeline', [preview], guest ? GUEST_REFRESH_MS : 60_000);
   const [bigOnly, setBigOnly] = useState(false);
+  const [search, setSearch] = useState('');
   const found = result.data?.found === true;
   const bigCount = useMemo(() => (result.data?.pins ?? []).filter(isBig).length, [result.data]);
   // Events that kept a label from the original taxonomy are shown under today's matching category.
-  const pins = useMemo(() => (result.data?.pins ?? []).filter((pin) => !(found && bigOnly) || isBig(pin)).map((pin) => ({ ...pin, primary_category: currentCategory(pin.primary_category) })), [result.data, found, bigOnly]);
+  const pins = useMemo(() => {
+    const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+    return (result.data?.pins ?? []).filter((pin) => (!(found && bigOnly) || isBig(pin)) && words.every((word) => `${pin.label} ${pin.summary}`.toLowerCase().includes(word)))
+      .map((pin) => ({ ...pin, primary_category: currentCategory(pin.primary_category) }));
+  }, [result.data, found, bigOnly, search]);
   const years = useMemo(
     () => [...new Set(pins.map((pin) => Number(pin.sort_key.slice(0, 4))).filter(Boolean))]
       .sort((a, b) => a - b),
@@ -227,7 +232,10 @@ export function Timeline() {
       {preview ? <PreviewBar /> : null}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <p className="max-w-[78ch] text-[12.5px] leading-relaxed text-muted-foreground">What happened and when, by the dates the sources give.{found ? ' A ~ before the day means about that day.' : ''}</p>
-        {found && bigCount > 0 && (bigOnly || bigCount < pins.length) ? <button data-testid="timeline-big-only" type="button" aria-pressed={bigOnly} title="Known to the whole industry, or told by three sources or more" onClick={() => { setBigOnly(!bigOnly); setActiveMonth(null); }} className={chipClass(bigOnly)}>Big events only ({bigCount})</button> : null}
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <input type="search" aria-label="Search the Timeline" placeholder="Search every year" value={search} onChange={(event) => { setSearch(event.target.value); setCategory('All'); setActiveMonth(null); }} className="min-h-8 min-w-0 flex-1 rounded-full border border-[var(--line-strong)] bg-background px-3.5 text-xs text-foreground placeholder:text-dim focus:border-[var(--brass)] focus:outline-none sm:w-[190px] sm:flex-none" />
+          {found && bigCount > 0 && (bigOnly || search || bigCount < pins.length) ? <button data-testid="timeline-big-only" type="button" aria-pressed={bigOnly} title="Known to the whole industry, or told by three sources or more" onClick={() => { setBigOnly(!bigOnly); setActiveMonth(null); }} className={chipClass(bigOnly)}>Big events only ({bigCount})</button> : null}
+        </div>
       </div>
       <section aria-label="Select year">
         <YearSelector pins={pins} years={years} activeYear={activeYear} activeCategory={category} onYearSelect={chooseYear} onCategorySelect={(year, next) => { chooseYear(year); setCategory(category === next && year === activeYear ? 'All' : next); }} />
@@ -243,7 +251,7 @@ export function Timeline() {
         {categories.map((item) => <button data-testid="timeline-category" aria-pressed={category === item} type="button" key={item} onClick={() => chooseCategory(item)} className={chipClass(category === item)}><span className="size-1.5 rounded-full" style={{ background: categoryColor(item) }} />{categoryLabel(item)}</button>)}
       </nav>
 
-      {visible.length === 0 ? <EmptyState title="No dated events in this view">Choose another year or category.</EmptyState> : null}
+      {visible.length === 0 ? search ? <EmptyState title="Nothing on the Timeline matches that">Try fewer or other words{bigOnly ? ', or turn off Big events only' : ''}.</EmptyState> : <EmptyState title="No dated events in this view">Choose another year or category.</EmptyState> : null}
 
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_290px]">
         <div className="min-w-0 divide-y divide-border">
@@ -351,7 +359,7 @@ function YearSelector({ pins, years, activeYear, activeCategory, onYearSelect, o
       {totals.map((item) => {
         const active = item.year === activeYear;
         const height = item.total / peak * 100;
-        return <button data-testid="timeline-year" key={item.year} role="tab" aria-selected={active} type="button" onClick={() => onYearSelect(item.year)} className={`group flex min-w-[54px] flex-1 flex-col items-center gap-1.5 rounded-md px-1.5 pt-2 pb-1.5 transition-colors ${active ? 'bg-surface-800' : 'hover:bg-surface-900/70'}`}>
+        return <button data-testid="timeline-year" key={item.year} role="tab" aria-selected={active} type="button" onClick={() => onYearSelect(item.year)} className={`group flex max-w-[180px] min-w-[54px] flex-1 flex-col items-center gap-1.5 rounded-md px-1.5 pt-2 pb-1.5 transition-colors ${active ? 'bg-surface-800' : 'hover:bg-surface-900/70'}`}>
           <span className="flex h-8 w-full items-end overflow-hidden rounded-[2px]">
             <span className="flex w-full flex-col-reverse transition-all duration-300" style={{ height: `${Math.max(6, height)}%` }}>
               {item.segments.map((segment) => <span data-testid="timeline-year-segment" key={segment.category} role="button" tabIndex={0} title={`${categoryLabel(segment.category)} · ${formatMentions(segment.value)} mentions`} aria-label={`${categoryLabel(segment.category)} in ${item.year}, ${formatMentions(segment.value)} mentions`} className="w-full cursor-pointer transition-opacity" style={{ height: `${segment.value / item.total * 100}%`, background: categoryColor(segment.category), opacity: activeCategory === 'All' || activeCategory === segment.category ? 1 : .18 }} onClick={(event) => { event.stopPropagation(); onCategorySelect(item.year, segment.category); }} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onCategorySelect(item.year, segment.category); } }} />)}
@@ -413,6 +421,7 @@ function DateNote({ dated }: { dated: DateBasis }) {
   const others = [...new Set(dated.others.map((other) => (other.precision === 'quarter' ? `${other.date.slice(5)} ${other.date.slice(0, 4)}` : formatDate(other.date))))];
   return <p data-testid="timeline-date-note" className="mt-3 max-w-[64ch] text-[12.5px] leading-relaxed text-muted-foreground">
     {dated.by === 'said' ? <>Date from {words}, in {source}{dated.released_on ? `, which came out ${formatDate(dated.released_on)}` : ''}.</> : null}
+    {dated.by === 'news' ? <>No day is given. {source.charAt(0).toUpperCase() + source.slice(1)}{dated.released_on ? `, which came out ${formatDate(dated.released_on)},` : ''} treats it as news of the moment, so this is an estimate.</> : null}
     {dated.by === 'known' ? said ? <>The sources say {said.charAt(0).toLowerCase() === 'a' && said.startsWith('About') ? said.replace('About', 'about') : said}. The day is from the AI's general knowledge.</> : <>The sources don't say when. The date is from the AI's general knowledge.</> : null}
     {dated.by === 'import' ? <>The date came with the original import, which kept no note of where it was from.</> : null}
     {dated.by === 'mark' && !guest ? <>You set this date.</> : null}

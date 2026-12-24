@@ -2,16 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { effectiveRoute, estimateCost, taskTotals } from './ai-client.js';
 import { all, audit, one, run } from './db.js';
 import { eventViews, forgetTimelineEvents, readRecords, timelineLive } from './timeline-events.js';
-import { addImportedDates, fileFindings, importedDates, readSource, TIMELINE_TASK, unfiledFindings, UnusableAnswerError } from './timeline-reading.js';
+import { addImportedDates, fileFindings, importedDates, instructionMark, readSource, RULES_VERSION, TIMELINE_TASK, unfiledFindings, UnusableAnswerError } from './timeline-reading.js';
 import { failureText, HermesUnavailableError } from './topic-organization.js';
 
 /**
  * Reads sources for what happened, in the background, several at once, saving
  * each as it is finished. "list" reads the sources it is given; "all" reads
- * every source not read yet, or whose release date has changed since, newest
- * first, and brings in the dates of the original import. "auto" is the site
- * itself, reading new sources once the Timeline shows these events. Findings
- * are compared with the events already there as the run goes along.
+ * every source not read yet, or read before its release date or the instruction
+ * changed, newest first, and brings in the dates of the original import. "auto"
+ * is the site itself, reading new sources once the Timeline shows these events;
+ * it never reads one again because of the instruction. Findings are compared
+ * with the events already there as the run goes along.
  *
  * A source without a usable answer is listed with the reason and tried again by
  * the next run. Two sources in a row with no answer from the AI at all end the
@@ -24,8 +25,10 @@ export const READ_CONCURRENCY = { openai: 4, hermes: 1 };
 const AUTO_AT_ONCE = 3;
 const MAX_SILENT = 2;
 const KEY = 'timeline.events.job';
-/** What reading one source costs until runs have shown it, in dollars. */
-const GUESS_PER_SOURCE = 0.08;
+/** What reading and comparing cost per character of text, in dollars: from the first five episodes (24 December 2026), until a run has shown it here. */
+const RATE_AT_FIRST = 0.85 / 262_000;
+/** A run has to read this much text before its cost says anything about the next. */
+const RATE_FROM = 60_000;
 
 type Failure = { source_id: string; title: string; reason: string };
 type TimelineJob = {
@@ -44,6 +47,8 @@ type TimelineJob = {
   stopped_by?: 'silence' | 'mark';
   /** What the run used, at the listed prices. */
   spent?: { calls: number; dollars: number | null };
+  /** Dollars per character of text in the last run that read enough to tell. */
+  rate?: number;
   error?: string;
 };
 
@@ -65,24 +70,37 @@ export const timelineJobBusy = () => ['queued', 'running'].includes(job().status
 
 type Target = { source_id: string; title: string };
 type Candidate = Target & { released_on: string | null; captured_at: string | null; processing: string | null };
-/** Sources that have not been read, and those read before their release date changed. An imported item has dates but no text, so it is taken in, not read. */
-function toRead(): { fresh: Candidate[]; changed: Candidate[] } {
+/** Sources that have not been read, those read before their release date changed, and those read with an earlier instruction. An imported item has dates but no text, so it is taken in, not read. */
+function toRead(): { fresh: Candidate[]; changed: Candidate[]; older: Candidate[] } {
   const records = readRecords();
+  const instruction = instructionMark();
   const imported = importedDates();
   const rows = all<Candidate>(`SELECT s.source_id, COALESCE(NULLIF(s.title,''), 'Stored source') AS title, s.released_on, s.captured_at,
       (SELECT status FROM source_processing p WHERE p.source_id = s.source_id) AS processing FROM sources s
       ORDER BY COALESCE(s.released_on, s.captured_at) DESC, s.source_id`).filter((row) => !row.processing || row.processing === 'ready');
+  const read = (row: Candidate) => { const record = records.get(row.source_id); return record?.from === 'ai' ? record : null; };
   return {
     fresh: rows.filter((row) => !records.has(row.source_id) && !imported.has(row.source_id)),
-    changed: rows.filter((row) => { const record = records.get(row.source_id); return record?.from === 'ai' && record.released_on !== row.released_on; }),
+    changed: rows.filter((row) => { const record = read(row); return record && record.released_on !== row.released_on; }),
+    older: rows.filter((row) => { const record = read(row); return record && record.released_on === row.released_on && (record.rules !== RULES_VERSION || record.instruction !== instruction); }),
   };
+}
+
+/** How much text each source has, counted once: a stored text does not change. */
+const lengths = new Map<string, number>();
+function textOf(sources: Target[]) {
+  if (sources.some((source) => !lengths.has(source.source_id))) {
+    for (const row of all<{ id: string; size: number }>("SELECT canonical_id AS id, max(length(body)) AS size FROM search_index WHERE kind = 'source' GROUP BY canonical_id")) lengths.set(row.id, row.size);
+    for (const source of sources) if (!lengths.has(source.source_id)) lengths.set(source.source_id, 0);
+  }
+  return sources.reduce((sum, source) => sum + lengths.get(source.source_id)!, 0);
 }
 
 export function queueTimelineRead(actor: string, mode: TimelineMode, sources?: string[]) {
   const current = job();
   if (current.status === 'queued' || current.status === 'running') return current;
   audit(actor, 'timeline.events.read', 'timeline.events', { mode, ...(sources ? { sources: sources.length } : {}) });
-  return save({ id: randomUUID(), status: 'queued', mode, sources, actor, requested_at: stamp(), updated_at: stamp() });
+  return save({ id: randomUUID(), status: 'queued', mode, sources, actor, requested_at: stamp(), updated_at: stamp(), rate: current.rate });
 }
 
 /** Ends a run once the sources being read are finished; they are kept. */
@@ -96,21 +114,20 @@ export function stopTimelineRead(actor: string) {
   return current;
 }
 
+const tally = (counts: Array<Record<string, number>>) => counts.reduce<Record<string, number>>((sum, each) => { for (const [name, count] of Object.entries(each)) sum[name] = (sum[name] ?? 0) + count; return sum; }, {});
+
 /** The job, what has been read and found, what is left and what that would cost, and the events that need a look. */
 export function timelineEventsStatus() {
   const records = [...readRecords().values()];
   const read = records.filter((record) => record.from === 'ai');
-  const { fresh, changed } = toRead();
+  const { fresh, changed, older } = toRead();
   const every = eventViews();
   const views = every.filter((view) => !view.hidden);
   const undated = views.filter((view) => !view.when);
   const differ = views.filter((view) => view.when && view.when.by !== 'mark' && (view.when.known_differs || view.when.others.length));
-  const total = taskTotals(TIMELINE_TASK);
   const route = effectiveRoute(TIMELINE_TASK);
-  const spent = route.model ? estimateCost(route.model, total) : null;
-  const perSource = spent && read.length ? spent / read.length : GUESS_PER_SOURCE;
-  const remaining = fresh.length + changed.length;
-  const { sources: listed, ...current } = job();
+  const next = [...changed, ...fresh, ...older];
+  const { sources: listed, rate, ...current } = job();
   const brief = (view: (typeof views)[number]) => ({ id: view.id, title: view.title, date: view.when?.date ?? null, precision: view.when?.precision ?? null, sources: view.findings.length });
   return {
     ...current,
@@ -118,13 +135,13 @@ export function timelineEventsStatus() {
     stopping: stopAsked && current.status === 'running',
     live: timelineLive(),
     model: route.via === 'openai' ? route.model ?? null : 'Hermes',
-    sources: { total: records.length + fresh.length, read: read.length, imported: records.length - read.length, waiting: fresh.length, changed: changed.length, partly: read.filter((record) => record.failed_parts).length },
+    sources: { total: records.length + fresh.length, read: read.length, imported: records.length - read.length, waiting: fresh.length, changed: changed.length, older: older.length, partly: read.filter((record) => record.failed_parts).length },
     events: {
       total: views.length, dated: views.length - undated.length, several: views.filter((view) => view.findings.length > 1).length,
       known: views.filter((view) => view.when?.by === 'known').length, unfiled: unfiledFindings().length,
     },
-    left_out: records.reduce<Record<string, number>>((sum, record) => { for (const [reason, count] of Object.entries(record.left_out)) sum[reason] = (sum[reason] ?? 0) + count; return sum; }, {}),
-    remaining, estimate: Math.round(remaining * perSource * 100) / 100,
+    left_out: tally(records.map((record) => record.left_out)), corrected: tally(records.map((record) => record.corrected ?? {})),
+    remaining: next.length, estimate: Math.round(textOf(next) * (rate ?? RATE_AT_FIRST) * 100) / 100,
     undated: undated.sort((a, b) => b.weight - a.weight || b.findings.length - a.findings.length).slice(0, 60).map(brief),
     hidden: every.filter((view) => view.hidden).map(brief),
     check: differ.slice(0, 60).map((view) => ({ ...brief(view), known: view.when!.known_differs, others: view.when!.others.map((other) => other.date) })),
@@ -155,14 +172,15 @@ export async function processTimelineJob() {
   };
   try {
     if (current.mode === 'all') addImportedDates();
-    const { fresh, changed } = toRead();
+    const { fresh, changed, older } = toRead();
     const targets: Target[] = current.mode === 'list'
       ? [...new Set(current.sources ?? [])].flatMap((id) => all<Target>("SELECT source_id, COALESCE(NULLIF(title,''), 'Stored source') AS title FROM sources WHERE source_id = ?", id))
-      : current.mode === 'auto' ? autoTargets() : [...changed, ...fresh];
+      : current.mode === 'auto' ? autoTargets() : [...changed, ...fresh, ...older];
     total = targets.length;
     const width = Math.max(1, Math.min(READ_CONCURRENCY[effectiveRoute(TIMELINE_TASK).via], targets.length));
     let next = 0;
     let silent = 0;
+    let characters = 0;
     const worker = async () => {
       while (!running.stopped && next < targets.length) {
         if (stopAsked) {
@@ -177,6 +195,7 @@ export async function processTimelineJob() {
           const record = await readSource(target.source_id);
           running.read = (running.read ?? 0) + 1;
           running.found = (running.found ?? 0) + record.findings.length;
+          characters += textOf([target]);
           silent = 0;
           if (unfiledFindings().length >= 25) void compare();
         } catch (error) {
@@ -206,6 +225,7 @@ export async function processTimelineJob() {
     const model = effectiveRoute(TIMELINE_TASK).model;
     const dollars = model ? estimateCost(model, used) : null;
     save({ ...running, status: 'ready', progress: undefined, updated_at: stamp(), spent: { calls: after.calls - before.calls, dollars: dollars === null ? null : Math.round(dollars * 100) / 100 },
+      ...(dollars && characters >= RATE_FROM ? { rate: dollars / characters } : {}),
       ...(filingError ? { error: 'The events were read but not all could be compared with each other. Run it again to finish.' } : {}) });
     audit(current.actor ?? 'site', 'timeline.events.read.done', 'timeline.events', { mode: current.mode, read: running.read, found: running.found, failed: running.failures?.length ?? 0, stopped: Boolean(running.stopped) });
     return true;

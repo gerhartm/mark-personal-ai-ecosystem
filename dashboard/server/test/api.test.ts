@@ -110,8 +110,7 @@ describe('read routes', () => {
   it('exposes page instructions without weakening the evidence contract', async () => {
     const response = await json('/api/prompt-controls');
     expect(response.controls.map((control: any) => control.id)).toEqual(['topics', 'analysis', 'timeline', 'prep', 'haseeb', 'tarun']);
-    expect(response.controls.find((control: any) => control.id === 'timeline').mode).toBe('evidence');
-    expect(response.controls.filter((control: any) => control.mode === 'generated').every((control: any) => control.instructions.length >= 80)).toBe(true);
+    expect(response.controls.every((control: any) => control.instructions.length >= 80)).toBe(true);
   });
 
   it('reports the AI connection without exposing a key, and refuses an unknown model', async () => {

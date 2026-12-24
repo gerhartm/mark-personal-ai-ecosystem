@@ -20,7 +20,7 @@ type EventsStatus = {
   error?: string;
   live: { on: boolean; at: string | null };
   model: string | null;
-  sources: { total: number; read: number; imported: number; waiting: number; changed: number; partly: number };
+  sources: { total: number; read: number; imported: number; waiting: number; changed: number; older: number; partly: number };
   events: { total: number; dated: number; several: number; known: number; unfiled: number };
   remaining: number;
   estimate: number;
@@ -36,7 +36,7 @@ const dollars = (value: number) => (value < 0.01 ? 'less than a cent' : value < 
  * Nothing found here shows there until Mark says so; the imported dates stay
  * stored, so he can always go back to them.
  */
-export function TimelineEventsPanel() {
+export function TimelineEventsPanel({ dirty }: { dirty: boolean }) {
   const [refreshMs, setRefreshMs] = useState(30_000);
   const status = useQuery<EventsStatus>('/prompt-controls/timeline/events', [], refreshMs);
   const [sending, setSending] = useState(false);
@@ -77,6 +77,9 @@ export function TimelineEventsPanel() {
 
   if (!data) return null;
   const { sources, events, live } = data;
+  const first = sources.waiting + sources.changed;
+  const again = sources.older;
+  const toRead = first && again ? `${plural(first, 'source')}, and ${again} again` : first ? `${sources.read ? 'the other ' : ''}${plural(first, 'source')}` : `${plural(again, 'source')} again`;
   const link = 'cursor-pointer text-[var(--accent-text)] underline underline-offset-2 disabled:opacity-50';
   const small = 'font-mono text-[11px] leading-relaxed';
   const ask = (text: string, yes: () => void) => <div className="flex flex-wrap items-center gap-2 rounded-[5px] border border-[var(--line)] px-2.5 py-2">
@@ -92,19 +95,20 @@ export function TimelineEventsPanel() {
     </p>
     <p className="mb-3 text-[13px] text-foreground" data-testid="timeline-events-counts">
       {sources.read || sources.imported
-        ? <>{plural(events.dated, 'event')} with a date, from {sources.read} of {plural(sources.total - sources.imported, 'source')}{sources.imported ? ` and ${plural(sources.imported, 'imported item')}` : ''}. {events.several} {events.several === 1 ? 'is' : 'are'} told by more than one source.</>
+        ? <>{plural(events.dated, 'event')} with a date, from {sources.read} of {plural(sources.total - sources.imported, 'source')}{sources.imported ? ` and ${plural(sources.imported, 'imported item')}` : ''}. {events.several} {events.several === 1 ? 'is' : 'are'} told by more than one source.{again ? ` ${plural(again, 'source')} ${again === 1 ? 'was' : 'were'} read with earlier instructions.` : ''}</>
         : <>No sources have been read yet.</>}
     </p>
 
     <div className="flex flex-wrap items-center gap-2">
       {events.total ? <Link className="desk-button secondary no-underline" to={live.on ? '/timeline' : '/timeline?preview=1'}>{live.on ? 'Open the Timeline' : 'Preview'}</Link> : null}
-      {confirm === 'read' ? ask(`Read ${plural(data.remaining, 'source')}? That should cost about ${dollars(data.estimate)} and take a while in the background.`, () => void send('read', { mode: 'all' }))
-        : <button type="button" className="desk-button secondary" disabled={busy || sending || (!data.remaining && !events.unfiled)} onClick={() => setConfirm('read')}>{busy ? 'Reading' : data.remaining ? `Read ${sources.read ? 'the other ' : ''}${plural(data.remaining, 'source')}` : events.unfiled ? 'Finish comparing' : 'Every source is read'}</button>}
+      {confirm === 'read' ? ask(`Read ${toRead}? That should cost about ${dollars(data.estimate)} and take a while in the background.`, () => void send('read', { mode: 'all' }))
+        : <button type="button" className="desk-button secondary" disabled={busy || sending || dirty || (!data.remaining && !events.unfiled)} onClick={() => setConfirm('read')}>{busy ? 'Reading' : data.remaining ? `Read ${toRead}` : events.unfiled ? 'Finish comparing' : 'Every source is read'}</button>}
       {events.dated ? confirm === 'on' ? ask('Show these events on the Timeline, for guests too, in place of the imported dates?', () => void send('live', { on: true }))
         : confirm === 'off' ? ask('Go back to the imported dates? The events are kept.', () => void send('live', { on: false }))
         : <button type="button" className={live.on ? 'desk-button secondary' : 'desk-button'} disabled={busy || sending} onClick={() => setConfirm(live.on ? 'off' : 'on')}>{live.on ? 'Go back to the imported dates' : 'Put them on the Timeline'}</button> : null}
     </div>
 
+    {dirty ? <p className={`mt-2 ${small} text-dim`}>Save or discard the instruction changes first.</p> : null}
     {busy ? <p role="status" className={`mt-3 ${small} text-[var(--sage)]`} data-testid="timeline-events-progress">
       {data.status === 'queued' || !data.progress ? 'Starting shortly.' : <>Read {data.progress.done} of {data.progress.total}.{data.progress.reading.length ? ` Now reading: ${data.progress.reading.join('; ')}.` : ' Comparing what was found.'}</>}
       {' '}{data.stopping ? 'Stopping after the ones being read.' : <button type="button" className={link} disabled={sending} onClick={() => void send('stop', {})}>Stop after these</button>}

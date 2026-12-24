@@ -726,8 +726,10 @@ as much as events, and none the site extracted carries a date. So each source is
 read once more, only for what happened.
 
 - **Reading** (`timeline-reading.ts`, task `crypto_timeline` in the AI
-  connection). A source goes in parts of up to 24,000 characters, with the day it
-  came out and never the day it was added. For each event the AI gives a
+  connection). A source is read in one go, up to 160,000 characters (the longest
+  one has 126,000), with the day it came out and never the day it was added. In
+  smaller parts a story got a thin entry from the joke or the list of stories a
+  show opens with, and the part that told it left it out as listed. For each event the AI gives a
   headline, up to three sentences, a category, a weight from 1 to 3, the passage,
   and the words that say when, copied from the source. A plan or forecast is not
   an event. Figures and names have to be in the source, allowing for numbers said
@@ -1027,7 +1029,7 @@ and Ask:
 | Claim extraction | `crypto_claims` | each part of every new source |
 | Topic sorting | `crypto_topics` | rebuilds, previews, Group waiting claims and filing |
 | Analysis pages | `crypto_analysis` | one call per topic page |
-| Timeline events | `crypto_timeline` | each part of every source once, and comparing what was found |
+| Timeline events | `crypto_timeline` | every source once, and comparing what was found |
 | Haseeb and Tarun bots | `crypto_creators` | each draft, and its one correction if the checks fail |
 | Ask | `crypto_ask` | each answer on a topic page |
 

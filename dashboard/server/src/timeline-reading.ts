@@ -25,10 +25,18 @@ import {
 } from './topic-organization.js';
 
 export const TIMELINE_TASK = 'crypto_timeline';
-/** One request holds about 25 minutes of talk. A source longer than a million characters is not read. */
-export const READ_LIMITS = { partChars: 24_000, events: 8, body: 1_000_000, quoteChars: 900 };
+/**
+ * A source is read in one go, up to about two and a half hours of talk; only a longer one
+ * goes in parts. Smaller parts gave a story a thin entry from the joke or the
+ * list of stories a show opens with, and the part that told it then left it out
+ * as listed already (24 December 2026). A source longer than a million
+ * characters is not read.
+ */
+export const READ_LIMITS = { partChars: 160_000, body: 1_000_000, quoteChars: 900 };
+/** The most events a part may give: six for every 25 minutes or so of talk. */
+export const mostEvents = (part: Block[]) => Math.min(30, 6 * Math.max(1, Math.ceil(part.reduce((sum, block) => sum + block.text.length, 0) / 24_000)));
 /** Goes up when the fixed rules below change enough that a source is worth reading again. */
-export const RULES_VERSION = 2;
+export const RULES_VERSION = 3;
 export const READ_CALL = { maxTokens: 16_000, timeoutMs: 600_000 };
 export const FILE_LIMITS = { batch: 25, candidates: 6 };
 
@@ -83,7 +91,7 @@ const RULES = [
   'title: who did what, as a headline in the present tense, 3 to 12 words and at most 90 characters: "Bitget loses $387.5 million in a hack", "US House passes the GENIUS Act". Name the actor the way the news would, and give a famous event its usual name even when the source only hints at it. No date, no opinion, and nothing about who said it.',
   'what: one to three plain sentences on what happened and what followed from it, 40 to 500 characters, using only this source. If the source gives it as unconfirmed or as one side\'s account, say so. It will be read years from now, so never write "today", "this week", "recently" or "last year".',
   'happened: true when the source says it has happened. false when it was still planned, expected or proposed.',
-  'words: the one or two shortest pieces of the source that say when it happened, copied exactly, such as "on February 21", "late last week" or "in 2022". [] when nothing in the source says when.',
+  'words: the one or two shortest pieces of the source that say when it happened, copied exactly, such as "on February 21", "late last week" or "in 2022". When it says when in more than one place, take the most exact. [] when nothing in the source says when.',
   'date: the date those words mean, counted from CAME OUT, only as precise as they are; null when words is []. A day as 2026-09-24. For wording such as "yesterday", "this week" or "late last week", your best guess at the day with "precision": "about": people record an episode a few days before it comes out. A month as 2026-09, a quarter or season as 2026-Q3, a year as 2026. A day or month without a year is the most recent one before CAME OUT, unless the source shows it means another. When CAME OUT is null, give a date only if the words hold the year. Never take this date from your own knowledge.',
   'precision: "day", "about", "month", "quarter" or "year".',
   'news: true when the source talks about it as something from the days just before it came out, the way a weekly show goes through the news, even when nobody says the day; false when it happened longer ago or you cannot tell.',
@@ -92,7 +100,7 @@ const RULES = [
   'names: the one to four companies, projects, people or laws it is about, most important first, each in its usual short form ("Bitget", "GENIUS Act").',
   'block: the number of the block that shows it best.',
   `category: exactly one of these. ${CATEGORIES.map((category) => `${category.id}: ${category.scope}`).join(' ')}`,
-  `List at most ${READ_LIMITS.events} events for this part; when there are more, keep the ones that matter most. Leave out anything under ALREADY LISTED. Return {"events":[]} when nothing in it happened.`,
+  'List at most LIMIT events; when there are more, keep the ones that matter most. Leave out anything under ALREADY LISTED, which earlier parts of the same source gave. Return {"events":[]} when nothing in it happened.',
   'Plain text, no Markdown and no em dashes. Return JSON only: {"events":[{"title":"...","what":"...","happened":true,"words":["..."],"date":"2026-09-24","precision":"day","news":true,"known":null,"weight":2,"names":["..."],"block":12,"category":"security_exploits"}]}',
 ];
 
@@ -104,6 +112,7 @@ export function partPrompt(source: SourceToRead, part: Block[], position: number
     'SOURCE', JSON.stringify({ title: source.title, kind: source.source_type }),
     'CAME OUT', source.released_on ?? 'null',
     `PART ${position} of ${total}`,
+    `LIMIT ${mostEvents(part)}`,
     'ALREADY LISTED', JSON.stringify(listed.slice(-60)),
     'BLOCKS', ...part.map((block) => JSON.stringify(block)),
   ].join('\n');
@@ -287,7 +296,7 @@ async function readPart(source: SourceToRead, part: Block[], position: number, t
   const corrected: Record<string, number> = {};
   const leave = (reason: string) => { left[reason] = (left[reason] ?? 0) + 1; };
   const findings: Array<Omit<Finding, 'n'>> = [];
-  const take = (rows: any[]) => rows.slice(0, READ_LIMITS.events + 4).flatMap((row) => {
+  const take = (rows: any[]) => rows.slice(0, mostEvents(part) + 4).flatMap((row) => {
     const result = checkRow(row, source, part, support, today);
     if ('finding' in result) {
       // A corrected answer can repeat entries that were fine the first time.

@@ -294,7 +294,11 @@ describe('reading a source', () => {
   });
 
   it('reads a long source in parts and says what earlier parts already gave', async () => {
-    const long = `${TEXT[SHOW]}\n\n${'Host: We talk about nothing in particular for a while and then a little longer than that. '.repeat(500)}`;
+    const filler = 'Host: We talk about nothing in particular for a while and then a little longer than that. ';
+    // More than two hours of talk go in one request, with room for more events than a short one.
+    const [whole, ...none] = reading.partsOf(`${TEXT[SHOW]}\n\n${filler.repeat(1_450)}`);
+    expect([none.length, reading.mostEvents(whole), reading.mostEvents(reading.partsOf(TEXT[SHOW])[0])]).toEqual([0, 30, 6]);
+    const long = `${TEXT[SHOW]}\n\n${filler.repeat(2_000)}`;
     const [first, ...rest] = reading.partsOf(long);
     expect(rest.length).toBeGreaterThan(0);
     expect(rest[0][0]).toEqual(first.at(-1));
@@ -303,6 +307,7 @@ describe('reading a source', () => {
     try {
       const record = await reading.readSource(SHOW);
       expect(record.parts).toBe(rest.length + 1);
+      expect(requests[0].input).toContain('PART 1 of 2\nLIMIT 30\nALREADY LISTED\n[]\n');
       expect(requests[1].input).toContain('ALREADY LISTED\n["Harbor loses $93 million from its vaults"');
     } finally { database.run('UPDATE search_index SET body = ? WHERE canonical_id = ?', TEXT[SHOW], SHOW); }
   });

@@ -917,6 +917,10 @@ schema change. They are rows in `generation_meta` (`timeline.read.<source_id>` a
 - Load the release dates before the first reading. Without one, the site cannot
   place wording such as "last week"; a source is read again when its date is
   added later.
+- Two events joined by mistake: open the event and choose **Not this event** under
+  the source that does not belong. The audit log has every join
+  (`timeline.events.join`, and `timeline.event.join` for Mark's own): the event
+  that stayed, the one that went into it and its findings.
 
 # Cloudflare domain change gate
 

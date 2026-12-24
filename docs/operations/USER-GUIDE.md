@@ -116,12 +116,19 @@ the same place. After that:
 
 - `~11` beside an event means about the 11th. The window says which words the date
   comes from, when it is an estimate because the source only had it as that
-  week's news, and when the day itself is from the AI's general knowledge.
+  week's news, and when the day itself is from the AI's general knowledge. That
+  day also wins over a vague or misspoken one; Control center lists where they
+  disagree.
 - **Big events only** hides the small ones. The search looks through every year.
 - To get more, fewer or other events, change the instruction on the same page of
   Control center. The site then offers to read your sources again, with the cost.
 - Open an event to change its date or take it off the Timeline. Control center
   lists what you took off, so you can put it back.
+- Is something here twice? Open one and choose **Join with another entry**. Does a
+  source tell of something else? Choose **Not this event** under it. Copies are
+  also joined after each reading, and Control center lists what was joined.
+- Left off: dates only the original import had, and anything from before the
+  Bitcoin white paper.
 - New sources are read as they come in. Add the release date on a new source's
   page, or the site cannot place "last week".
 

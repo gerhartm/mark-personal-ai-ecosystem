@@ -35,6 +35,8 @@ describe('reading time words', () => {
       ['Late last week', '2026-10-02', ['2026-09-08', '2026-10-02'], 'about', 1],
       ['two weeks ago', '2026-10-02', ['2026-08-25', '2026-09-30'], 'about', 1],
       ['a couple of months ago', '2026-10-02', ['2026-06-19', '2026-09-17'], 'month', 1],
+      // Said of April as easily as of August, so only the year is safe.
+      ['A few months ago', '2026-10-02', ['2026-05-20', '2026-08-18'], 'year', 1],
       ['last year', '2026-10-02', ['2025-01-01', '2025-12-31'], 'year', 1],
       ['three years ago', '2026-10-02', ['2022-01-01', '2024-12-31'], 'year', 1],
       ['this year', '2026-10-02', ['2026-01-01', '2026-10-02'], 'year', 1],

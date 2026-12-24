@@ -181,7 +181,7 @@ export function readTiming(words: string[], released: string | null | undefined,
     if (ago[2] === 'hour') return back(10, 0, 'about');
     if (ago[2] === 'day') return back(count + 14, 0, 'about');
     if (ago[2] === 'week') return back(count * 7 + 24, Math.max(0, count * 7 - 12), 'about');
-    if (ago[2] === 'month') { const near = Math.max(45, count * 14); return back(count * 30 + near, Math.max(0, count * 30 - near), count > 3 ? 'quarter' : 'month'); }
+    if (ago[2] === 'month') { const near = Math.max(45, count * 14); return back(count * 30 + near, Math.max(0, count * 30 - near), /few|several/.test(ago[1]) ? 'year' : count > 3 ? 'quarter' : 'month'); }
     return { span: [`${Math.min(...years) - count - 1}-01-01`, earlier(`${Math.max(...years) - count + 1}-12-31`, last)], finest: 'year', trust: 1 };
   }
   if (/\bhalf a year ago\b/.test(text)) return back(270, 90, 'quarter');

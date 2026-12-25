@@ -14,6 +14,7 @@
  * Nothing here changes a claim, an imported date or a source, and the Timeline
  * keeps showing the imported dates until Mark switches it over.
  */
+import { randomUUID } from 'node:crypto';
 import { all, audit, one, run } from './db.js';
 import { dateSpan, gapDays, releaseSpan, type Precision } from './event-timing.js';
 import { readJson, writeJson, type ReadableByGuest } from './topic-organization.js';
@@ -29,6 +30,7 @@ export const DEFAULT_TIMELINE_INSTRUCTION = [
   'Be selective. Most half hours of talk hold two to five such events, some hold none, and a look back at a year can hold more. Leave out small ones: product tweaks, single posts, interviews and comments, routine updates, internal proposals that went nowhere, and amounts or levels that are not a record.',
   'One story is one entry, with its details, reactions and follow-ups in the text, so that someone who missed it knows what happened, to whom, how much and how it ended. Take it from where it is told, not from the clip, the joke or the list of stories a show opens with. A hack, the pause after it and where the money went are one entry. So are several banks blocking AI agents in the same weeks, several companies cutting off a sanctioned service, or several software flaws disclosed in the same days. A later step gets an entry of its own only when it made headlines by itself, such as the money coming back, a conviction, or a bill passing the second chamber.',
   'Something the source only mentions in passing, as background, a comparison or an example, counts only when the whole crypto or AI industry knows it, such as the collapse of FTX or the approval of US spot Bitcoin ETFs. Leave out general market and company history that has nothing to do with crypto, AI, payments or their regulation.',
+  'Weight 3 is for the few events a year that people far outside the area would still name a year later: the collapse of FTX, the approval of US spot Bitcoin ETFs, the GENIUS Act becoming law, a hack of hundreds of millions. What matters mainly to one protocol, company or community is weight 2, even when the source spends an hour on it.',
 ].join('\n\n');
 
 export const READ_PREFIX = 'timeline.read.';
@@ -74,8 +76,21 @@ export type ReadRecord = {
   written_with?: { via: 'openai' | 'hermes'; model: string | null; reasoning: string | null };
   findings: Finding[];
 };
-/** Findings that are one event, as "source_id#n". edit: what Mark changed. */
-export type StoredEvent = { id: string; findings: string[]; created_at: string; edit?: { date?: string; precision?: Precision; hidden?: boolean; by: string; at: string } };
+export type StoredEvent = {
+  id: string;
+  /** The findings that are this one event, as "source_id#n". */
+  findings: string[];
+  created_at: string;
+  /** Asked once when it happened, because the sources say so only roughly or not at all, and what the AI answered (timeline-joining.ts). */
+  asked?: true;
+  known?: { date: string; precision: Precision };
+  /** Compared once with every other event. */
+  compared?: true;
+  /** Events Mark said are not this one: nothing joins them by itself. */
+  apart?: string[];
+  /** What Mark changed. */
+  edit?: { date?: string; precision?: Precision; hidden?: boolean; by: string; at: string };
+};
 export type EventList = { version: 1; updated_at: string; events: StoredEvent[] };
 
 export const findingRef = (sourceId: string, n: number) => `${sourceId}#${n}`;
@@ -160,21 +175,46 @@ const lagDays = (finding: Located) => {
   return came && on ? gapDays(on, came) : 365;
 };
 /** A day the AI knows can be the news a source reports only when it is just before that came out; otherwise it is an earlier event like it. */
-const isThisNews = (day: string, finding: Located) => {
+const isThisNews = (known: Dated, finding: Located) => {
   const came = releaseSpan(finding.source.released_on)?.span;
-  return Boolean(came) && day <= came![1] && gapDays([day, day], came!) <= 45;
+  return Boolean(came) && known.precision === 'day' && known.date <= came![1] && gapDays([known.date, known.date], came!) <= 45;
 };
+
+/** The Bitcoin white paper. What came before it is history that sources refer to, not part of this Timeline. */
+export const FIRST_DAY = '2008-10-31';
+
+/**
+ * Whether a date the AI knows stands where it does not fit what the source
+ * says. Speaking from memory, people get a month or a year wrong: "in 2007" for
+ * 2017, "April" for a launch on 18 March. Of the 13 days that differed on 24
+ * December 2026, the AI had at least 12 right. A day the source names itself
+ * stands, unless only its year is off, and dates far apart are two events. When
+ * the AI knows no more than the month, that only fills in what a source leaves
+ * open.
+ */
+function knownStands(known: Dated, best: Located) {
+  const [day, said] = [dateSpan(known.date, known.precision)!, dateSpan(best.date!, best.precision!)!];
+  const came = releaseSpan(best.source.released_on)?.span;
+  // A source cannot tell of what had not happened yet.
+  if (best.news || (came && day[0] > came[1])) return false;
+  if (best.trust === -1) return true;
+  if (said[1] < FIRST_DAY) return day[0] >= FIRST_DAY;
+  if (known.precision !== 'day') return false;
+  if (best.precision === 'day' && (best.trust ?? 0) >= 2) return best.trust === 2 && known.date.slice(5) === best.date!.slice(5);
+  return gapDays(day, said) <= (best.precision === 'day' || best.precision === 'about' ? 45 : 120);
+}
 
 /**
  * How an event's date is known. known: only from the AI's general knowledge, or
- * its day is; news: estimated from the day a source came out that treats it as
- * that week's news; said: what the sources give.
+ * its day is, or it stands against what a source says (`said` does not fit it
+ * then); news: estimated from the day a source came out that treats it as that
+ * week's news; said: what the sources give.
  */
 export type EventDate = Dated & {
   by: 'said' | 'news' | 'known' | 'import' | 'mark';
   from: Located | null;
   said: Dated | null;
-  /** Dates from other sources that cannot be the same day. */
+  /** Dates the sources give that cannot be this one. */
   others: Array<Dated & { from: Located }>;
   /** A day the AI knows that does not fit what the sources say. */
   known_differs: string | null;
@@ -184,11 +224,12 @@ export type EventDate = Dated & {
  * The date an event gets from its findings. A date the sources spell out beats
  * one counted back from "last week", a source that came out soon after beats a
  * later one, and dates that agree support each other. When the firmest one gives
- * only a month or a year, a finer one that fits it is shown. A day the AI knows
- * from elsewhere only fills in what the sources leave open, and is marked as
- * that; it does replace an estimate.
+ * only a month or a year, a finer one that fits it is shown. A date the AI knows
+ * from elsewhere, noted while reading or given when it was asked about this
+ * event (`asked`), fills in what the sources leave open, replaces an estimate,
+ * and stands against a date said from memory; it is always marked as that.
  */
-export function chooseDate(findings: Located[]): EventDate | null {
+export function chooseDate(findings: Located[], asked?: Dated | null): EventDate | null {
   // Of several sources that had it as news, the first is nearest to it.
   const [earliest] = findings.filter((finding) => finding.news).sort((a, b) => a.date!.localeCompare(b.date!) || a.ref.localeCompare(b.ref));
   const dated = findings.filter((finding) => finding.date && finding.precision && (!finding.news || finding === earliest));
@@ -200,14 +241,15 @@ export function chooseDate(findings: Located[]): EventDate | null {
 
   const counts = new Map<string, number>();
   for (const { known } of findings) if (known) counts.set(known, (counts.get(known) ?? 0) + 1);
-  const known = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
+  const noted = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0];
+  const known: Dated | null = noted ? { date: noted, precision: 'day' } : asked ?? null;
 
-  if (!best) return known ? { date: known, precision: 'day', by: 'known', from: null, said: null, others: [], known_differs: null } : null;
+  if (!best) return known ? { ...known, by: 'known', from: null, said: null, others: [], known_differs: null } : null;
   const said: Dated = { date: best.date!, precision: best.precision! };
-  const others = dated.filter((other) => (other.trust ?? 0) >= 1 && !agree(said, other as Dated)).map((other) => ({ date: other.date!, precision: other.precision!, from: other }));
-  const fits = known && (agree(said, { date: known, precision: 'day' }) || (best.news === true && isThisNews(known, best)));
-  if (known && fits && said.precision !== 'day') return { date: known, precision: 'day', by: 'known', from: best, said, others, known_differs: null };
-  return { ...said, by: best.trust === -1 ? 'import' : best.news ? 'news' : 'said', from: best, said, others, known_differs: known && !fits ? known : null };
+  const others = (date: Dated) => dated.filter((other) => (other.trust ?? 0) >= 1 && !agree(date, other as Dated)).map((other) => ({ date: other.date!, precision: other.precision!, from: other }));
+  const fits = known && (agree(said, known) || (best.news === true && isThisNews(known, best)));
+  if (known && (fits ? PRECISE[known.precision] > PRECISE[said.precision] : knownStands(known, best))) return { ...known, by: 'known', from: best, said, others: others(known), known_differs: null };
+  return { ...said, by: best.trust === -1 ? 'import' : best.news ? 'news' : 'said', from: best, said, others: others(said), known_differs: known && !fits ? known.date : null };
 }
 
 export type EventView = {
@@ -220,6 +262,8 @@ export type EventView = {
   /** One finding per source, the source that dates it first, then by release. */
   findings: Located[];
   hidden: boolean;
+  /** Only the original import has it, as a label and a date without a text that shows either. */
+  imported: boolean;
 };
 
 const byRelease = (a: Located, b: Located) => (a.source.released_on ?? '9999').localeCompare(b.source.released_on ?? '9999') || a.ref.localeCompare(b.ref);
@@ -233,12 +277,12 @@ export function eventView(event: StoredEvent, findings: Located[]): EventView | 
   for (const finding of findings) votes.set(finding.category, (votes.get(finding.category) ?? 0) + 1);
   const category = [...votes].sort((a, b) => b[1] - a[1] || Number(b[0] === lead.category) - Number(a[0] === lead.category))[0][0];
   const set = event.edit?.date && event.edit.precision ? { date: event.edit.date, precision: event.edit.precision } : null;
-  const chosen = chooseDate(findings);
+  const chosen = chooseDate(findings, event.known);
   const when = set ? { ...set, by: 'mark' as const, from: null, said: chosen?.said ?? null, others: [], known_differs: null } : chosen;
   const seen = new Set<string>();
   const perSource = [...findings].sort((a, b) => Number(b.ref === when?.from?.ref) - Number(a.ref === when?.from?.ref) || byRelease(a, b))
     .filter((finding) => !seen.has(finding.source.source_id) && seen.add(finding.source.source_id));
-  return { id: event.id, title: lead.title, what: lead.what, category, weight: Math.max(...findings.map((finding) => finding.weight)) as 1 | 2 | 3, when, findings: perSource, hidden: event.edit?.hidden === true };
+  return { id: event.id, title: lead.title, what: lead.what, category, weight: Math.max(...findings.map((finding) => finding.weight)) as 1 | 2 | 3, when, findings: perSource, hidden: event.edit?.hidden === true, imported: findings.every((finding) => finding.from === 'import') };
 }
 
 /** Every event, or only what a guest may read. */
@@ -250,13 +294,17 @@ export function eventViews(guest?: ReadableByGuest): EventView[] {
   });
 }
 
+/** Whether the Timeline shows an event: it has a date, a source's own text behind it, and is no older than what the Timeline is about, unless Mark dated it himself. */
+export const isShown = (view: EventView) => Boolean(view.when) && !view.hidden && !view.imported && !isEarly(view);
+export const isEarly = (view: EventView) => Boolean(view.when) && view.when!.by !== 'mark' && dateSpan(view.when!.date, view.when!.precision)![1] < FIRST_DAY;
+
 /** Where a source is from, unless that only says how it reached the site. */
 const outletOf = (source: SourceRow) => [source.source_label, source.source_channel].map((value) => value?.trim() ?? '').find((value) => value && !/^(?:dashboard|telegram|satoshi|import)/i.test(value)) ?? '';
 const sourceTitle = (source: SourceRow) => source.title?.trim() || source.source_label?.trim() || 'Stored source';
 
-/** The events with a date, in the shape the Timeline screen reads. */
+/** The events the Timeline shows, in the shape its screen reads. */
 export function eventPins(guest?: ReadableByGuest) {
-  return eventViews(guest).filter((view) => view.when && !view.hidden).map((view) => {
+  return eventViews(guest).filter(isShown).map((view) => {
     const { date, precision } = view.when!;
     const [sort_key, span_end] = dateSpan(date, precision)!;
     const { source } = view.when!.from ?? view.findings[0];
@@ -281,9 +329,9 @@ export function eventDossier(id: string, guest?: ReadableByGuest) {
     event: { id, title: view.title, category: view.category, date: when?.date ?? null, precision: when?.precision ?? null, reference_count: view.findings.length, significance: view.weight * 2 - 1, hidden: view.hidden },
     significance: view.what ? [view.what] : [],
     dated: when && {
-      by: when.by, said: when.said,
+      by: when.by, said: when.said, said_fits: when.said ? agree(when.said, when) : null,
       ...(when.from ? { words: when.from.words, source_title: sourceTitle(when.from.source), released_on: when.from.source.released_on } : {}),
-      others: when.others.slice(0, 4).map((other) => ({ date: other.date, precision: other.precision, source_title: sourceTitle(other.from.source) })),
+      others: when.others.filter((other) => other.from !== when.from).slice(0, 4).map((other) => ({ date: other.date, precision: other.precision, source_title: sourceTitle(other.from.source) })),
       ...(guest ? {} : { known_differs: when.known_differs }),
     },
     so_what: null, reactions: [], watch: [], evidence_quote: null, verified_at: null,
@@ -292,6 +340,26 @@ export function eventDossier(id: string, guest?: ReadableByGuest) {
       kind: finding.source.source_type || 'source', when: finding.source.released_on, url: finding.source.source_url, event_id: id, passage: finding.quote || null,
     })),
   };
+}
+
+/** Two entries made one: `keep` stays and takes over the other's sources, with what Mark or the AI set on either. */
+export function joined(events: StoredEvent[], keep: string, gone: string): StoredEvent[] {
+  const other = events.find((event) => event.id === gone);
+  if (!other || keep === gone || !events.some((event) => event.id === keep)) return events;
+  return events.filter((event) => event.id !== gone).map((event) => {
+    const mine = event.id === keep;
+    const apart = [...new Set([...(event.apart ?? []), ...(mine ? other.apart ?? [] : [])].map((id) => (id === gone ? keep : id)))].filter((id) => id !== event.id);
+    const { apart: _, ...rest } = event;
+    if (!mine) return apart.length ? { ...rest, apart } : rest;
+    const known = [event.known, other.known].flatMap((date) => date ?? []).sort((a, b) => PRECISE[b.precision] - PRECISE[a.precision])[0];
+    const edit = event.edit?.date ? event.edit : other.edit?.date ? { ...other.edit, hidden: event.edit?.hidden } : event.edit;
+    const { compared, ...open } = rest;
+    return {
+      ...open, findings: [...event.findings, ...other.findings.filter((ref) => !event.findings.includes(ref))],
+      ...(event.asked || other.asked ? { asked: true as const } : {}), ...(known ? { known } : {}), ...(compared && other.compared ? { compared } : {}),
+      ...(apart.length ? { apart } : {}), ...(edit ? { edit } : {}),
+    };
+  });
 }
 
 /* ------------------------------------------------------------------ *
@@ -320,8 +388,33 @@ export function editEvent(actor: string, id: string, change: { date?: unknown; h
     }
   }
   if (change.hidden !== undefined) edit.hidden = change.hidden === true;
-  const next: StoredEvent = edit.date || edit.hidden ? { ...event, edit } : { id: event.id, findings: event.findings, created_at: event.created_at };
+  const { edit: _, ...unchanged } = event;
+  const next: StoredEvent = edit.date || edit.hidden ? { ...event, edit } : unchanged;
   audit(actor, 'timeline.event.edit', id, { before: event.edit ?? null, after: next.edit ?? null });
   saveEvents(events.map((item) => (item.id === id ? next : item)));
+  return eventDossier(id);
+}
+
+/** Takes one source out of an event: it told of something else, and gets an entry of its own that nothing joins with this one by itself. */
+export function takeApart(actor: string, id: string, sourceId: string) {
+  const { events } = eventList();
+  const event = events.find((item) => item.id === id);
+  if (!event) throw new TimelineEventError('not_found', 'That event is no longer on the Timeline.', 404);
+  const theirs = event.findings.filter((ref) => sourceOf(ref) === sourceId);
+  if (!theirs.length) throw new TimelineEventError('not_there', 'That source does not tell of this event.', 404);
+  if (theirs.length === event.findings.length) throw new TimelineEventError('only_source', 'This is the only source of the event. Take the event off the Timeline instead.', 409);
+  const fresh: StoredEvent = { id: `event_${randomUUID()}`, findings: theirs, created_at: new Date().toISOString(), compared: true, apart: [id] };
+  audit(actor, 'timeline.event.apart', id, { source: sourceId, findings: theirs, event: fresh.id });
+  saveEvents([...events.map((item) => (item.id === id ? { ...item, findings: item.findings.filter((ref) => !theirs.includes(ref)) } : item)), fresh]);
+  return eventDossier(id);
+}
+
+/** Makes another entry part of this one. */
+export function joinWith(actor: string, id: string, other: string) {
+  const { events } = eventList();
+  const gone = events.find((item) => item.id === other);
+  if (id === other || !gone || !events.some((item) => item.id === id)) throw new TimelineEventError('not_found', 'One of the two events is no longer on the Timeline.', 404);
+  audit(actor, 'timeline.event.join', id, { joined: [{ event: other, findings: gone.findings }] });
+  saveEvents(joined(events, id, other));
   return eventDossier(id);
 }

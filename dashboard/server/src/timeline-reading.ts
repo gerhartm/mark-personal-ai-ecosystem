@@ -285,6 +285,14 @@ async function ask(input: string, instructions: string[]) {
   }
 }
 const parsed = (raw: string): any => { try { return parseModelJson(raw); } catch { return null; } };
+/** Asks for a JSON object with one list, and once more when the answer has none. */
+export async function askForList(input: string, instructions: string[], list: string): Promise<{ rows: any[]; calls: number }> {
+  const first = parsed(await ask(input, instructions));
+  if (Array.isArray(first?.[list])) return { rows: first[list], calls: 1 };
+  const second = parsed(await ask(`${input}\n\nReturn the JSON object with "${list}" as described.`, instructions));
+  if (!Array.isArray(second?.[list])) throw new UnusableAnswerError('The AI gave no usable answer when comparing events.');
+  return { rows: second[list], calls: 2 };
+}
 
 /** One part: ask, check every row, and have the rows that failed a check written once more. */
 async function readPart(source: SourceToRead, part: Block[], position: number, total: number, listed: string[], today: string) {
@@ -386,18 +394,20 @@ function replaceRecord(record: ReadRecord) {
  * The dates of the original import
  * ------------------------------------------------------------------ */
 
-type ImportedDate = { source_id: string; event_id: string; date: string; precision: string; sort_key: string; label: string | null; summary: string | null; category: string | null; significance: number | null; captured_at: string | null; released_on: string | null; text: number };
+type ImportedDate = { source_id: string; event_id: string; date: string; precision: string; sort_key: string; label: string | null; summary: string | null; category: string | null; significance: number | null; captured_at: string | null; released_on: string | null };
 /** Imported dates not taken in yet, by source. A source with a text of its own is read instead. */
 export function importedDates() {
+  const known = readRecords();
   const rows = all<ImportedDate>(
-    `SELECT e.source_id, e.id AS event_id, d.date, d.precision, d.sort_key, d.label, e.summary, e.primary_category AS category, e.significance, s.captured_at, s.released_on,
-            COALESCE((SELECT max(length(body)) FROM search_index i WHERE i.canonical_id = s.source_id AND i.kind = 'source'), 0) AS text
+    `SELECT e.source_id, e.id AS event_id, d.date, d.precision, d.sort_key, d.label, e.summary, e.primary_category AS category, e.significance, s.captured_at, s.released_on
        FROM event_dates d JOIN events e ON e.id = d.event_id JOIN sources s ON s.source_id = e.source_id
       WHERE e.origin != 'ingested' AND ${RESEARCH_EVENT} ORDER BY e.source_id, d.sort_key, e.id, d.position`,
-  );
-  const known = readRecords();
+  ).filter((row) => !known.has(row.source_id));
   const bySource = new Map<string, ImportedDate[]>();
-  for (const row of rows) if (!known.has(row.source_id) && row.text < 1_000) bySource.set(row.source_id, [...(bySource.get(row.source_id) ?? []), row]);
+  if (!rows.length) return bySource;
+  // Every look at a stored text goes through all of them, so it is one look for all of these and none when there are none.
+  const read = new Set(all<{ id: string }>("SELECT canonical_id AS id FROM search_index WHERE kind = 'source' GROUP BY canonical_id HAVING max(length(body)) >= 1000").map((row) => row.id));
+  for (const row of rows) if (!read.has(row.source_id)) bySource.set(row.source_id, [...(bySource.get(row.source_id) ?? []), row]);
   return bySource;
 }
 
@@ -438,28 +448,34 @@ const FILE_RULES = [
   'Return JSON only: {"same":[{"n":"n3","as":"e12"}]}, or {"same":[]}.',
 ];
 
-type Entry = { id: string; findings: Located[]; names: Set<string>; words: Set<string>; span: Span | null; loose: boolean; before: string | null };
+/** loose: the date is only roughly known. near: it is one day, or about one. before: the first day a source told of it. */
+export type Entry = { id: string; findings: Located[]; names: Set<string>; words: Set<string>; span: Span | null; loose: boolean; near: boolean; before: string | null };
 const nameWords = (names: string[]) => new Set(names.flatMap((name) => name.toLowerCase().normalize('NFKC').match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((word) => !['the', 'and', 'act', 'inc', 'labs', 'protocol', 'finance', 'foundation', 'bank', 'network', 'exchange', 'capital', 'group'].includes(word)));
 
-function entryOf(id: string, findings: Located[]): Entry {
+export function entryOf(id: string, findings: Located[], asked?: StoredEvent['known']): Entry {
   const best = [...findings].filter((finding) => finding.date || finding.known).sort((a, b) => Number(Boolean(b.known)) - Number(Boolean(a.known)) || (b.trust ?? -2) - (a.trust ?? -2))[0];
-  const span = best ? (best.known ? dateSpan(best.known, 'day') : dateSpan(best.date!, best.precision!)) : null;
+  const known = best?.known ? { date: best.known, precision: 'day' as const } : asked;
+  const span = known ? dateSpan(known.date, known.precision) : best ? dateSpan(best.date!, best.precision!) : null;
+  const precision = known?.precision ?? best?.precision;
   const releases = findings.map((finding) => releaseSpan(finding.source.released_on)?.span[1]).filter((day): day is string => Boolean(day)).sort();
   return {
     id, findings, names: nameWords(findings.flatMap((finding) => finding.names)), words: wordSet(findings.slice(0, 4).map((finding) => `${finding.title} ${finding.what}`).join(' ')),
-    span, loose: !best || (!best.known && (best.trust ?? 0) < 2), before: releases[0] ?? null,
+    span, loose: !known && (best?.trust ?? 0) < 2, near: precision === 'day' || precision === 'about', before: releases[0] ?? null,
   };
 }
 
 /** How alike two entries look, or 0 when their dates rule each other out. Only entries that look alike are compared by the AI. */
 export function likeness(a: Entry, b: Entry) {
-  if (a.span && b.span && gapDays(a.span, b.span) > (a.loose || b.loose ? 400 : 45)) return 0;
+  const between = a.span && b.span ? gapDays(a.span, b.span) : null;
+  if (between !== null && between > (a.loose || b.loose ? 400 : 45)) return 0;
   // Something said before the other thing happened cannot be about it.
   for (const [one, other] of [[a, b], [b, a]]) if (!one.span && other.span && !other.loose && one.before && other.span[0] > one.before) return 0;
   const shared = [...a.names].filter((name) => b.names.has(name)).length;
   const alike = similarity(a.words, b.words);
-  if (!shared && alike < 0.2) return 0;
-  return shared / Math.max(1, Math.min(a.names.size, b.names.size)) + 3 * alike + (a.span && b.span ? 0.5 / (1 + gapDays(a.span, b.span) / 15) : 0);
+  // One crash can be told through its liquidations or through one token, without a word in common but the day.
+  const sameDay = between !== null && between <= 1 && a.near && b.near;
+  if (!shared && alike < 0.15 && !sameDay) return 0;
+  return shared / Math.max(1, Math.min(a.names.size, b.names.size)) + 3 * alike + (between !== null ? 0.5 / (1 + between / 15) : 0);
 }
 
 const whenLine = (entry: Entry) => {
@@ -491,7 +507,7 @@ export async function fileFindings(onBatch?: (left: number) => void) {
     const batch = waiting.slice(start, start + FILE_LIMITS.batch);
     const found = locatedFindings();
     const events = eventList().events;
-    const known = events.map((event) => entryOf(event.id, event.findings.map((ref) => found.get(ref)).filter((finding): finding is Located => Boolean(finding)))).filter((entry) => entry.findings.length);
+    const known = events.map((event) => entryOf(event.id, event.findings.flatMap((ref) => found.get(ref) ?? []), event.known)).filter((entry) => entry.findings.length);
     const fresh = batch.map((finding, index) => entryOf(`n${index + 1}`, [finding]));
     const maybe = new Map(fresh.map((entry, index) => [entry.id, [...known, ...fresh.slice(0, index)]
       .map((other) => ({ other, score: likeness(entry, other) })).filter(({ score }) => score > 0)
@@ -506,12 +522,10 @@ export async function fileFindings(onBatch?: (left: number) => void) {
         'NEW', ...fresh.filter((entry) => maybe.get(entry.id)!.length || [...maybe.values()].some((others) => others.includes(entry))).map((entry) => entryLine('n', entry.id, entry, maybe.get(entry.id)!.map(shown))),
         'ALREADY THERE', ...known.filter((entry) => alias.has(entry.id)).map((entry) => entryLine('e', alias.get(entry.id)!, entry)),
       ].join('\n');
-      calls++;
-      let answer = parsed(await ask(input, FILE_RULES));
-      if (!Array.isArray(answer?.same)) { calls++; answer = parsed(await ask(`${input}\n\nReturn the JSON object with "same" as described.`, FILE_RULES)); }
-      if (!Array.isArray(answer?.same)) throw new UnusableAnswerError('The AI gave no usable answer when comparing events.');
+      const answer = await askForList(input, FILE_RULES, 'same');
+      calls += answer.calls;
       const real = new Map([...alias].map(([id, name]) => [name, id]));
-      for (const row of answer.same) {
+      for (const row of answer.rows) {
         const [n, as] = [clean(row?.n), clean(row?.as)];
         const target = real.get(as) ?? as;
         if (maybe.get(n)?.some((other) => other.id === target)) same.set(n, target);

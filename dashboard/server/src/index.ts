@@ -77,7 +77,8 @@ import {
 } from './reextraction.js';
 import { FeedError, feedOverview, reconcileFeed, saveFeedSettings, setSkipped, startFeedWorker, startSend, tickOnSite } from './transcript-feed.js';
 import { queueTimelineRead, READ_LIST_LIMIT, startTimelineEventsWorker, stopTimelineRead, timelineEventsStatus, timelineJobBusy } from './timeline-events-job.js';
-import { editEvent, setTimelineLive, TimelineEventError } from './timeline-events.js';
+import { editEvent, joinWith, setTimelineLive, takeApart, TimelineEventError } from './timeline-events.js';
+import { lookAlikes } from './timeline-joining.js';
 import { LIST_LIMIT, queueTopicAnalysis, startTopicAnalysisWorker, stopTopicAnalysis, topicAnalysisBusy, topicAnalysisStatus } from './topic-analysis-job.js';
 import { pageModels, TopicAnalysisError, useKeptAnalysis } from './topic-analysis.js';
 import { ReleaseDateError, setReleaseDate, setReleaseDates } from './release-dates.js';
@@ -856,7 +857,7 @@ app.get('/api/prompt-controls/timeline/events', async () => timelineEventsStatus
 app.post('/api/prompt-controls/timeline/read', async (req, reply) => {
   const actor = requestActor(req);
   const body = (req.body ?? {}) as { mode?: unknown; sources?: unknown };
-  if (body.mode !== 'all' && body.mode !== 'list') return reply.code(400).send({ error: 'invalid_mode', message: 'Choose all or list.' });
+  if (body.mode !== 'all' && body.mode !== 'list' && body.mode !== 'compare') return reply.code(400).send({ error: 'invalid_mode', message: 'Choose all, list or compare.' });
   const named = body.mode === 'list' && Array.isArray(body.sources) ? [...new Set(body.sources.map(String))] : [];
   if (body.mode === 'list') {
     if (!named.length || named.length > READ_LIST_LIMIT) return reply.code(400).send({ error: 'invalid_sources', message: `Name 1 to ${READ_LIST_LIMIT} sources to read.` });
@@ -881,9 +882,13 @@ app.post('/api/prompt-controls/timeline/live', async (req, reply) => {
   forgetGuestView();
   return timelineEventsStatus();
 });
+app.get('/api/timeline/:id/alike', async (req) => ({ events: lookAlikes((req.params as { id: string }).id) }));
 app.patch('/api/timeline/:id', async (req, reply) => {
+  const [actor, id] = [requestActor(req), (req.params as { id: string }).id];
+  const body = (req.body ?? {}) as { date?: unknown; hidden?: unknown; apart?: unknown; same_as?: unknown };
   try {
-    const event = editEvent(requestActor(req), (req.params as { id: string }).id, (req.body ?? {}) as { date?: unknown; hidden?: unknown });
+    // One of: take a source out, make another entry part of this one, or set its date or whether it shows.
+    const event = body.apart !== undefined ? takeApart(actor, id, String(body.apart)) : body.same_as !== undefined ? joinWith(actor, id, String(body.same_as)) : editEvent(actor, id, body);
     forgetGuestView();
     return event;
   } catch (error) {

@@ -47,8 +47,9 @@ type DateBasis = {
   words?: string[];
   source_title?: string;
   released_on?: string | null;
-  /** What the sources give, when the day itself is from elsewhere. */
+  /** What the sources give, when the day itself is from elsewhere, and whether that day fits it. */
   said?: { date: string; precision: string } | null;
+  said_fits?: boolean | null;
   others: Array<{ date: string; precision: string; source_title: string }>;
   known_differs?: string | null;
 };
@@ -285,9 +286,9 @@ export function Timeline() {
 
 /** Above the events found in the sources, while the Timeline still shows the imported ones. */
 function PreviewBar() {
-  const status = useQuery<{ live: { on: boolean }; sources: { read: number; total: number } }>('/prompt-controls/timeline/events');
+  const status = useQuery<{ live: { on: boolean }; sources: { read: number; total: number; imported: number } }>('/prompt-controls/timeline/events');
   return <div data-testid="timeline-preview" className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-[var(--brass)] px-4 py-3">
-    <p className="text-[13px] text-foreground">{status.data?.live.on ? 'These events are on your Timeline now.' : <>Preview. These events are not on your Timeline yet{status.data ? <>. They come from {status.data.sources.read} of {plural(status.data.sources.total, 'source')}</> : null}.</>}</p>
+    <p className="text-[13px] text-foreground">{status.data?.live.on ? 'These events are on your Timeline now.' : <>Preview. These events are not on your Timeline yet{status.data ? <>. They come from {status.data.sources.read} of {plural(status.data.sources.total - status.data.sources.imported, 'source')}</> : null}.</>}</p>
     <p className="flex gap-4 font-mono text-[11.5px]"><Link className="text-[var(--accent-text)]" to="/control-center?page=timeline">Control center</Link><Link className="text-[var(--accent-text)]" to="/timeline">Leave preview</Link></p>
   </div>;
 }
@@ -413,7 +414,7 @@ function DensityStrip({ pins, categories, activeCategory, activeMonth, onJump, o
 }
 
 /** Which words the date rests on, or where else it is from. */
-function DateNote({ dated }: { dated: DateBasis }) {
+function DateNote({ dated, precision }: { dated: DateBasis; precision: string }) {
   const guest = useIsGuest();
   const words = (dated.words ?? []).map((piece) => `“${piece}”`).join(' and ');
   const source = dated.source_title ? plainTitle(dated.source_title) : 'a source';
@@ -422,7 +423,9 @@ function DateNote({ dated }: { dated: DateBasis }) {
   return <p data-testid="timeline-date-note" className="mt-3 max-w-[64ch] text-[12.5px] leading-relaxed text-muted-foreground">
     {dated.by === 'said' ? <>Date from {words}, in {source}{dated.released_on ? `, which came out ${formatDate(dated.released_on)}` : ''}.</> : null}
     {dated.by === 'news' ? <>No day is given. {source.charAt(0).toUpperCase() + source.slice(1)}{dated.released_on ? `, which came out ${formatDate(dated.released_on)},` : ''} treats it as news of the moment, so this is an estimate.</> : null}
-    {dated.by === 'known' ? said ? <>The sources say {said.charAt(0).toLowerCase() === 'a' && said.startsWith('About') ? said.replace('About', 'about') : said}. The day is from the AI's general knowledge.</> : <>The sources don't say when. The date is from the AI's general knowledge.</> : null}
+    {dated.by === 'known' ? !said ? <>The sources don't say when. The date is from the AI's general knowledge.</>
+      : dated.said_fits === false ? <>The date is from the AI's general knowledge. It does not fit {words ? <>{words}, in {source}</> : <>the date in {source}, {said.replace('About', 'about')}</>}, but people often get dates wrong from memory.</>
+      : <>The sources say {said.replace('About', 'about')}. The {precision === 'month' ? 'month' : 'day'} is from the AI's general knowledge.</> : null}
     {dated.by === 'import' ? <>The date came with the original import, which kept no note of where it was from.</> : null}
     {dated.by === 'mark' && !guest ? <>You set this date.</> : null}
     {others.length ? <> {dated.others.length === 1 ? 'Another source puts it' : 'Other sources put it'} in {others.join(' or ')}.</> : null}
@@ -430,13 +433,12 @@ function DateNote({ dated }: { dated: DateBasis }) {
   </p>;
 }
 
-/** Mark's own changes to an event: its date, and whether it belongs here. */
-function EventControls({ id, dated, onChanged, close }: { id: string; dated?: DateBasis | null; onChanged: () => void; close: () => void }) {
-  const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState('');
+type EventChange = { date?: string | null; hidden?: boolean; apart?: string; same_as?: string };
+/** Saves one of Mark's changes to an event; the window closes on success, since the event may read differently after it. */
+function useEventChange(id: string, onChanged: () => void, close: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const change = async (body: { date?: string | null; hidden?: boolean }) => {
+  const change = async (body: EventChange) => {
     setBusy(true);
     setError('');
     try {
@@ -450,17 +452,34 @@ function EventControls({ id, dated, onChanged, close }: { id: string; dated?: Da
       setBusy(false);
     }
   };
-  const link = 'cursor-pointer text-[var(--accent-text)] underline-offset-2 hover:underline disabled:opacity-50';
+  return { busy, error, setError, change };
+}
+const controlLink = 'cursor-pointer text-[var(--accent-text)] underline-offset-2 hover:underline disabled:opacity-50';
+
+/** Mark's own changes to an event: its date, whether it belongs here, and whether another entry is the same event. */
+function EventControls({ id, dated, saving }: { id: string; dated?: DateBasis | null; saving: ReturnType<typeof useEventChange> }) {
+  const { busy, error, setError, change } = saving;
+  const [open, setOpen] = useState<'date' | 'same' | null>(null);
+  const [value, setValue] = useState('');
+  const alike = useQuery<{ events: Array<{ id: string; title: string; date: string | null; sources: number }> }>(open === 'same' ? `/timeline/${encodeURIComponent(id)}/alike` : null);
+  const cancel = <button type="button" className={controlLink} disabled={busy} onClick={() => { setOpen(null); setError(''); }}>Cancel</button>;
   return <div data-testid="timeline-event-controls" className="mt-6 border-t border-[var(--line)] pt-3 font-mono text-[11.5px]">
-    {editing ? <form className="flex flex-wrap items-center gap-3" onSubmit={(event) => { event.preventDefault(); void change({ date: value.trim() }); }}>
+    {open === 'date' ? <form className="flex flex-wrap items-center gap-3" onSubmit={(event) => { event.preventDefault(); void change({ date: value.trim() }); }}>
       <label className="flex items-center gap-2 text-muted-foreground">When it happened <input autoFocus value={value} onChange={(event) => setValue(event.target.value)} maxLength={10} placeholder="2024-09-13" aria-describedby="timeline-date-help" className="w-[112px] rounded-[4px] border border-[var(--line-strong)] bg-background px-2 py-1 text-foreground" /></label>
-      <button type="submit" className={link} disabled={busy || !value.trim()}>{busy ? 'Saving' : 'Save date'}</button>
-      <button type="button" className={link} disabled={busy} onClick={() => { setEditing(false); setError(''); }}>Cancel</button>
+      <button type="submit" className={controlLink} disabled={busy || !value.trim()}>{busy ? 'Saving' : 'Save date'}</button>
+      {cancel}
       <span id="timeline-date-help" className="text-dim">2024-09, 2024-Q3 and 2024 work too.</span>
-    </form> : <p className="flex flex-wrap gap-x-5 gap-y-2">
-      <button type="button" className={link} disabled={busy} onClick={() => setEditing(true)}>Change the date</button>
-      {dated?.by === 'mark' ? <button type="button" className={link} disabled={busy} onClick={() => void change({ date: null })}>Go back to the sources' date</button> : null}
-      <button type="button" className={link} disabled={busy} onClick={() => void change({ hidden: true })}>Take it off the Timeline</button>
+    </form> : open === 'same' ? <div data-testid="timeline-same-as">
+      <p className="mb-2 text-muted-foreground">{alike.data && !alike.data.events.length ? 'No other entry looks like this one.' : 'Which entry is the same event? The two become one, with the sources of both.'}</p>
+      {alike.loading && !alike.data ? <p role="status" className="text-dim">Looking for similar entries.</p> : null}
+      {alike.error ? <p role="alert" className="text-[var(--danger-text)]">{alike.error.message}</p> : null}
+      <ul className="mb-3 space-y-1.5">{alike.data?.events.map((event) => <li key={event.id}><button type="button" className={`${controlLink} text-left`} disabled={busy} onClick={() => void change({ same_as: event.id })}>{event.title}</button> <span className="text-dim">{event.date ? formatDate(event.date) : 'no date'} · {plural(event.sources, 'source')}</span></li>)}</ul>
+      {cancel}
+    </div> : <p className="flex flex-wrap gap-x-5 gap-y-2">
+      <button type="button" className={controlLink} disabled={busy} onClick={() => setOpen('date')}>Change the date</button>
+      {dated?.by === 'mark' ? <button type="button" className={controlLink} disabled={busy} onClick={() => void change({ date: null })}>Go back to the sources' date</button> : null}
+      <button type="button" className={controlLink} disabled={busy} onClick={() => setOpen('same')}>Join with another entry</button>
+      <button type="button" className={controlLink} disabled={busy} onClick={() => void change({ hidden: true })}>Take it off the Timeline</button>
     </p>}
     {error ? <p role="alert" className="mt-2 text-[var(--danger-text)]">{error}</p> : null}
   </div>;
@@ -475,6 +494,7 @@ function TimelineDialog({ pin, close, nextSignal, onChanged }: {
   const guest = useIsGuest();
   const dossier = useQuery<Dossier>(`/timeline/${encodeURIComponent(pin.event_id)}/dossier`, [pin.event_id]);
   const data = dossier.data;
+  const saving = useEventChange(pin.event_id, onChanged, close);
   const descriptionId = `timeline-dialog-description-${pin.event_id}`;
 
   return (
@@ -497,7 +517,7 @@ function TimelineDialog({ pin, close, nextSignal, onChanged }: {
             {data.significance.map((paragraph, index) => <p key={`${index}-${paragraph.slice(0, 24)}`} className="max-w-[64ch] font-serif text-[15px] leading-relaxed text-pretty text-foreground">{readableText(paragraph, data.analysis_labeled ? Number.MAX_SAFE_INTEGER : 760)}</p>)}
           </div>
 
-          {data.dated ? <DateNote dated={data.dated} /> : null}
+          {data.dated ? <DateNote dated={data.dated} precision={pin.precision} /> : null}
 
           {data.so_what ? <div className="mt-4 rounded-[5px] bg-surface-800/60 px-4 py-3 text-foreground"><span className="mb-2 block font-mono text-[11px] tracking-[0.1em] uppercase text-dim">Why it matters{data.analysis_labeled ? ' · Analysis based on the source' : ''}</span><p className="font-serif text-[14px] leading-relaxed">{readableText(data.so_what, 520)}</p></div> : null}
 
@@ -521,7 +541,7 @@ function TimelineDialog({ pin, close, nextSignal, onChanged }: {
                 const url = safeExternalUrl(source.url);
                 const content = <><div className="flex items-baseline justify-between gap-3"><span className="text-[11.5px] leading-snug text-foreground">{readableText(source.headline, 180)}</span><span className="shrink-0 font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--accent-text)]">{sourceKind(source.kind)}{url ? ' ↗' : ''}</span></div><span className="mt-1 block font-mono text-[11.5px] text-muted-foreground">{[readableText(source.outlet, 100), source.when ? `came out ${formatDate(source.when)}` : ''].filter(Boolean).join(' · ') || 'Release date not known'}</span></>;
                 const className = "block rounded-[5px] border border-[var(--line)] px-3 py-2.5 transition-colors hover:border-[var(--brass)] hover:bg-surface-800/60";
-                return <div key={source.source_id}>{url ? <a data-testid="timeline-dossier-source" className={className} href={url} target="_blank" rel="noreferrer noopener">{content}</a> : <div data-testid="timeline-dossier-source" className={className}>{content}</div>}{source.passage ? <details className="mt-1.5 px-3"><summary className="cursor-pointer font-mono text-[11.5px] text-muted-foreground">Read the passage</summary><blockquote className="mt-2 break-words border-l-2 border-[var(--line-strong)] pl-3 font-serif text-[14px] leading-relaxed text-foreground">{source.passage}</blockquote></details> : null}<Link to={`/sources/${encodeURIComponent(source.source_id)}`} className="mt-1.5 inline-block px-3 font-mono text-[11.5px] text-[var(--accent-text)]">{guest ? 'About this source' : 'Read retained source'}</Link></div>;
+                return <div key={source.source_id}>{url ? <a data-testid="timeline-dossier-source" className={className} href={url} target="_blank" rel="noreferrer noopener">{content}</a> : <div data-testid="timeline-dossier-source" className={className}>{content}</div>}{source.passage ? <details className="mt-1.5 px-3"><summary className="cursor-pointer font-mono text-[11.5px] text-muted-foreground">Read the passage</summary><blockquote className="mt-2 break-words border-l-2 border-[var(--line-strong)] pl-3 font-serif text-[14px] leading-relaxed text-foreground">{source.passage}</blockquote></details> : null}<Link to={`/sources/${encodeURIComponent(source.source_id)}`} className="mt-1.5 inline-block px-3 font-mono text-[11.5px] text-[var(--accent-text)]">{guest ? 'About this source' : 'Read retained source'}</Link>{data.found && !guest && data.sources.length > 1 ? <button type="button" title="Gives this source an entry of its own" className={`${controlLink} mt-1.5 px-3 font-mono text-[11.5px]`} disabled={saving.busy} onClick={() => void saving.change({ apart: source.source_id })}>Not this event</button> : null}</div>;
               })}
             </div>
           </div>
@@ -535,7 +555,7 @@ function TimelineDialog({ pin, close, nextSignal, onChanged }: {
             {nextSignal ? <button type="button" onClick={nextSignal} className="flex items-center gap-2 rounded-md bg-surface-800 py-2 pr-3 pl-2 text-xs font-medium text-foreground ring-1 ring-border transition-all hover:ring-line-strong active:scale-[0.98]"><span className="flex size-4 shrink-0 items-center justify-center rounded-full" style={{ background: `color-mix(in srgb, ${categoryColor(pin.primary_category)} 16%, transparent)` }}><span className="size-1.5 rounded-full" style={{ background: categoryColor(pin.primary_category) }} /></span>Next {categoryLabel(pin.primary_category)} Signal</button> : null}
             {data.verified_at ? <span className="font-mono text-[11.5px] text-dim">Added to the site {formatDate(data.verified_at)}</span> : null}
           </div>
-          {data.found && !guest ? <EventControls key={pin.event_id} id={pin.event_id} dated={data.dated} onChanged={onChanged} close={close} /> : null}
+          {data.found && !guest ? <EventControls key={pin.event_id} id={pin.event_id} dated={data.dated} saving={saving} /> : null}
         </> : null}
       </div>
     </ExactDialog>

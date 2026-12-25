@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { effectiveRoute, estimateCost, taskTotals } from './ai-client.js';
 import { all, audit, one, run } from './db.js';
-import { eventViews, forgetTimelineEvents, readRecords, timelineLive } from './timeline-events.js';
+import { eventViews, forgetTimelineEvents, isEarly, isShown, readRecords, timelineLive } from './timeline-events.js';
+import { comparingLeft, dateEvents, joinEvents, type Joined } from './timeline-joining.js';
 import { addImportedDates, fileFindings, importedDates, instructionMark, readSource, RULES_VERSION, TIMELINE_TASK, unfiledFindings, UnusableAnswerError } from './timeline-reading.js';
 import { failureText, HermesUnavailableError } from './topic-organization.js';
 
@@ -12,13 +13,15 @@ import { failureText, HermesUnavailableError } from './topic-organization.js';
  * changed, newest first, and brings in the dates of the original import. "auto"
  * is the site itself, reading new sources once the Timeline shows these events;
  * it never reads one again because of the instruction. Findings are compared
- * with the events already there as the run goes along.
+ * with the events already there as the run goes along. After the reading, and in
+ * a "compare" run without any, events the sources do not date are looked up and
+ * events told twice are joined (timeline-joining.ts).
  *
  * A source without a usable answer is listed with the reason and tried again by
  * the next run. Two sources in a row with no answer from the AI at all end the
  * run, keeping everything already read.
  */
-export type TimelineMode = 'list' | 'all' | 'auto';
+export type TimelineMode = 'list' | 'all' | 'auto' | 'compare';
 export const READ_LIST_LIMIT = 500;
 /** Sources read at once on the direct OpenAI route; through Hermes, one at a time. */
 export const READ_CONCURRENCY = { openai: 4, hermes: 1 };
@@ -27,6 +30,8 @@ const MAX_SILENT = 2;
 const KEY = 'timeline.events.job';
 /** What reading and comparing cost per character of text, in dollars: from the first five episodes (24 December 2026), until a run has shown it here. */
 const RATE_AT_FIRST = 0.85 / 262_000;
+/** What comparing an event with the rest, or looking up its date, costs about, in dollars. */
+const COMPARE_COST = 0.001;
 /** A run has to read this much text before its cost says anything about the next. */
 const RATE_FROM = 60_000;
 
@@ -39,9 +44,13 @@ type TimelineJob = {
   actor?: string;
   requested_at?: string;
   updated_at?: string;
-  progress?: { done: number; total: number; reading: string[]; comparing: number };
+  /** comparing: how many are left of what the step under way goes through. */
+  progress?: { done: number; total: number; reading: string[]; comparing: number; step?: 'dating' | 'joining' };
   read?: number;
   found?: number;
+  /** Events that got a date from the AI's general knowledge, and entries that became one, in this run. */
+  dated?: number;
+  joined?: Joined[];
   failures?: Failure[];
   stopped?: boolean;
   stopped_by?: 'silence' | 'mark';
@@ -122,9 +131,11 @@ export function timelineEventsStatus() {
   const read = records.filter((record) => record.from === 'ai');
   const { fresh, changed, older } = toRead();
   const every = eventViews();
-  const views = every.filter((view) => !view.hidden);
+  const views = every.filter((view) => !view.hidden && !view.imported);
+  const shown = views.filter(isShown);
   const undated = views.filter((view) => !view.when);
-  const differ = views.filter((view) => view.when && view.when.by !== 'mark' && (view.when.known_differs || view.when.others.length));
+  const differ = shown.filter((view) => view.when!.by !== 'mark' && (view.when!.known_differs || view.when!.others.length));
+  const left = comparingLeft();
   const route = effectiveRoute(TIMELINE_TASK);
   const next = [...changed, ...fresh, ...older];
   const { sources: listed, rate, ...current } = job();
@@ -137,14 +148,18 @@ export function timelineEventsStatus() {
     model: route.via === 'openai' ? route.model ?? null : 'Hermes',
     sources: { total: records.length + fresh.length, read: read.length, imported: records.length - read.length, waiting: fresh.length, changed: changed.length, older: older.length, partly: read.filter((record) => record.failed_parts).length },
     events: {
-      total: views.length, dated: views.length - undated.length, several: views.filter((view) => view.findings.length > 1).length,
-      known: views.filter((view) => view.when?.by === 'known').length, unfiled: unfiledFindings().length,
+      dated: shown.length, undated: undated.length, several: shown.filter((view) => view.findings.length > 1).length,
+      known: shown.filter((view) => view.when!.by === 'known').length, unfiled: unfiledFindings().length,
+      /** Left off: only the import has them, or they are older than Bitcoin. */
+      imported: every.filter((view) => !view.hidden && view.imported).length, early: views.filter(isEarly).length,
     },
+    /** Events not compared with the rest yet, and those without a day whose date has not been looked up. */
+    left: { ...left, estimate: Math.round((left.compare + left.date) * COMPARE_COST * 100) / 100 },
     left_out: tally(records.map((record) => record.left_out)), corrected: tally(records.map((record) => record.corrected ?? {})),
     remaining: next.length, estimate: Math.round(textOf(next) * (rate ?? RATE_AT_FIRST) * 100) / 100,
     undated: undated.sort((a, b) => b.weight - a.weight || b.findings.length - a.findings.length).slice(0, 60).map(brief),
     hidden: every.filter((view) => view.hidden).map(brief),
-    check: differ.slice(0, 60).map((view) => ({ ...brief(view), known: view.when!.known_differs, others: view.when!.others.map((other) => other.date) })),
+    check: differ.slice(0, 60).map((view) => ({ ...brief(view), by: view.when!.by, known: view.when!.known_differs, others: view.when!.others.map((other) => other.date) })),
   };
 }
 
@@ -161,7 +176,8 @@ export async function processTimelineJob() {
   let done = 0;
   let total = 0;
   let comparing = 0;
-  const report = () => save({ ...running, progress: { done, total, reading: [...reading.values()], comparing }, updated_at: stamp() });
+  let step: 'dating' | 'joining' | undefined;
+  const report = () => save({ ...running, progress: { done, total, reading: [...reading.values()], comparing, ...(step ? { step } : {}) }, updated_at: stamp() });
   // Comparing runs one batch at a time, beside the reading.
   let filing: Promise<unknown> | null = null;
   let filingError: unknown = null;
@@ -175,7 +191,7 @@ export async function processTimelineJob() {
     const { fresh, changed, older } = toRead();
     const targets: Target[] = current.mode === 'list'
       ? [...new Set(current.sources ?? [])].flatMap((id) => all<Target>("SELECT source_id, COALESCE(NULLIF(title,''), 'Stored source') AS title FROM sources WHERE source_id = ?", id))
-      : current.mode === 'auto' ? autoTargets() : [...changed, ...fresh, ...older];
+      : current.mode === 'auto' ? autoTargets() : current.mode === 'compare' ? [] : [...changed, ...fresh, ...older];
     total = targets.length;
     const width = Math.max(1, Math.min(READ_CONCURRENCY[effectiveRoute(TIMELINE_TASK).via], targets.length));
     let next = 0;
@@ -219,6 +235,22 @@ export async function processTimelineJob() {
     while (filing) await filing;
     filingError = null;
     await compare();
+    // Then every event that has not been through it is looked up and compared with the rest, unless the run was ended.
+    if (!running.stopped && !filingError) {
+      const after = (left: number) => { comparing = left; report(); return !stopAsked; };
+      const begin = (name: typeof step) => { step = name; comparing = 0; report(); };
+      try {
+        begin('dating');
+        const dates = await dateEvents(after);
+        running.dated = dates.dated;
+        begin('joining');
+        const joins = dates.finished ? await joinEvents(current.actor ?? 'site', after) : { joined: [], finished: false };
+        running.joined = joins.joined;
+        if (!joins.finished) { running.stopped = true; running.stopped_by = 'mark'; }
+      } catch (error) { filingError = error; }
+      step = undefined;
+      comparing = 0;
+    }
     if (current.mode === 'auto' && (running.failures?.length || filingError)) quietUntil = Date.now() + 60 * 60_000;
     const after = taskTotals(TIMELINE_TASK);
     const used = { input: after.input - before.input, output: after.output - before.output };
@@ -227,7 +259,7 @@ export async function processTimelineJob() {
     save({ ...running, status: 'ready', progress: undefined, updated_at: stamp(), spent: { calls: after.calls - before.calls, dollars: dollars === null ? null : Math.round(dollars * 100) / 100 },
       ...(dollars && characters >= RATE_FROM ? { rate: dollars / characters } : {}),
       ...(filingError ? { error: 'The events were read but not all could be compared with each other. Run it again to finish.' } : {}) });
-    audit(current.actor ?? 'site', 'timeline.events.read.done', 'timeline.events', { mode: current.mode, read: running.read, found: running.found, failed: running.failures?.length ?? 0, stopped: Boolean(running.stopped) });
+    audit(current.actor ?? 'site', 'timeline.events.read.done', 'timeline.events', { mode: current.mode, read: running.read, found: running.found, dated: running.dated ?? 0, joined: running.joined?.reduce((sum, event) => sum + event.with.length, 0) ?? 0, failed: running.failures?.length ?? 0, stopped: Boolean(running.stopped) });
     return true;
   } catch {
     // Our own words only; provider details are never shown.

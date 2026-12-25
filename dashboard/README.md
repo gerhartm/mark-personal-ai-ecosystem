@@ -756,43 +756,67 @@ read once more, only for what happened.
   as about that day, the event's window says it is an estimate, and any date a
   source gives replaces it.
 - **What the AI knows.** For a widely reported event the AI may also give the day
-  it knows from elsewhere. That is stored apart (`known`). It fills in what the
-  sources leave open ("the sources say February 2025", then the day), the
-  event's window says that it did, and it never replaces a date the sources give.
-  It replaces an estimate only when it falls in the weeks before the source came
-  out, because the AI can also remember an earlier event like it. Where the two
-  disagree, the event is listed in Control center for a look.
+  it knows from elsewhere. That is stored apart (`known`), and the event's window
+  says when the date is from there. It fills in what the sources leave open ("the
+  sources say February 2025", then the day). It also stands against a source that
+  is vague or misspoke: people who talk from memory say "in 2007" for 2017, or
+  "April" for a launch on 18 March, and of the 13 days that differed after the
+  first full read the AI had at least 12 right. A day the source names itself
+  stands, unless only its year is off. So does the source when the two are more
+  than about four months apart, because then they are two events, or when it came
+  out before the AI's day. It replaces an estimate only when it falls in the weeks
+  before the source came out. Where the two disagree, the event is listed in
+  Control center for a look.
 - **One event, several sources.** New findings are compared with the events
-  already there, 25 at a time. Only entries that share a name or wording and whose
-  dates can match are offered to the AI, and only an offered match is taken. The
-  date that is best supported wins: spelled out over counted back, an early source
-  over a late one, dates that agree over one that stands alone. If it is only a
-  month or a year, a finer date that fits it is shown.
+  already there, 25 at a time. Only entries that share a name or wording, or a
+  day, and whose dates can match are offered to the AI, and only an offered match
+  is taken. The date that is best supported wins: spelled out over counted back,
+  an early source over a late one, dates that agree over one that stands alone. If
+  it is only a month or a year, a finer date that fits it is shown.
+- **After the reading** (`timeline-joining.ts`), every event goes through two
+  steps, once. First the AI is asked when each event happened whose sources do not
+  give the day: while reading it keeps to one source, here it answers from what it
+  knows, or not at all. A month it gives only fills in what is open. Then the
+  events are compared with each other, up to 40 in a request with the look-alikes
+  together, because two entries that both exist never met while filing: the crash
+  of 10 October 2025 had nine. Those that are one event become one entry with all
+  the sources. Events with certain days more than 45 days apart are never joined,
+  nor are two that Mark dated differently or told apart. The audit log keeps what
+  was joined (`timeline.events.join`).
 - **The imported dates** come in as findings with the least say, because nothing
   records where they were from. An imported day that is only the day the item was
-  captured counts as about that day.
+  captured counts as about that day. They support an event a source tells of; one
+  that only the import has is left off.
+- **Where it starts.** Events from before the Bitcoin white paper (31 October 2008)
+  are left off, unless Mark dates one himself.
 
 Control center's **Timeline** page has the panel: read the sources that are left
 (with an estimate of the cost from their length and what the last long run used),
-stop, preview at `/timeline?preview=1`, and **Put them on the Timeline**. Until Mark
+**Join copies and fill in dates** for events that have not been through that, stop,
+preview at `/timeline?preview=1`, and **Put them on the Timeline**. It lists what the
+last run joined, dates that disagree and events without one. Until Mark
 does that, everyone sees the imported dates, and he can go back to them at any
 time. After it, the site reads new sources by itself, and reads one again when its
 release date changes. After a change to the instruction the panel offers to read
 the earlier ones again; the site never does that by itself. In an event's window
 he can change the date or take the event off; both survive later runs, also when
-the event's only source is read again, and can be undone. **Big events only**
+the event's only source is read again, and can be undone. He can also take a source
+out ("Not this event"), which gives it an entry of its own that is not joined again
+by itself, or join two entries. **Big events only**
 keeps those the whole industry knows (weight 3) or that three sources tell. The
 search looks through every year.
 
 `generation_meta` holds `timeline.read.<source_id>` (what one source says
 happened, with the release date, the rules and the instruction it was read with,
 and how often the AI had to correct an entry, by check) and `timeline.events.v1` (which
-findings are one event, and Mark's changes). `timeline.events.live` and
+findings are one event, the date the AI gave when asked, whether the event was asked
+about and compared, and Mark's changes). `timeline.events.live` and
 `timeline.events.job` are in `app_settings`. No schema change, and no claim,
 imported date or source is changed. APIs: `GET /api/prompt-controls/timeline/events`,
-`POST .../read` with `{"mode":"all"}` or `{"mode":"list","sources":[...]}`,
-`POST .../stop`, `POST .../live` with `{"on":true}`, and `PATCH /api/timeline/:id`
-with `date` or `hidden`.
+`POST .../read` with `{"mode":"all"}`, `{"mode":"list","sources":[...]}` or
+`{"mode":"compare"}`, `POST .../stop`, `POST .../live` with `{"on":true}`,
+`GET /api/timeline/:id/alike`, and `PATCH /api/timeline/:id` with `date`, `hidden`,
+`apart` (a source to take out) or `same_as` (another event).
 
 A guest gets the events only after the switch, and each is built from the sources
 a guest may read: an event told only by a private one is not there, and the

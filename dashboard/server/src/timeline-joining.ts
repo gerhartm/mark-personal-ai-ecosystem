@@ -20,7 +20,7 @@ import { audit } from './db.js';
 import { dateSpan, gapDays, releaseSpan, type Precision } from './event-timing.js';
 import { getPageInstructions } from './prompt-controls.js';
 import { todayUtc } from './release-dates.js';
-import { agree, eventList, eventView, joined, locatedFindings, saveEvents, type EventView, type StoredEvent } from './timeline-events.js';
+import { agree, eventList, eventView, joined, leadOf, locatedFindings, saveEvents, type EventView, type StoredEvent } from './timeline-events.js';
 import { askForList, entryOf, likeness, TIMELINE_TASK, type Entry } from './timeline-reading.js';
 
 /** Events in one request, and requests at once on the direct OpenAI route. */
@@ -120,6 +120,8 @@ const JOIN_RULES = [
   'Apart: a later step that made headlines by itself, such as a second chamber passing a bill, a conviction after an arrest, a deal closing months after it was struck, or a launch weeks after its announcement; a similar event at another time; something it led to later; and different things that happen to share a day, a company or a subject.',
   'when can be rough or wrong, because people misremember dates: entries that are clearly about the same thing belong together even when their dates differ.',
   'THE OWNER\'S INSTRUCTION says how he wants events told; follow what it says about what goes in one entry, and ignore the rest of it here.',
+  'Every entry of a list has to be the same event as every other one. An entry that sums up several events, such as two companies launching a coin weeks apart, does not make those events one: put it with the one it says most about, or leave it alone.',
+  'Put first in each list the entry whose title names the whole event best: the hack itself rather than what it did to one lender.',
   'When you are not sure, leave them apart. Return JSON only: {"same":[["a3","a7","a12"],["a5","a9"]]}, each list holding entries that belong together, no id in two lists. Leave out entries that stand alone; {"same":[]} when all do.',
 ];
 const joinInstructions = () => [...JOIN_RULES, `THE OWNER'S INSTRUCTION\n${getPageInstructions('timeline')}`];
@@ -185,6 +187,7 @@ function canJoin(one: Item, two: Item) {
   return a.by === 'mark' && b.by === 'mark' ? agree(a, b) : gapDays([a.date, a.date], [b.date, b.date]) <= 45;
 }
 
+/** An event made of several entries, with the titles of the others. */
 export type Joined = { id: string; title: string; with: string[] };
 /** Compares every event not compared yet with the rest, and makes one entry of those that are the same. */
 export async function joinEvents(actor: string, step: Step = () => true): Promise<{ joined: Joined[]; finished: boolean }> {
@@ -215,6 +218,8 @@ export async function joinEvents(actor: string, step: Step = () => true): Promis
     const made: Array<{ into: string; event: string; findings: string[] }> = [];
     for (const group of answer.rows) {
       const ids = [...new Set((Array.isArray(group) ? group : []).flatMap((name) => names.get(String(name)) ?? []))];
+      const best = ids.length > 1 ? now(settle(ids[0]))?.event : undefined;
+      const lead = best && leadOf(best);
       // Only what was alike to begin with is joined, one by one, whatever else an answer puts together.
       for (let at = 0; at < ids.length; at++) for (let other = at + 1; other < ids.length; other++) {
         if (!alike.has(pairKey(ids[at], ids[other]))) continue;
@@ -223,7 +228,8 @@ export async function joinEvents(actor: string, step: Step = () => true): Promis
         if (!first || !second || !canJoin(first, second)) continue;
         // The entry Mark changed stays, or else the one more sources tell of, or else the older one.
         const [keep, gone] = [first, second].sort((a, b) => Number(Boolean(b.event.edit?.date)) - Number(Boolean(a.event.edit?.date)) || b.view.findings.length - a.view.findings.length || a.event.created_at.localeCompare(b.event.created_at) || a.event.id.localeCompare(b.event.id));
-        saveEvents(joined(eventList().events, keep.event.id, gone.event.id));
+        // The title of the first entry names the event, once that entry is part of it.
+        saveEvents(joined(eventList().events, keep.event.id, gone.event.id, lead && [...keep.event.findings, ...gone.event.findings].includes(lead) ? lead : undefined));
         went.set(gone.event.id, keep.event.id);
         made.push({ into: keep.event.id, event: gone.event.id, findings: gone.event.findings });
       }
@@ -235,8 +241,14 @@ export async function joinEvents(actor: string, step: Step = () => true): Promis
   });
 
   const parts = new Map<string, string[]>();
-  for (const id of went.keys()) parts.set(settle(id), [...(parts.get(settle(id)) ?? []), start.get(id)!.view.title]);
-  return { joined: [...parts].map(([id, titles]) => ({ id, title: now(id)?.view.title ?? start.get(id)!.view.title, with: titles })), finished };
+  for (const id of went.keys()) parts.set(settle(id), [...(parts.get(settle(id)) ?? [start.get(settle(id))!.view.title]), start.get(id)!.view.title]);
+  return {
+    joined: [...parts].map(([id, titles]) => {
+      const title = now(id)?.view.title ?? titles[0];
+      const own = titles.indexOf(title);
+      return { id, title, with: titles.filter((_, at) => at !== Math.max(own, 0)) };
+    }), finished,
+  };
 }
 
 /** What is left to do for events already filed: how many to compare, and how many to ask a date for. */

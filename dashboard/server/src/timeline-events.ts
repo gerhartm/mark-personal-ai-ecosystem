@@ -86,6 +86,8 @@ export type StoredEvent = {
   known?: { date: string; precision: Precision };
   /** Compared once with every other event. */
   compared?: true;
+  /** The finding whose title and text stand for the event, as long as it is part of it, once several entries became one or Mark chose it. */
+  lead?: string;
   /** Events Mark said are not this one: nothing joins them by itself. */
   apart?: string[];
   /** What Mark changed. */
@@ -186,11 +188,10 @@ export const FIRST_DAY = '2008-10-31';
 /**
  * Whether a date the AI knows stands where it does not fit what the source
  * says. Speaking from memory, people get a month or a year wrong: "in 2007" for
- * 2017, "April" for a launch on 18 March. Of the 13 days that differed on 24
- * December 2026, the AI had at least 12 right. A day the source names itself
- * stands, unless only its year is off, and dates far apart are two events. When
- * the AI knows no more than the month, that only fills in what a source leaves
- * open.
+ * 2017, "April" for a launch on 18 March. Of the 17 dates that differed on 24
+ * December 2026, the AI had at least 15 right. A day the source names itself
+ * stands, unless only its year is off, which nobody said when the words give
+ * none; and dates far apart are two events.
  */
 function knownStands(known: Dated, best: Located) {
   const [day, said] = [dateSpan(known.date, known.precision)!, dateSpan(best.date!, best.precision!)!];
@@ -199,9 +200,16 @@ function knownStands(known: Dated, best: Located) {
   if (best.news || (came && day[0] > came[1])) return false;
   if (best.trust === -1) return true;
   if (said[1] < FIRST_DAY) return day[0] >= FIRST_DAY;
-  if (known.precision !== 'day') return false;
-  if (best.precision === 'day' && (best.trust ?? 0) >= 2) return best.trust === 2 && known.date.slice(5) === best.date!.slice(5);
-  return gapDays(day, said) <= (best.precision === 'day' || best.precision === 'about' ? 45 : 120);
+  if (best.precision === 'day' && (best.trust ?? 0) >= 2) return best.trust === 2 && known.precision === 'day' && known.date.slice(5) === best.date!.slice(5);
+  // "In February", said a year later than the source's release date makes it.
+  if (best.precision === 'month' && best.trust === 2 && [-1, 1].some((years) => gapDays(day, dateSpan(`${Number(best.date!.slice(0, 4)) + years}${best.date!.slice(4)}`, 'month')!) <= 45)) return true;
+  return gapDays(day, said) <= ({ day: 45, about: 45, month: 120, quarter: 120, year: 200 } as const)[best.precision!];
+}
+
+/** The day by which it had happened: the first source that tells of it had come out. With three or more it is the second, so that one wrong release date decides nothing. */
+function toldBy(findings: Located[]) {
+  const days = [...new Map(findings.flatMap(({ source }) => { const span = releaseSpan(source.released_on)?.span; return span ? [[source.source_id, span[1]] as const] : []; })).values()].sort();
+  return days[days.length > 2 ? 1 : 0] ?? null;
 }
 
 /**
@@ -232,9 +240,13 @@ export type EventDate = Dated & {
 export function chooseDate(findings: Located[], asked?: Dated | null): EventDate | null {
   // Of several sources that had it as news, the first is nearest to it.
   const [earliest] = findings.filter((finding) => finding.news).sort((a, b) => a.date!.localeCompare(b.date!) || a.ref.localeCompare(b.ref));
-  const dated = findings.filter((finding) => finding.date && finding.precision && (!finding.news || finding === earliest));
+  const every = findings.filter((finding) => finding.date && finding.precision && (!finding.news || finding === earliest));
+  // A date after another source told of it is a slip, as when someone says "recently" two months later.
+  const told = toldBy(findings);
+  const possible = every.filter((finding) => { const from = dateSpan(finding.date!, finding.precision!)![0]; return !told || from <= told || gapDays([from, from], [told, told]) <= 7; });
+  const dated = possible.length ? possible : every;
   const score = (finding: Located) => PRECISE[finding.precision!] + ({ '-1': -25, 0: -20, 1: 6, 2: 12, 3: 18 } as Record<string, number>)[String(finding.trust ?? 0)]
-    + Math.min(12, 4 * new Set(dated.filter((other) => other.source.source_id !== finding.source.source_id && agree(finding as Dated, other as Dated)).map((other) => other.source.source_id)).size)
+    + Math.min(40, 4 * new Set(dated.filter((other) => other.source.source_id !== finding.source.source_id && agree(finding as Dated, other as Dated)).map((other) => other.source.source_id)).size)
     - Math.min(8, lagDays(finding) / 45);
   const ranked = [...dated].sort((a, b) => score(b) - score(a) || a.ref.localeCompare(b.ref));
   const best = ranked[0] && (ranked.find((finding) => finding.trust !== -1 && PRECISE[finding.precision!] > PRECISE[ranked[0].precision!] && agree(finding as Dated, ranked[0] as Dated)) ?? ranked[0]);
@@ -246,7 +258,7 @@ export function chooseDate(findings: Located[], asked?: Dated | null): EventDate
 
   if (!best) return known ? { ...known, by: 'known', from: null, said: null, others: [], known_differs: null } : null;
   const said: Dated = { date: best.date!, precision: best.precision! };
-  const others = (date: Dated) => dated.filter((other) => (other.trust ?? 0) >= 1 && !agree(date, other as Dated)).map((other) => ({ date: other.date!, precision: other.precision!, from: other }));
+  const others = (date: Dated) => every.filter((other) => (other.trust ?? 0) >= 1 && !agree(date, other as Dated)).map((other) => ({ date: other.date!, precision: other.precision!, from: other }));
   const fits = known && (agree(said, known) || (best.news === true && isThisNews(known, best)));
   if (known && (fits ? PRECISE[known.precision] > PRECISE[said.precision] : knownStands(known, best))) return { ...known, by: 'known', from: best, said, others: others(known), known_differs: null };
   return { ...said, by: best.trust === -1 ? 'import' : best.news ? 'news' : 'said', from: best, said, others: others(said), known_differs: known && !fits ? known.date : null };
@@ -261,6 +273,8 @@ export type EventView = {
   when: EventDate | null;
   /** One finding per source, the source that dates it first, then by release. */
   findings: Located[];
+  /** Every finding, in the same order: a source can tell of an event more than once. */
+  accounts: Located[];
   hidden: boolean;
   /** Only the original import has it, as a label and a date without a text that shows either. */
   imported: boolean;
@@ -272,7 +286,7 @@ const byRelease = (a: Located, b: Located) => (a.source.released_on ?? '9999').l
 export function eventView(event: StoredEvent, findings: Located[]): EventView | null {
   if (!findings.length) return null;
   // A read of the source says more than an imported label; then the fuller and firmer account leads.
-  const lead = [...findings].sort((a, b) => Number(a.from === 'import') - Number(b.from === 'import') || b.weight - a.weight || (b.trust ?? -2) - (a.trust ?? -2) || b.what.length - a.what.length || a.ref.localeCompare(b.ref))[0];
+  const lead = findings.find((finding) => finding.ref === event.lead) ?? [...findings].sort((a, b) => Number(a.from === 'import') - Number(b.from === 'import') || b.weight - a.weight || (b.trust ?? -2) - (a.trust ?? -2) || b.what.length - a.what.length || a.ref.localeCompare(b.ref))[0];
   const votes = new Map<string, number>();
   for (const finding of findings) votes.set(finding.category, (votes.get(finding.category) ?? 0) + 1);
   const category = [...votes].sort((a, b) => b[1] - a[1] || Number(b[0] === lead.category) - Number(a[0] === lead.category))[0][0];
@@ -280,9 +294,9 @@ export function eventView(event: StoredEvent, findings: Located[]): EventView | 
   const chosen = chooseDate(findings, event.known);
   const when = set ? { ...set, by: 'mark' as const, from: null, said: chosen?.said ?? null, others: [], known_differs: null } : chosen;
   const seen = new Set<string>();
-  const perSource = [...findings].sort((a, b) => Number(b.ref === when?.from?.ref) - Number(a.ref === when?.from?.ref) || byRelease(a, b))
-    .filter((finding) => !seen.has(finding.source.source_id) && seen.add(finding.source.source_id));
-  return { id: event.id, title: lead.title, what: lead.what, category, weight: Math.max(...findings.map((finding) => finding.weight)) as 1 | 2 | 3, when, findings: perSource, hidden: event.edit?.hidden === true, imported: findings.every((finding) => finding.from === 'import') };
+  const accounts = [...findings].sort((a, b) => Number(b.ref === when?.from?.ref) - Number(a.ref === when?.from?.ref) || byRelease(a, b));
+  const perSource = accounts.filter((finding) => !seen.has(finding.source.source_id) && seen.add(finding.source.source_id));
+  return { id: event.id, title: lead.title, what: lead.what, category, weight: Math.max(...findings.map((finding) => finding.weight)) as 1 | 2 | 3, when, findings: perSource, accounts, hidden: event.edit?.hidden === true, imported: findings.every((finding) => finding.from === 'import') };
 }
 
 /** Every event, or only what a guest may read. */
@@ -312,6 +326,8 @@ export function eventPins(guest?: ReadableByGuest) {
       event_id: view.id, position: 0, date, precision, label: view.title, category: view.category, sort_key, span_end, primary_category: view.category,
       significance: view.weight * 2 - 1, summary: view.what || view.title, source_id: source.source_id, source_title: sourceTitle(source), source_label: source.source_label, source_url: source.source_url,
       reference_count: view.findings.length,
+      // What the sources call it, so that a search for "Silvergate" finds the banking crisis it was part of.
+      also: [...new Set(view.accounts.map((finding) => finding.title))].filter((title) => title !== view.title).slice(0, 16),
     };
   }).sort((a, b) => a.sort_key.localeCompare(b.sort_key) || a.event_id.localeCompare(b.event_id));
 }
@@ -338,12 +354,14 @@ export function eventDossier(id: string, guest?: ReadableByGuest) {
     sources: view.findings.map((finding) => ({
       source_id: finding.source.source_id, headline: sourceTitle(finding.source), outlet: outletOf(finding.source),
       kind: finding.source.source_type || 'source', when: finding.source.released_on, url: finding.source.source_url, event_id: id, passage: finding.quote || null,
+      accounts: view.accounts.filter((account) => account.source.source_id === finding.source.source_id)
+        .map((account) => ({ title: account.title, passage: account.quote || null, ref: account.ref })),
     })),
   };
 }
 
-/** Two entries made one: `keep` stays and takes over the other's sources, with what Mark or the AI set on either. */
-export function joined(events: StoredEvent[], keep: string, gone: string): StoredEvent[] {
+/** Two entries made one: `keep` stays and takes over the other's sources, with what Mark or the AI set on either. `lead` is the finding that names the whole. */
+export function joined(events: StoredEvent[], keep: string, gone: string, lead?: string): StoredEvent[] {
   const other = events.find((event) => event.id === gone);
   if (!other || keep === gone || !events.some((event) => event.id === keep)) return events;
   return events.filter((event) => event.id !== gone).map((event) => {
@@ -354,10 +372,11 @@ export function joined(events: StoredEvent[], keep: string, gone: string): Store
     const known = [event.known, other.known].flatMap((date) => date ?? []).sort((a, b) => PRECISE[b.precision] - PRECISE[a.precision])[0];
     const edit = event.edit?.date ? event.edit : other.edit?.date ? { ...other.edit, hidden: event.edit?.hidden } : event.edit;
     const { compared, ...open } = rest;
+    const named = lead ?? event.lead ?? other.lead;
     return {
       ...open, findings: [...event.findings, ...other.findings.filter((ref) => !event.findings.includes(ref))],
       ...(event.asked || other.asked ? { asked: true as const } : {}), ...(known ? { known } : {}), ...(compared && other.compared ? { compared } : {}),
-      ...(apart.length ? { apart } : {}), ...(edit ? { edit } : {}),
+      ...(apart.length ? { apart } : {}), ...(named ? { lead: named } : {}), ...(edit ? { edit } : {}),
     };
   });
 }
@@ -395,26 +414,44 @@ export function editEvent(actor: string, id: string, change: { date?: unknown; h
   return eventDossier(id);
 }
 
-/** Takes one source out of an event: it told of something else, and gets an entry of its own that nothing joins with this one by itself. */
-export function takeApart(actor: string, id: string, sourceId: string) {
+/** Takes one account out of an event, or all that a source has there: it told of something else, and gets an entry of its own that nothing joins with this one by itself. */
+export function takeApart(actor: string, id: string, what: string) {
   const { events } = eventList();
   const event = events.find((item) => item.id === id);
   if (!event) throw new TimelineEventError('not_found', 'That event is no longer on the Timeline.', 404);
-  const theirs = event.findings.filter((ref) => sourceOf(ref) === sourceId);
+  const theirs = event.findings.includes(what) ? [what] : event.findings.filter((ref) => sourceOf(ref) === what);
   if (!theirs.length) throw new TimelineEventError('not_there', 'That source does not tell of this event.', 404);
   if (theirs.length === event.findings.length) throw new TimelineEventError('only_source', 'This is the only source of the event. Take the event off the Timeline instead.', 409);
   const fresh: StoredEvent = { id: `event_${randomUUID()}`, findings: theirs, created_at: new Date().toISOString(), compared: true, apart: [id] };
-  audit(actor, 'timeline.event.apart', id, { source: sourceId, findings: theirs, event: fresh.id });
+  audit(actor, 'timeline.event.apart', id, { findings: theirs, event: fresh.id });
   saveEvents([...events.map((item) => (item.id === id ? { ...item, findings: item.findings.filter((ref) => !theirs.includes(ref)) } : item)), fresh]);
   return eventDossier(id);
 }
 
-/** Makes another entry part of this one. */
+/** Makes another entry part of this one, which keeps its title. */
 export function joinWith(actor: string, id: string, other: string) {
   const { events } = eventList();
-  const gone = events.find((item) => item.id === other);
-  if (id === other || !gone || !events.some((item) => item.id === id)) throw new TimelineEventError('not_found', 'One of the two events is no longer on the Timeline.', 404);
+  const [event, gone] = [id, other].map((wanted) => events.find((item) => item.id === wanted));
+  if (id === other || !gone || !event) throw new TimelineEventError('not_found', 'One of the two events is no longer on the Timeline.', 404);
   audit(actor, 'timeline.event.join', id, { joined: [{ event: other, findings: gone.findings }] });
-  saveEvents(joined(events, id, other));
+  saveEvents(joined(events, id, other, leadOf(event)));
+  return eventDossier(id);
+}
+
+/** The finding an event has its title and text from. */
+export function leadOf(event: StoredEvent): string | undefined {
+  const found = locatedFindings();
+  const findings = event.findings.flatMap((ref) => found.get(ref) ?? []);
+  const title = eventView(event, findings)?.title;
+  return (findings.find((finding) => finding.ref === event.lead) ?? findings.find((finding) => finding.title === title))?.ref;
+}
+
+/** Gives an event the title and text of one of its accounts. */
+export function nameAfter(actor: string, id: string, ref: string) {
+  const { events } = eventList();
+  const event = events.find((item) => item.id === id);
+  if (!event?.findings.includes(ref)) throw new TimelineEventError('not_there', 'That source no longer tells of this event.', 404);
+  audit(actor, 'timeline.event.lead', id, { finding: ref });
+  saveEvents(events.map((item) => (item.id === id ? { ...item, lead: ref } : item)));
   return eventDossier(id);
 }

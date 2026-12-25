@@ -26,6 +26,8 @@ type Pin = {
   source_label?: string;
   source_url?: string;
   reference_count: number;
+  /** What the sources call it, for an event found in the sources. */
+  also?: string[];
 };
 
 type DossierSource = {
@@ -38,6 +40,8 @@ type DossierSource = {
   event_id: string;
   /** The passage that shows the event, for one found in the sources. */
   passage?: string | null;
+  /** What this source tells of it, once or more often. `ref` is there for Mark, who can take one out or name the event after it. */
+  accounts?: Array<{ title: string; passage: string | null; ref?: string }>;
 };
 
 /** How the date of an event found in the sources is known. */
@@ -140,7 +144,7 @@ export function Timeline() {
   // Events that kept a label from the original taxonomy are shown under today's matching category.
   const pins = useMemo(() => {
     const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-    return (result.data?.pins ?? []).filter((pin) => (!(found && bigOnly) || isBig(pin)) && words.every((word) => `${pin.label} ${pin.summary}`.toLowerCase().includes(word)))
+    return (result.data?.pins ?? []).filter((pin) => (!(found && bigOnly) || isBig(pin)) && words.every((word) => `${pin.label} ${pin.summary} ${pin.also?.join(' ') ?? ''}`.toLowerCase().includes(word)))
       .map((pin) => ({ ...pin, primary_category: currentCategory(pin.primary_category) }));
   }, [result.data, found, bigOnly, search]);
   const years = useMemo(
@@ -433,7 +437,7 @@ function DateNote({ dated, precision }: { dated: DateBasis; precision: string })
   </p>;
 }
 
-type EventChange = { date?: string | null; hidden?: boolean; apart?: string; same_as?: string };
+type EventChange = { date?: string | null; hidden?: boolean; apart?: string; same_as?: string; lead?: string };
 /** Saves one of Mark's changes to an event; the window closes on success, since the event may read differently after it. */
 function useEventChange(id: string, onChanged: () => void, close: () => void) {
   const [busy, setBusy] = useState(false);
@@ -541,7 +545,20 @@ function TimelineDialog({ pin, close, nextSignal, onChanged }: {
                 const url = safeExternalUrl(source.url);
                 const content = <><div className="flex items-baseline justify-between gap-3"><span className="text-[11.5px] leading-snug text-foreground">{readableText(source.headline, 180)}</span><span className="shrink-0 font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--accent-text)]">{sourceKind(source.kind)}{url ? ' ↗' : ''}</span></div><span className="mt-1 block font-mono text-[11.5px] text-muted-foreground">{[readableText(source.outlet, 100), source.when ? `came out ${formatDate(source.when)}` : ''].filter(Boolean).join(' · ') || 'Release date not known'}</span></>;
                 const className = "block rounded-[5px] border border-[var(--line)] px-3 py-2.5 transition-colors hover:border-[var(--brass)] hover:bg-surface-800/60";
-                return <div key={source.source_id}>{url ? <a data-testid="timeline-dossier-source" className={className} href={url} target="_blank" rel="noreferrer noopener">{content}</a> : <div data-testid="timeline-dossier-source" className={className}>{content}</div>}{source.passage ? <details className="mt-1.5 px-3"><summary className="cursor-pointer font-mono text-[11.5px] text-muted-foreground">Read the passage</summary><blockquote className="mt-2 break-words border-l-2 border-[var(--line-strong)] pl-3 font-serif text-[14px] leading-relaxed text-foreground">{source.passage}</blockquote></details> : null}<Link to={`/sources/${encodeURIComponent(source.source_id)}`} className="mt-1.5 inline-block px-3 font-mono text-[11.5px] text-[var(--accent-text)]">{guest ? 'About this source' : 'Read retained source'}</Link>{data.found && !guest && data.sources.length > 1 ? <button type="button" title="Gives this source an entry of its own" className={`${controlLink} mt-1.5 px-3 font-mono text-[11.5px]`} disabled={saving.busy} onClick={() => void saving.change({ apart: source.source_id })}>Not this event</button> : null}</div>;
+                const accounts = source.accounts ?? [{ title: '', passage: source.passage ?? null }];
+                const several = data.sources.length > 1 || accounts.length > 1;
+                return <div key={source.source_id}>
+                  {url ? <a data-testid="timeline-dossier-source" className={className} href={url} target="_blank" rel="noreferrer noopener">{content}</a> : <div data-testid="timeline-dossier-source" className={className}>{content}</div>}
+                  {accounts.map((account, at) => <div key={account.ref ?? at} data-testid="timeline-account" className="mt-1.5 px-3">
+                    {account.title && account.title !== data.event.title ? <p className="mb-1 text-[12.5px] leading-snug text-foreground">{account.title}</p> : null}
+                    {account.passage ? <details><summary className="cursor-pointer font-mono text-[11.5px] text-muted-foreground">Read the passage</summary><blockquote className="mt-2 break-words border-l-2 border-[var(--line-strong)] pl-3 font-serif text-[14px] leading-relaxed text-foreground">{account.passage}</blockquote></details> : null}
+                    <p className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 font-mono text-[11.5px]">
+                      {at === accounts.length - 1 ? <Link to={`/sources/${encodeURIComponent(source.source_id)}`} className="text-[var(--accent-text)]">{guest ? 'About this source' : 'Read retained source'}</Link> : null}
+                      {account.ref && several ? <button type="button" title="Gives this account an entry of its own" className={controlLink} disabled={saving.busy} onClick={() => void saving.change({ apart: account.ref })}>Not this event</button> : null}
+                      {account.ref && account.title !== data.event.title ? <button type="button" className={controlLink} disabled={saving.busy} onClick={() => void saving.change({ lead: account.ref })}>Use this title</button> : null}
+                    </p>
+                  </div>)}
+                </div>;
               })}
             </div>
           </div>

@@ -143,15 +143,15 @@ async function desktopPass(browser) {
     });
     check(loginResponse.ok(), 'Acceptance session login succeeds', `${loginResponse.status()}`);
   }
-  const briefResponse = await context.request.get(`${BASE}/api/brief`, { headers: HEADERS });
-  check(briefResponse.ok(), 'Live status API responds', `${briefResponse.status()}`);
-  const liveBrief = briefResponse.ok() ? await briefResponse.json() : { telegram_sync: null };
+  const countsResponse = await context.request.get(`${BASE}/api/sidebar`, { headers: HEADERS });
+  check(countsResponse.ok(), 'Live status API responds', `${countsResponse.status()}`);
+  const liveCounts = countsResponse.ok() ? await countsResponse.json() : { telegram_sync: null };
   const source = await sourceFixture(context.request);
   await installGenerationMocks(context, source);
   const page = await context.newPage();
-  let briefFetches = 0;
+  let countsFetches = 0;
   page.on('response', (response) => {
-    if (response.url() === `${BASE}/api/brief`) briefFetches += 1;
+    if (response.url() === `${BASE}/api/sidebar`) countsFetches += 1;
   });
   await instrument(page);
 
@@ -160,10 +160,10 @@ async function desktopPass(browser) {
   await syncStatus.waitFor();
   const syncText = await syncStatus.innerText();
   const normalizedSyncText = syncText.toLowerCase().replace(/\s+/g, ' ');
-  check(Boolean(liveBrief.telegram_sync) && normalizedSyncText.includes(`${liveBrief.telegram_sync.received} received`), 'Sidebar shows the live Telegram received count', syncText);
-  check(Boolean(liveBrief.telegram_sync) && normalizedSyncText.includes(`${liveBrief.evidence_processing.ready} processed`), 'Sidebar shows evidence processing completion', syncText);
-  check(Boolean(liveBrief.telegram_sync) && normalizedSyncText.includes(`${liveBrief.telegram_sync.processing + liveBrief.evidence_processing.processing} processing`), 'Sidebar shows the live Telegram processing count', syncText);
-  check(Boolean(liveBrief.telegram_sync) && normalizedSyncText.includes(`${liveBrief.telegram_sync.failed + liveBrief.evidence_processing.failed} failed`), 'Sidebar shows the live Telegram failed count', syncText);
+  check(Boolean(liveCounts.telegram_sync) && normalizedSyncText.includes(`${liveCounts.telegram_sync.received} received`), 'Sidebar shows the live Telegram received count', syncText);
+  check(Boolean(liveCounts.telegram_sync) && normalizedSyncText.includes(`${liveCounts.evidence_processing.ready} processed`), 'Sidebar shows evidence processing completion', syncText);
+  check(Boolean(liveCounts.telegram_sync) && normalizedSyncText.includes(`${liveCounts.telegram_sync.processing + liveCounts.evidence_processing.processing} processing`), 'Sidebar shows the live Telegram processing count', syncText);
+  check(Boolean(liveCounts.telegram_sync) && normalizedSyncText.includes(`${liveCounts.telegram_sync.failed + liveCounts.evidence_processing.failed} failed`), 'Sidebar shows the live Telegram failed count', syncText);
   check((await page.locator('nav a').allTextContents()).length === 5, 'Navigation contains exactly Mark’s five screens');
   check(await page.getByRole('link', { name: 'Control center', exact: true }).isVisible(), 'Control Center is a separate utility link');
   check(await page.getByRole('heading', { name: 'Topics', exact: true }).isVisible(), 'Topics opens as the home screen');
@@ -321,7 +321,7 @@ async function desktopPass(browser) {
   });
   check(darkDraft.background === 'rgb(22, 26, 23)', 'Control Center inherits the dark surface', JSON.stringify(darkDraft));
   check(darkDraft.foreground === 'rgb(220, 227, 221)', 'Control Center retains readable dark-mode text', JSON.stringify(darkDraft));
-  check(briefFetches >= 2, 'Telegram status refreshes automatically while the page is visible', `${briefFetches} live reads`);
+  check(countsFetches >= 2, 'Telegram status refreshes automatically while the page is visible', `${countsFetches} live reads`);
   await page.screenshot({ path: join(OUT, '07-dark-mode.png'), fullPage: false });
 
   await context.close();

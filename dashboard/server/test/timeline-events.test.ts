@@ -22,7 +22,7 @@ const requests: Array<{ kind: Kind; model: string; instructions: string; input: 
 /** Rows per source title; a list of lists gives the answers in turn. */
 let events: Record<string, Row[] | Row[][]> = {};
 let sameAs: Array<[RegExp, RegExp]> = [];
-/** Titles that match the same pattern are one event to the AI. */
+/** Titles that match the same pattern are one event to the AI, best named by the last of them in the alphabet. */
 let oneEvent: RegExp[] = [];
 let knows: Array<[RegExp, unknown]> = [];
 /** Fails the next requests of a kind: 'http' for an error, 'text' for an unreadable answer. */
@@ -43,7 +43,7 @@ function answerFor(input: string): { kind: Kind; body: unknown; title: string } 
   if (input.startsWith('{"id":')) {
     const rows = input.split('\n').filter((line) => line.startsWith('{')).map((line) => JSON.parse(line)) as Array<{ id: string; title: string }>;
     if (rows[0].id.startsWith('e')) return { kind: 'date', title: '', body: { dates: rows.map(({ id, title }) => ({ id, date: knows.find(([pattern]) => pattern.test(title))?.[1] ?? null })) } };
-    return { kind: 'join', title: '', body: { same: oneEvent.map((pattern) => rows.filter(({ title }) => pattern.test(title)).map(({ id }) => id)).filter((ids) => ids.length > 1) } };
+    return { kind: 'join', title: '', body: { same: oneEvent.map((pattern) => rows.filter(({ title }) => pattern.test(title)).sort((a, b) => b.title.localeCompare(a.title)).map(({ id }) => id)).filter((ids) => ids.length > 1) } };
   }
   if (input.startsWith('SOURCE\n')) {
     const title = JSON.parse(input.split('\n')[1]).title as string;
@@ -496,6 +496,9 @@ describe('the date of an event', () => {
     // "October 10" of the wrong year, and a year from before there was anything to trade.
     expect(chosen([told({ date: '2026-10-10', precision: 'day', trust: 2, known: '2025-10-10' }, '2026-11-02')])).toEqual(['2025-10-10', 'known', ['2026-10-10'], null]);
     expect(chosen([told({ date: '2007', precision: 'year', trust: 3, known: '2017-09-15' })])).toEqual(['2017-09-15', 'known', ['2007'], null]);
+    // "In February", of a year that nobody said.
+    expect(chosen([told({ date: '2026-02', precision: 'month', trust: 2, known: '2025-01-20' })])).toEqual(['2025-01-20', 'known', ['2026-02'], null]);
+    expect(chosen([told({ date: '2026-02', precision: 'month', trust: 3, known: '2025-01-20' })])).toEqual(['2026-02', 'said', [], '2025-01-20']);
     // "Yesterday", on a recording that came out later than it was made.
     expect(chosen([told({ date: '2026-10-01', precision: 'day', trust: 1, known: '2026-09-28' })])).toEqual(['2026-09-28', 'known', ['2026-10-01'], null]);
     // An imported date says nothing about where it came from.
@@ -512,14 +515,40 @@ describe('the date of an event', () => {
     expect(chosen([told({ date: '2026-09', precision: 'month', trust: 2, known: '2026-10-20' })])).toEqual(['2026-09', 'said', [], '2026-10-20']);
   });
 
+  it('is the one most sources give when they give different days', () => {
+    // The hack on the first, told by eight, and the pause on the day after, told by five.
+    const day = (date: string, count: number, from: string) => Array.from({ length: count }, (_, at) => told({ date, precision: 'day', trust: 2 }, '2026-10-20', `${from}${at}`));
+    expect(chosen([...day('2026-10-02', 5, 'a'), ...day('2026-10-01', 8, 'b')]).slice(0, 2)).toEqual(['2026-10-01', 'said']);
+    // A month that all of them fit takes nothing from either.
+    expect(chosen([...day('2026-10-01', 1, 'a'), ...Array.from({ length: 9 }, (_, at) => told({ date: '2026-10', precision: 'month', trust: 3 }, '2026-10-20', `c${at}`))]).slice(0, 2)).toEqual(['2026-10-01', 'said']);
+  });
+
+  it('is not after another source told of it, unless that source stands alone against two others', () => {
+    const news = told({ date: '2026-09-05', precision: 'about', trust: 0, news: true } as any, '2026-09-07', 'a');
+    const later = told({ date: '2026-11', precision: 'month', trust: 2 }, '2026-11-20', 'b');
+    expect(chosen([later, news])).toEqual(['2026-09-05', 'news', ['2026-11'], null]);
+    // Of two that had it as news within days, the first is nearest to it.
+    const next = told({ date: '2026-09-09', precision: 'about', trust: 0, news: true } as any, '2026-09-11', '0');
+    expect(chosen([next, news]).slice(0, 2)).toEqual(['2026-09-05', 'news']);
+    // The first of three came out before all the others could have told of it: its release date is wrong.
+    const day = (source: string) => told({ date: '2026-11-03', precision: 'day', trust: 3 }, '2026-11-20', source);
+    expect(chosen([news, day('b'), day('c')])).toEqual(['2026-11-03', 'said', [], null]);
+    // With nothing else to go by, the date stays.
+    expect(chosen([told({}, '2026-09-07', 'a'), later])).toEqual(['2026-11', 'said', [], null]);
+  });
+
   it('is the month or day the AI gave when it was asked, unless a source or a reading of it is more exact', () => {
     const year = told({ date: '2026', precision: 'year', trust: 3 });
     expect(chosen([year], { date: '2026-05', precision: 'month' })).toEqual(['2026-05', 'known', [], null]);
     expect(chosen([told({})], { date: '2026-05-09', precision: 'day' })).toEqual(['2026-05-09', 'known', [], null]);
     expect(chosen([told({ date: '2026-05-08', precision: 'day', trust: 2 })], { date: '2026-05', precision: 'month' })).toEqual(['2026-05-08', 'said', [], null]);
     expect(chosen([told({ date: '2026', precision: 'year', trust: 3, known: '2026-05-07' })], { date: '2026-05-09', precision: 'day' })).toEqual(['2026-05-07', 'known', [], null]);
-    // Only the month, and not the one the source gives: the source stands, unless its year cannot be right.
-    expect(chosen([told({ date: '2026-Q3', precision: 'quarter', trust: 3 })], { date: '2026-05', precision: 'month' })).toEqual(['2026-Q3', 'said', [], '2026-05']);
+    // Where it does not fit: near a quarter, just before a year, and too far from a year.
+    expect(chosen([told({ date: '2026-Q3', precision: 'quarter', trust: 3 })], { date: '2026-05', precision: 'month' })).toEqual(['2026-05', 'known', ['2026-Q3'], null]);
+    expect(chosen([told({ date: '2025', precision: 'year', trust: 3 })], { date: '2026-07', precision: 'month' })).toEqual(['2026-07', 'known', ['2025'], null]);
+    expect(chosen([told({ date: '2025', precision: 'year', trust: 3 })], { date: '2026-09', precision: 'month' })).toEqual(['2025', 'said', [], '2026-09']);
+    // A day a source names is not replaced by a month.
+    expect(chosen([told({ date: '2026-08-03', precision: 'day', trust: 2 })], { date: '2026-05', precision: 'month' })).toEqual(['2026-08-03', 'said', [], '2026-05']);
     expect(chosen([told({ date: '2007', precision: 'year', trust: 3 })], { date: '2017-09', precision: 'month' })).toEqual(['2017-09', 'known', ['2007'], null]);
     expect(timeline.chooseDate([told({})])).toBeNull();
   });
@@ -573,14 +602,18 @@ describe('once the sources are read', () => {
     jobs.queueTimelineRead('mark', 'list', [SHOW, ARTICLE, LATER, UNKNOWN]);
     const status = await finish();
     expect(asked('join').map((row) => row.title)).toContain('Quarry buys a payments company');
-    expect(titles().filter(([title]) => /Harbor h|Harbor l|Harbor v|Vantage/.test(String(title)))).toEqual([['Harbor hacked for $93 million through a stolen key', '2026-10-01', 'said', 3], ['Vantage exchange files for bankruptcy', '2022-11-11', 'known', 2]]);
-    expect(status.joined.map((event: any) => [event.title, event.with.length])).toEqual([['Harbor hacked for $93 million through a stolen key', 2], ['Vantage exchange files for bankruptcy', 1]]);
+    // Named after the entry the AI put first, though the article says more and has the firmer date.
+    expect(titles().filter(([title]) => /Harbor h|Harbor l|Harbor v|Vantage/.test(String(title)))).toEqual([['Harbor vaults hacked for $93 million', '2026-10-01', 'said', 3], ['Vantage exchange files for bankruptcy', '2022-11-11', 'known', 2]]);
+    const others = ['Harbor hacked for $93 million through a stolen key', 'Harbor loses $93 million from its vaults'];
+    expect(status.joined.map((event: any) => [event.title, event.with.sort()]).sort()).toEqual([['Harbor vaults hacked for $93 million', others], ['Vantage exchange files for bankruptcy', ['Vantage exchange collapses']]]);
+    // A search finds it under each of its names.
+    expect(timeline.eventPins().find((pin) => /^Harbor vaults/.test(pin.label))!.also.sort()).toEqual(others);
     expect(asked('join')[0]).toEqual({ id: 'a1', when: expect.any(String), title: expect.any(String), what: expect.any(String) });
     expect(JSON.stringify(requests.filter((request) => request.kind === 'join').map((request) => request.input))).not.toMatch(/2031|tl-|event_[0-9a-f]/);
     expect(requests.find((request) => request.kind === 'join')!.instructions).toContain('THE OWNER\'S INSTRUCTION\nList what will be worth looking up later');
     // What was joined can be undone from the log.
     const log = database.all<{ detail: string }>("SELECT detail_json AS detail FROM audit_log WHERE action = 'timeline.events.join'").map((row) => row.detail).join();
-    expect(log).toContain(`${LATER}#0`);
+    expect([SHOW, ARTICLE, LATER].filter((source) => log.includes(`"${source}#0"`)).length).toBe(2);
     requests.length = 0;
     await compare();
     expect(requests).toEqual([]);
@@ -588,7 +621,7 @@ describe('once the sources are read', () => {
     jobs.queueTimelineRead('mark', 'list', [NOTE]);
     await finish();
     expect(harbors().map((view) => view.findings.length)).toEqual([4]);
-    expect(asked('join').map((row) => row.title)).toEqual(expect.arrayContaining(['Harbor hack takes $93 million', 'Harbor hacked for $93 million through a stolen key']));
+    expect(asked('join').map((row) => row.title)).toEqual(expect.arrayContaining(['Harbor hack takes $93 million', 'Harbor vaults hacked for $93 million']));
     expect(asked('join').map((row) => row.title)).not.toContain('Quarry buys a payments company');
   });
 
@@ -928,8 +961,33 @@ describe('the Timeline', () => {
     expect((await owner('GET', `/api/timeline/${own}/alike`)).json().events.map((event: any) => event.title)).not.toContain('Harbor vaults drained');
   });
 
+  it('lets him take out one account of a source that tells of an event twice, and name the event after another', async () => {
+    const [first, ...rest] = FOUND()['The Harbor episode'] as Row[];
+    events['The Harbor episode'] = [first, { ...first, title: 'Harbor patches the bug in its vaults', what: 'Harbor patched the bug after it lost $93 million.' }, ...rest];
+    await readAll('list');
+    const hack = eventId(/stolen key/), patch = eventId(/^Harbor patches/);
+    await owner('PATCH', `/api/timeline/${patch}`, { same_as: hack });
+    // The event he opened keeps its name, though the other says more. The source is there once, with both accounts.
+    const window = (await owner('GET', `/api/timeline/${patch}/dossier`)).json();
+    expect(window.event).toMatchObject({ title: 'Harbor patches the bug in its vaults', reference_count: 4 });
+    const show = window.sources.find((source: any) => source.source_id === SHOW);
+    expect(show.accounts.map((account: any) => account.title).sort()).toEqual(['Harbor loses $93 million from its vaults', 'Harbor patches the bug in its vaults']);
+    const refOf = (title: string) => show.accounts.find((account: any) => account.title === title).ref;
+    expect((await owner('PATCH', `/api/timeline/${patch}`, { lead: refOf('Harbor loses $93 million from its vaults') })).json().event.title).toBe('Harbor loses $93 million from its vaults');
+    expect((await owner('PATCH', `/api/timeline/${patch}`, { lead: `${UNKNOWN}#0` })).statusCode).toBe(404);
+    // Only the account he takes out goes, and the title it gave goes with it.
+    // A guest reads what each source calls it and one passage of each, without the handles to change them.
+    await live(true);
+    const guest = (await inject(guestCookie, 'GET', `/api/timeline/${patch}/dossier`)).json().sources.find((source: any) => source.source_id === SHOW).accounts;
+    expect(guest).toEqual([{ title: expect.any(String), passage: expect.any(String) }, { title: expect.any(String), passage: null }]);
+    await owner('PATCH', `/api/timeline/${patch}`, { lead: refOf('Harbor patches the bug in its vaults') });
+    const left = (await owner('PATCH', `/api/timeline/${patch}`, { apart: refOf('Harbor patches the bug in its vaults') })).json();
+    expect(left.event).toMatchObject({ title: 'Harbor hacked for $93 million through a stolen key', reference_count: 4 });
+    expect(timeline.eventViews().find((view) => view.title === 'Harbor patches the bug in its vaults')).toMatchObject({ when: { date: '2026-09-25' } });
+  });
+
   it('says in the window when the AI\'s day stands against a source', async () => {
-    events['A look back'] = [{ at: 'Lendex launched', title: 'Lendex launches its card', what: 'Lendex launched its card.', words: ['in March'], date: '2027-03', precision: 'month', names: ['Lendex'], known: '2026-02-20' }, { ...(FOUND()['A look back'] as Row[])[0], words: ['last fall'], known: '2026-09-28' }];
+    events['A look back'] = [{ at: 'Lendex launched', title: 'Lendex launches its card', what: 'Lendex launched its card.', words: ['in March'], date: '2027-03', precision: 'month', names: ['Lendex'], known: '2025-09-20' }, { ...(FOUND()['A look back'] as Row[])[0], words: ['last fall'], known: '2026-09-28' }];
     events['The Harbor article'] = [];
     events['The Harbor episode'] = [];
     events[`${MARKER} note`] = [];
@@ -938,7 +996,7 @@ describe('the Timeline', () => {
     expect(window.dated).toMatchObject({ by: 'known', words: ['last fall'], said: { date: '2026-Q4', precision: 'quarter' }, said_fits: false, others: [], known_differs: null });
     expect((jobs.timelineEventsStatus() as any).check).toContainEqual(expect.objectContaining({ title: 'Harbor vaults hacked for $93 million', date: '2026-09-28', by: 'known', known: null, others: ['2026-Q4'] }));
     // Over a year apart: the source stands, and the difference is listed.
-    expect((await owner('GET', `/api/timeline/${eventId(/^Lendex/)}/dossier`)).json().dated).toMatchObject({ by: 'said', said_fits: true, known_differs: '2026-02-20' });
+    expect((await owner('GET', `/api/timeline/${eventId(/^Lendex/)}/dossier`)).json().dated).toMatchObject({ by: 'said', said_fits: true, known_differs: '2025-09-20' });
   });
 
   it('shows a guest nothing before that, then only what public sources say, in their words', async () => {
@@ -953,6 +1011,9 @@ describe('the Timeline', () => {
     expect(seen.body).not.toContain(MARKER);
     expect(seen.json().pins.some((pin: any) => pin.event_id === round)).toBe(false);
     expect(seen.json().pins.find((pin: any) => pin.event_id === harbor).reference_count).toBe(4);
+    // Nor what a private source calls it.
+    expect((await pins(ownerCookie)).pins.find((pin: any) => pin.event_id === harbor).also).toContain('Harbor hack takes $93 million');
+    expect(seen.body).not.toContain('Harbor hack takes $93 million');
     const window = await inject(guestCookie, 'GET', `/api/timeline/${harbor}/dossier`);
     expect(window.body).not.toContain(MARKER);
     expect(window.json().sources.map((source: any) => source.source_id)).not.toContain(NOTE);

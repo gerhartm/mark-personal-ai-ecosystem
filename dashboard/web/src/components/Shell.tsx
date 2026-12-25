@@ -30,7 +30,7 @@ type TelegramSync = {
   configured: boolean;
 };
 
-type BriefResponse = {
+type SidebarResponse = {
   telegram_sync: TelegramSync;
   evidence_processing: { ready: number; processing: number; failed: number };
 };
@@ -40,7 +40,7 @@ export function Shell({children}:{children:React.ReactNode}){
   const guest=useIsGuest();
   // A guest sees Topics and the Timeline only, and none of the processing status.
   const nav=guest?NAV.filter((item)=>item.to==='/'||item.to==='/timeline'):NAV;
-  const brief=useQuery<BriefResponse>(guest?null:'/brief');
+  const counts=useQuery<SidebarResponse>(guest?null:'/sidebar');
   const [theme,setTheme]=useState<'light'|'dark'>(()=>document.documentElement.dataset.theme==='dark'?'dark':'light');
   const [menuOpen,setMenuOpen]=useState(false);
   useEffect(()=>{window.scrollTo({top:0});setMenuOpen(false)},[location.pathname]);
@@ -51,16 +51,16 @@ export function Shell({children}:{children:React.ReactNode}){
     return()=>window.removeEventListener('keydown',close);
   },[menuOpen]);
   useEffect(()=>{
-    const refresh=()=>{if(document.visibilityState==='visible')brief.refetch()};
+    const refresh=()=>{if(document.visibilityState==='visible')counts.refetch()};
     const timer=window.setInterval(refresh,5_000);
     document.addEventListener('visibilitychange',refresh);
     return()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',refresh)};
-  },[brief.refetch]);
+  },[counts.refetch]);
   const leave=()=>{void fetch('/api/auth/logout',{method:'POST'}).finally(()=>window.location.assign('/'))};
   const toggleTheme=()=>{const next=theme==='dark'?'light':'dark';setTheme(next);document.documentElement.dataset.theme=next;document.documentElement.style.colorScheme=next;localStorage.setItem('theme',next)};
-  const sync=brief.data?.telegram_sync;
-  const evidence=brief.data?.evidence_processing;
-  const syncState=brief.error||sync?.configured===false
+  const sync=counts.data?.telegram_sync;
+  const evidence=counts.data?.evidence_processing;
+  const syncState=counts.error||sync?.configured===false
     ?{label:'Telegram sync unavailable',color:'var(--dim)'}
     :(sync?.failed || evidence?.failed)
       ?{label:'Sources need attention',color:'var(--rose)'}

@@ -125,8 +125,11 @@ the same place. After that:
 - Open an event to change its date or take it off the Timeline. Control center
   lists what you took off, so you can put it back.
 - Is something here twice? Open one and choose **Join with another entry**. Does a
-  source tell of something else? Choose **Not this event** under it. Copies are
-  also joined after each reading, and Control center lists what was joined.
+  source tell of something else? Choose **Not this event** under it. If another
+  source names the event better, choose **Use this title**. Copies are also joined
+  after each reading, and Control center lists what was joined.
+- The search covers every year, and finds an event by what any of its sources
+  call it.
 - Left off: dates only the original import had, and anything from before the
   Bitcoin white paper.
 - New sources are read as they come in. Add the release date on a new source's

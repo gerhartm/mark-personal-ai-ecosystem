@@ -208,7 +208,7 @@ const CLAIM = ['event_id', 'position', 'text', 'primary_category', 'significance
 const ANALYSIS = ['topic_key', 'topic_title', 'generated_at', 'written_with', 'claims', 'thesis', 'points', 'counterpoints', 'quotes',
   'meaning', 'why_it_matters', 'contested', 'watch', 'connections', 'new_claims', 'removed_claims', 'out_of_date'] as const;
 const PIN = ['event_id', 'position', 'date', 'precision', 'label', 'category', 'sort_key', 'span_end', 'primary_category', 'significance',
-  'summary', 'key_takeaway', 'source_id', 'source_title', 'reference_count'] as const;
+  'summary', 'key_takeaway', 'source_id', 'source_title', 'reference_count', 'also'] as const;
 const ROUND = ['id', 'refs', 'event_id', 'source_id', 'company', 'amount_text', 'amount_usd', 'stage', 'investors', 'valuation_text',
   'valuation_usd', 'added_at', 'source_title', 'topic_key'] as const;
 
@@ -239,6 +239,8 @@ export const guestDossier = (dossier: any) => dossier && ({
   reactions: dossier.reactions.map((row: any) => ({ ...pick(row, ['event_id', 'source_id', 'stance', 'line']), who: publicLabel(row.who) ?? 'Another source' })),
   sources: dossier.sources.map((row: any) => ({
     ...pick(row, ['source_id', 'headline', 'kind', 'when', 'event_id']), outlet: publicLabel(row.outlet) ?? '', url: publicUrl(row.url), ...(row.passage ? { passage: shortQuote(row.passage) } : {}),
+    // One short passage per source, however often it tells of the event.
+    ...(row.accounts ? { accounts: row.accounts.map((account: any, at: number) => ({ title: account.title, passage: at ? null : shortQuote(account.passage) })) } : {}),
   })),
 });
 

@@ -922,6 +922,11 @@ schema change. They are rows in `generation_meta` (`timeline.read.<source_id>` a
   goes by itself. The audit log has every join
   (`timeline.events.join`, and `timeline.event.join` for Mark's own): the event
   that stayed, the one that went into it and its findings.
+- A release that changes how passages are chosen goes through the sources once,
+  starting 20 seconds after the start, at about 0.7 seconds a source. It uses no AI.
+  The audit log then has `timeline.passages` with how many changed. A source whose
+  text cannot be had, or whose passage is no longer in it, waits for the next start;
+  reading that source again also settles it.
 
 # Cloudflare domain change gate
 

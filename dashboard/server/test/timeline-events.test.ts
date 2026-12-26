@@ -292,6 +292,16 @@ describe('reading a source', () => {
     expect(reading.namesMissing('Fed', 'Food is good')).toEqual(['Fed']);
   });
 
+  it('knows a name in full, by its initials and by the part that sets it apart', () => {
+    const said = (name: string, text: string) => reading.mentions(name)(text);
+    expect(['SVB failed on a Friday', 'silicon valley bank failed', 'the bank in Silicon Valley'].map((text) => said('Silicon Valley Bank', text))).toEqual([true, true, true]);
+    expect(['Kelp paused it', 'the DAO paused it', 'a bank run', 'kelpie'].map((text) => said('Kelp DAO', text))).toEqual([true, true, false, false]);
+    // Short forms need their capitals: Base is a chain, a base is not, and "us" is not the US.
+    expect([said('Base', 'We launched on Base'), said('Base', 'at the base of it'), said('US', 'they told us'), said('US', 'the US said'), said('C++ (Labs)', 'C++ (Labs) shipped')]).toEqual([true, false, false, true, true]);
+    // A word that many names have says nothing about which one is meant.
+    expect(['Vantage closed', 'another exchange closed'].map((text) => said('Vantage Exchange', text))).toEqual([true, false]);
+  });
+
   it('keeps the sentences about the event, not the whole passage', () => {
     const passage = 'We talked about fees for a while and nobody agreed on them. Late last week Harbor said that $93.5 million was gone. The vaults are closed and depositors are waiting for news about their money. Then we moved on to something else entirely, which was the weather in Lisbon and the food there. It was a long conversation, and it went on for another hour without a clear end to it.';
     const text = reading.excerpt(passage, ['late last week'], 'Harbor loses $93.5 million');
@@ -300,10 +310,24 @@ describe('reading a source', () => {
     // Without words that date it, the sentence that shares the most with the title.
     expect(reading.excerpt(passage, [], 'Depositors wait for news of their money')).toContain('depositors are waiting for news');
     expect(reading.excerpt('One sentence only', ['nowhere'], 'x')).toBe('One sentence only');
+    // A name counts, however short: "exchange" stands in both sentences, and FTX in the last.
+    const chain = 'A centralized exchange was the last thing the team wanted to depend on in those early days, and they said so to everybody who asked them about it at the time. For a year they wrote contracts in a rented room in Austin, with two desks and a kettle, and nobody outside had heard of them or of what they were doing there. Then came FTX, and after that every user wanted to hold their own keys.';
+    expect(reading.excerpt(chain, [], 'Crypto exchange FTX collapses')).not.toContain('FTX');
+    expect(reading.excerpt(chain, [], 'Crypto exchange FTX collapses', ['FTX'])).toContain('Then came FTX');
     // "Just" stands in the first sentence too, and inside "adjust", but only the last is about this.
     const talk = 'It is a lot older than just this one argument about the front end and who keeps the fees from it, and they will not adjust it for anyone in that group. The company got the same complaints for years on end from everyone who held the token, and nobody there ever gave them an answer that they liked, not in the forum and not on any of the calls they held about it. A vote on unification just passed at Quarry.';
     expect(reading.excerpt(talk, ['just'], 'Quarry holders pass the unification vote')).toMatch(/A vote on unification just passed at Quarry\.$/);
     expect(reading.excerpt(talk, ['just'], 'Quarry holders pass the unification vote')).not.toContain('front end');
+  });
+
+  it('reads a newsletter saved with the code of its web page as a reader sees it, and leaves every other text alone', () => {
+    const page = [
+      '# Weekly', '<div class="post"><p><span>Harbor said that $93 million was gone &amp; the vaults are closed.</span></p><ul><li><p><span>Quarry bought </span><a href="https://x.com/a?b=1&amp;c=2" rel="nofollow">a payments company</a><span> &#8212; its third.</span></p></li></ul>',
+      '<style>.post > p { color: red }</style><button aria-label="View"><svg width="20" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"></polyline></svg></button><time datetime="2026-09-29">Sep 29, 2026</time></div>'].join('\n\n');
+    expect(reading.partsOf(page).flat().map((block) => block.text)).toEqual(['Harbor said that $93 million was gone & the vaults are closed. Quarry bought a payments company — its third. Sep 29, 2026']);
+    // Signs that are not tags, and a character's code in a text without tags, stay as they are.
+    const talk = 'Fees were x < 5 and y > 3 for a while, he said "AT&amp;T" out loud, and <3 was the reply to it.';
+    expect(reading.partsOf(talk).flat().map((block) => block.text)).toEqual([talk]);
   });
 
   it('refuses a date its words do not give, and keeps the event', async () => {
@@ -551,6 +575,58 @@ describe('the date of an event', () => {
     expect(chosen([told({ date: '2026-08-03', precision: 'day', trust: 2 })], { date: '2026-05', precision: 'month' })).toEqual(['2026-08-03', 'said', [], '2026-05']);
     expect(chosen([told({ date: '2007', precision: 'year', trust: 3 })], { date: '2017-09', precision: 'month' })).toEqual(['2017-09', 'known', ['2007'], null]);
     expect(timeline.chooseDate([told({})])).toBeNull();
+  });
+});
+
+describe('passages kept by an earlier version', () => {
+  it('are chosen again from the same block, without the AI, and once', async () => {
+    await readAll('list');
+    const before = timeline.readRecords().get(ARTICLE)!;
+    const full = before.findings[0].quote;
+    expect(before.passages).toBe(reading.PASSAGES_VERSION);
+    // As the version before kept it: another sentence of the block, and no note of how it was chosen.
+    const block = reading.partsOf(TEXT[ARTICLE]).flat().find((item) => item.text.includes(full))!.text;
+    const other = block.slice(0, 40);
+    const { passages: _, ...older } = before;
+    timeline.saveRecord({ ...older, findings: [{ ...before.findings[0], quote: other }, ...before.findings.slice(1)] });
+    requests.length = 0;
+    const events = JSON.stringify(timeline.eventList().events);
+    expect(await reading.choosePassagesAgain()).toBe(1);
+    expect(timeline.readRecords().get(ARTICLE)).toEqual(before);
+    expect(await reading.choosePassagesAgain()).toBe(0);
+    expect(requests).toEqual([]);
+    expect(JSON.stringify(timeline.eventList().events)).toBe(events);
+  });
+
+  it('stay when the text they are from is not there any more, and when a run read the source meanwhile', async () => {
+    await readAll('list');
+    const before = timeline.readRecords().get(ARTICLE)!;
+    const { passages: _, ...older } = before;
+    timeline.saveRecord({ ...older, findings: [{ ...before.findings[0], quote: 'Words that stand nowhere in it.' }] });
+    const again = reading.choosePassagesAgain();
+    // Read again while the text was on its way.
+    timeline.saveRecord({ ...before, findings: before.findings.slice(0, 1) });
+    expect(await again).toBe(0);
+    expect(timeline.readRecords().get(ARTICLE)!.findings[0].quote).toBe(before.findings[0].quote);
+    timeline.saveRecord({ ...older, findings: [{ ...before.findings[0], quote: 'Words that stand nowhere in it.' }] });
+    expect(await reading.choosePassagesAgain()).toBe(0);
+    // Not marked as done, so the next start looks again.
+    expect(timeline.readRecords().get(ARTICLE)).toEqual({ ...older, findings: [{ ...before.findings[0], quote: 'Words that stand nowhere in it.' }] });
+  });
+
+  it('are chosen again shortly after the site starts', async () => {
+    await readAll('list');
+    const before = timeline.readRecords().get(ARTICLE)!;
+    const { passages: _, ...older } = before;
+    timeline.saveRecord(older);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    try {
+      jobs.startTimelineEventsWorker();
+      await vi.advanceTimersByTimeAsync(19_000);
+      expect(timeline.readRecords().get(ARTICLE)).toEqual(older);
+      await vi.advanceTimersByTimeAsync(1_000);
+    } finally { vi.useRealTimers(); }
+    await vi.waitFor(() => expect(timeline.readRecords().get(ARTICLE)).toEqual(before));
   });
 });
 

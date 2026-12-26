@@ -74,6 +74,8 @@ export type ReadRecord = {
   rules?: number;
   instruction?: string;
   written_with?: { via: 'openai' | 'hermes'; model: string | null; reasoning: string | null };
+  /** How the passages were chosen, so that those of an earlier way are chosen again (timeline-reading.ts). */
+  passages?: number;
   findings: Finding[];
 };
 export type StoredEvent = {

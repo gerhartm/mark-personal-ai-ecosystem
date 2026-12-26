@@ -11,7 +11,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { effectiveRoute, generate } from './ai-client.js';
-import { all, one } from './db.js';
+import { all, audit, one } from './db.js';
 import { RESEARCH_EVENT } from './editorial-store.js';
 import { checkDate, dateSpan, gapDays, newsDate, releaseSpan, type Precision, type Span } from './event-timing.js';
 import { sourceContent } from './ingestion.js';
@@ -37,6 +37,8 @@ export const READ_LIMITS = { partChars: 160_000, body: 1_000_000, quoteChars: 90
 export const mostEvents = (part: Block[]) => Math.min(30, 6 * Math.max(1, Math.ceil(part.reduce((sum, block) => sum + block.text.length, 0) / 24_000)));
 /** Goes up when the fixed rules below change enough that a source is worth reading again. */
 export const RULES_VERSION = 3;
+/** Goes up when `excerpt` chooses differently; the passages already kept are then chosen again, without the AI. */
+export const PASSAGES_VERSION = 2;
 export const READ_CALL = { maxTokens: 16_000, timeoutMs: 600_000 };
 export const FILE_LIMITS = { batch: 25, candidates: 6 };
 
@@ -52,8 +54,16 @@ export class UnusableAnswerError extends Error {}
 
 /** Research firms close each article with the same page of legal text, which has dates of its own (a filing, a quarter). */
 const FINE_PRINT = /\n[ \t]*(?:#{1,6}[ \t]*)?(?:\*\*)?Legal Disclosures?:?(?:\*\*)?[ \t]*\n[\s\S]*$/i;
-/** Text as it reads: link addresses and emphasis marks taken out, headings and line breaks kept. */
-const plainText = (text: string) => text.normalize('NFKC').replace(/!?\[([^\]]*)\]\((?:[^()\s]|\([^()\s]*\))*\)/g, '$1').replace(/\*+|__|`/g, '');
+const LINE_TAGS = 'p|div|li|ul|ol|br|hr|h[1-6]|tr|table|blockquote|figure|figcaption|section|article|aside|header|footer|main|nav|form|pre';
+const WORD_TAGS = 'a|abbr|b|button|circle|code|del|em|font|g|i|iframe|img|input|label|line|mark|path|picture|polygon|polyline|rect|s|small|source|span|strong|sub|sup|svg|tbody|td|th|thead|time|u|video';
+const PAGE_CODE = [/<(script|style)\b[^<>]*>[\s\S]*?<\/\1>/gi, new RegExp(`</?(?:${LINE_TAGS})(?:\\s[^<>]*)?/?>`, 'gi'), new RegExp(`</?(?:${WORD_TAGS})(?:\\s[^<>]*)?/?>`, 'gi')];
+const CHARACTERS: Record<string, string> = { amp: '&', nbsp: ' ', quot: '"', apos: "'", lt: '<', gt: '>', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', mdash: '—', ndash: '–', hellip: '…' };
+/** A newsletter can be saved with the code of its web page in the text. Text without any is left exactly as it is. */
+const withoutPageCode = (text: string) => !/<\/?[a-z]/i.test(text) ? text : text
+  .replace(PAGE_CODE[0], '').replace(PAGE_CODE[1], '\n').replace(PAGE_CODE[2], '')
+  .replace(/&(?:#(\d{2,6})|([a-z]{2,6}));/g, (whole, code, name) => (code ? String.fromCodePoint(Number(code)) : CHARACTERS[name] ?? whole));
+/** Text as it reads: page code, link addresses and emphasis marks taken out, headings and line breaks kept. */
+const plainText = (text: string) => withoutPageCode(text.normalize('NFKC')).replace(/!?\[([^\]]*)\]\((?:[^()\s]|\([^()\s]*\))*\)/g, '$1').replace(/\*+|__|`/g, '');
 /** For finding copied words again: case, quotation marks, dashes and spacing do not matter. */
 const comparable = (text: string) => text.normalize('NFKC').toLowerCase().replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
 
@@ -191,14 +201,27 @@ export function namesMissing(text: string, grounds: string) {
   });
 }
 
+/** Words that say nothing about which company or law a name means. */
+const GENERIC = new Set(['the', 'and', 'act', 'inc', 'labs', 'protocol', 'finance', 'foundation', 'bank', 'network', 'exchange', 'capital', 'group']);
+/** Whether a text names it: in full, by its initials ("SVB") or by the part that sets it apart ("Kelp" for Kelp DAO). A short form has to have its capitals. */
+export function mentions(name: string) {
+  const words = name.split(/\s+/).filter(Boolean);
+  const forms = [name, ...(words.length > 2 ? [words.map((word) => word[0]).join('').toUpperCase()] : []), ...words.filter((word) => word.length > 2 && !GENERIC.has(word.toLowerCase()))];
+  const patterns = [...new Set(forms)].map((form) => new RegExp(`(?<![\\p{L}\\p{N}])${form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, form.length <= 4 ? 'u' : 'iu'));
+  return (text: string) => patterns.some((pattern) => pattern.test(text));
+}
+
 /**
  * The sentences around the words that date an event, exactly as the passage
- * has them: long enough to follow, short enough to be about this event.
+ * has them: long enough to follow, short enough to be about this event. A name
+ * counts double: "FTX" is too short to be a word here, and the passage used to
+ * open on another sentence with "exchange" in it.
  */
-export function excerpt(passage: string, pieces: string[], title: string) {
+export function excerpt(passage: string, pieces: string[], title: string, names: string[] = []) {
   const sentences = passage.match(/[^.!?]+(?:[.!?]+(?=\s|$)|[.!?]+(?=\S)[^.!?]*)*[.!?]*\s*/g) ?? [passage];
   const wanted = wordSet(title);
-  const overlap = (sentence: string) => [...wordSet(sentence)].filter((word) => wanted.has(word)).length;
+  const named = names.map(mentions);
+  const overlap = (sentence: string) => [...wordSet(sentence)].filter((word) => wanted.has(word)).length + 2 * named.filter((mentioned) => mentioned(sentence)).length;
   const fullest = (among: number[]) => among.reduce((best, at) => (overlap(sentences[at]) > overlap(sentences[best]) ? at : best), among[0]);
   // "Just" or "now" can stand in any sentence: of those with the words, the one about this event, and one about it over one that only has the words.
   const dated = sentences.map((_, at) => at).filter((at) => pieces.some((piece) => new RegExp(`(?<![\\p{L}\\p{N}])${comparable(piece).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u').test(comparable(sentences[at]))));
@@ -263,10 +286,34 @@ export function checkRow(row: any, source: SourceToRead, part: Block[], support:
   return {
     finding: {
       title, what: what.length < 20 ? '' : what, category, weight: ([1, 2, 3].includes(Number(row?.weight)) ? Number(row.weight) : 2) as 1 | 2 | 3, names,
-      quote: excerpt(block.text, pieces, title), words: pieces,
+      quote: excerpt(block.text, pieces, title, names), words: pieces,
       ...(estimate ? { ...estimate, trust: 0 as const, news: true } : checked.date ? { date: checked.date, precision: checked.precision, trust: checked.trust } : { date: null, precision: null, trust: null }), known,
     },
   };
+}
+
+/**
+ * Chooses the passages of sources read before names counted (26 December 2026),
+ * from the same blocks the AI pointed to: 22 of the 38 sources that told of the
+ * collapse of FTX showed sentences without that name. Only the passage changes;
+ * what was found, and when it happened, stays. A source whose text cannot be had
+ * now, or has other words than when it was read, waits for the next start.
+ */
+export async function choosePassagesAgain() {
+  let changed = 0;
+  for (const { source_id: id } of [...readRecords().values()].filter((record) => record.from === 'ai' && record.passages !== PASSAGES_VERSION)) {
+    const body = await sourceContent(id, READ_LIMITS.body + 1).catch(() => '');
+    // The record as it is now: a run may have read the source again in the meantime.
+    const record = readRecords().get(id);
+    if (!body || !record || record.from !== 'ai' || record.passages === PASSAGES_VERSION) continue;
+    const blocks = partsOf(body).flat();
+    const from = record.findings.map((finding) => blocks.find((block) => block.text.includes(finding.quote.replace(/…$/, ''))));
+    const findings = record.findings.map((finding, at) => (from[at] ? { ...finding, quote: excerpt(from[at].text, finding.words, finding.title, finding.names) } : finding));
+    changed += findings.filter((finding, at) => finding.quote !== record.findings[at].quote).length;
+    saveRecord({ ...record, findings, ...(from.every(Boolean) ? { passages: PASSAGES_VERSION } : {}) });
+  }
+  if (changed) audit('site', 'timeline.passages', 'timeline.events', { changed });
+  return changed;
 }
 
 /* ------------------------------------------------------------------ *
@@ -345,7 +392,7 @@ export async function readSource(sourceId: string, now = Date.now()): Promise<Re
   const route = effectiveRoute(TIMELINE_TASK);
   const record: ReadRecord = {
     version: 1, source_id: sourceId, read_at: new Date(now).toISOString(), released_on: source.released_on, from: 'ai', parts: parts.length, failed_parts: 0, left_out: {}, corrected: {},
-    rules: RULES_VERSION, instruction: instructionMark(),
+    rules: RULES_VERSION, instruction: instructionMark(), passages: PASSAGES_VERSION,
     written_with: { via: route.via, model: route.via === 'openai' ? route.model ?? null : null, reasoning: route.reasoning ?? null }, findings: [],
   };
   for (const [index, part] of parts.entries()) {
@@ -450,7 +497,7 @@ const FILE_RULES = [
 
 /** loose: the date is only roughly known. near: it is one day, or about one. before: the first day a source told of it. */
 export type Entry = { id: string; findings: Located[]; names: Set<string>; words: Set<string>; span: Span | null; loose: boolean; near: boolean; before: string | null };
-const nameWords = (names: string[]) => new Set(names.flatMap((name) => name.toLowerCase().normalize('NFKC').match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((word) => !['the', 'and', 'act', 'inc', 'labs', 'protocol', 'finance', 'foundation', 'bank', 'network', 'exchange', 'capital', 'group'].includes(word)));
+const nameWords = (names: string[]) => new Set(names.flatMap((name) => name.toLowerCase().normalize('NFKC').match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((word) => !GENERIC.has(word)));
 
 export function entryOf(id: string, findings: Located[], asked?: StoredEvent['known']): Entry {
   const best = [...findings].filter((finding) => finding.date || finding.known).sort((a, b) => Number(Boolean(b.known)) - Number(Boolean(a.known)) || (b.trust ?? -2) - (a.trust ?? -2))[0];

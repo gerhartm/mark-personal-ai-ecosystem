@@ -3,7 +3,7 @@ import { effectiveRoute, estimateCost, taskTotals } from './ai-client.js';
 import { all, audit, one, run } from './db.js';
 import { eventViews, forgetTimelineEvents, isEarly, isShown, readRecords, timelineLive } from './timeline-events.js';
 import { comparingLeft, dateEvents, joinEvents, type Joined } from './timeline-joining.js';
-import { addImportedDates, fileFindings, importedDates, instructionMark, readSource, RULES_VERSION, TIMELINE_TASK, unfiledFindings, UnusableAnswerError } from './timeline-reading.js';
+import { addImportedDates, choosePassagesAgain, fileFindings, importedDates, instructionMark, readSource, RULES_VERSION, TIMELINE_TASK, unfiledFindings, UnusableAnswerError } from './timeline-reading.js';
 import { failureText, HermesUnavailableError } from './topic-organization.js';
 
 /**
@@ -290,6 +290,8 @@ export function startTimelineEventsWorker() {
   const current = job();
   if (current.status === 'running') save({ ...current, status: 'failed', progress: undefined, updated_at: stamp(), error: 'Reading for events was interrupted by a dashboard restart. What was read is kept; run it again to go on.' });
   forgetTimelineEvents();
+  // Once, for sources read by an earlier version; the site starts first.
+  setTimeout(() => void choosePassagesAgain().catch((error) => console.error('timeline passages:', error instanceof Error ? error.message : error)), 20_000).unref();
   let ticks = 0;
   timer = setInterval(() => {
     // Every minute, look for new sources.

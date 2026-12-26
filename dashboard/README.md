@@ -735,7 +735,16 @@ read once more, only for what happened.
   an event. Figures and names have to be in the source, allowing for numbers said
   in words and names a transcript misspells; an entry that fails a check is
   written once more and then left out. The legal page at the end of research
-  firms' articles is not read.
+  firms' articles is not read, nor the code of a web page that a newsletter was
+  saved with.
+- **The passage** an event shows is cut from the block the AI points to: the
+  sentences with the words that date it, those that share words with the headline,
+  and above all those that name what it is about. A name counts in full, by its
+  initials ("SVB") or by the part that sets it apart ("Kelp" for Kelp DAO); short
+  ones need their capitals, because a base is not Base. Each record keeps which way
+  of choosing it had. After that changes in the code, the site chooses the passages
+  it already has again, from the same blocks and without the AI, starting 20 seconds
+  after it starts.
 - **What to list** is Mark's to change: Control center, Timeline. The default asks
   for a handful of events an hour, one entry for one story with its details in
   the text, and passing mentions only of what the whole industry knows. It came
@@ -811,7 +820,7 @@ search looks through every year.
 
 `generation_meta` holds `timeline.read.<source_id>` (what one source says
 happened, with the release date, the rules and the instruction it was read with,
-and how often the AI had to correct an entry, by check) and `timeline.events.v1` (which
+how its passages were chosen, and how often the AI had to correct an entry, by check) and `timeline.events.v1` (which
 findings are one event, the date the AI gave when asked, whether the event was asked
 about and compared, and Mark's changes). `timeline.events.live` and
 `timeline.events.job` are in `app_settings`. No schema change, and no claim,

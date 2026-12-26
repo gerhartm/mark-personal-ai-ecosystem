@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { audit, db, one } from './db.js';
 import { aiRoutes, generate, routeLabel, routeNow, secondRoutes } from './ai-client.js';
 import { CREATORS, creatorMaterial, creatorWords } from './creator-material.js';
-import { runHermesAgent } from './hermes-client.js';
 import { getPageInstructions } from './prompt-controls.js';
 import { DATE_FIELDS, todayUtc } from './release-dates.js';
 import {
@@ -42,33 +41,6 @@ export interface WorkflowCitation {
   speaker?: string;
   locator?: string;
   when?: string;
-}
-
-export interface PrepPoint {
-  title: string;
-  body: string;
-  detail: string[];
-  counter: string;
-  citations: WorkflowCitation[];
-  sources: string[];
-  quotes: Array<{
-    quote: string;
-    speaker: string;
-    locator: string;
-    when: string;
-    read: string;
-  }>;
-  window: string;
-  tag: string | null;
-}
-
-export interface PrepBrief {
-  id: string;
-  revision: number;
-  overview: string;
-  suggested_tangents: string[];
-  points: PrepPoint[];
-  sources: EvidenceCard[];
 }
 
 /** One of the creator's lines a draft folded in: his exact words, the episode, and how the post used it. */
@@ -114,12 +86,6 @@ export interface CreatorDraft {
 }
 
 export type CreatorSide = 'main' | 'second';
-
-export interface PrepInput {
-  topic?: unknown;
-  lens?: unknown;
-  tangents?: unknown;
-}
 
 export interface CreatorInput {
   creator?: unknown;
@@ -168,7 +134,7 @@ export function selectEvidence(records: EvidenceRecord[], maximum = 18_000) {
 
 const evidencePayload = (records: EvidenceRecord[]) => records.map(record => JSON.stringify(record)).join('\n');
 
-export function saveWorkflowResult(kind: 'prep' | 'creator', result: PrepBrief | CreatorDraft, input: unknown) {
+export function saveWorkflowResult<T extends { id: string; revision: number }>(kind: 'prep' | 'creator', result: T, input: unknown) {
   db.prepare('INSERT INTO workflow_results(draft_id,revision,kind,response_json,input_json,created_at) VALUES (?,?,?,?,?,?)')
     .run(result.id, result.revision, kind, JSON.stringify(result), JSON.stringify(input), new Date().toISOString());
   return result;
@@ -230,7 +196,8 @@ function cleanCitation(value: any): WorkflowCitation {
   };
 }
 
-function saveWorkflowDraft(options: {
+/** Saves a draft, or a further revision of one. The structured result goes next to it with saveWorkflowResult. */
+export function saveWorkflowDraft(options: {
   template: StudioTemplate;
   focus: string;
   body: string;
@@ -238,11 +205,13 @@ function saveWorkflowDraft(options: {
   actor: string;
   evidenceCount: number;
   draftId?: string;
-  /** Who wrote revision 0: Hermes for Prep, the model on the route for the bots. */
+  /** Who wrote revision 0: the model on the route, or Hermes. */
   author?: string;
+  /** The caller has checked the evidence itself; Prep can build a draft on outside facts alone. */
+  checked?: boolean;
 }) {
   if (options.draftId) {
-    const revision = appendStudioRevision(options.draftId, options.body, options.actor);
+    const revision = appendStudioRevision(options.draftId, options.body, options.actor, options.checked);
     return { id: options.draftId, revision: revision.revision };
   }
   const id = `draft_${randomUUID()}`;
@@ -265,155 +234,6 @@ function saveWorkflowDraft(options: {
     });
   })();
   return { id, revision: 0 };
-}
-
-function prepInput(value: PrepInput) {
-  const topic = trim(value?.topic, 500);
-  if (topic.length < 3) throw new StudioInputError('invalid_focus', 'Enter a specific question or topic.');
-  const lens = Number(value?.lens ?? 3);
-  if (!Number.isInteger(lens) || lens < 1 || lens > 5) {
-    throw new StudioInputError('invalid_lens', 'Lens must be between 1 and 5.');
-  }
-  const tangents = Array.isArray(value?.tangents)
-    ? [...new Set(value.tangents.map((item) => trim(item, 80)).filter(Boolean))].slice(0, 6)
-    : [];
-  return { topic, lens, tangents, pointCount: lens + 2 };
-}
-
-type RawPrep = {
-  overview?: unknown;
-  suggested_tangents?: unknown;
-  points?: unknown;
-};
-
-export function prepIssues(raw: RawPrep, records: EvidenceRecord[], pointCount: number) {
-  const issues: string[] = [];
-  const overview = trim(raw?.overview, 1_000);
-  if (overview.length < 80 || overview.length > 800) issues.push('Overview must be a clear 2 to 4 sentence synthesis.');
-  if (markdownToken.test(overview)) issues.push('Overview must be plain text without raw Markdown markers.');
-  if (!Array.isArray(raw?.suggested_tangents) || raw.suggested_tangents.length < 2 || raw.suggested_tangents.length > 6) {
-    issues.push('Return 2 to 6 useful tangential subjects.');
-  }
-  const points = Array.isArray(raw?.points) ? raw.points : [];
-  if (points.length !== pointCount) issues.push(`Return exactly ${pointCount} supporting points for this lens.`);
-  const recordsById = evidenceMap(records);
-  points.forEach((item: any, index) => {
-    const label = `Point ${index + 1}`;
-    if (trim(item?.title, 180).length < 5) issues.push(`${label} needs a useful title.`);
-    const body = trim(item?.body, 900);
-    if (body.length < 50 || body.length > 700) issues.push(`${label} needs a concise, readable explanation.`);
-    if (markdownToken.test(body)) issues.push(`${label} must not contain raw Markdown markers.`);
-    if (!Array.isArray(item?.detail) || item.detail.length < 1 || item.detail.length > 3) issues.push(`${label} needs 1 to 3 detail paragraphs.`);
-    if (trim(item?.counter, 600).length < 20) issues.push(`${label} needs a concrete weakness or counterargument.`);
-    issues.push(...citationIssues(item?.citations, recordsById, label));
-  });
-  return issues;
-}
-
-function prepBody(overview: string, points: PrepPoint[]) {
-  return [
-    '## Overview',
-    overview,
-    ...points.flatMap((point) => [
-      `## ${point.title}`,
-      point.body,
-      ...point.detail,
-      `Where it is weak: ${point.counter}`,
-      `Evidence: ${point.sources.map((id) => `[${id}]`).join(' ')}`,
-    ]),
-  ].join('\n\n');
-}
-
-export async function generatePrepBrief(value: PrepInput, actor: string): Promise<PrepBrief> {
-  const input = prepInput(value);
-  const focus = [input.topic, input.tangents.length ? `Tangential subjects: ${input.tangents.join(', ')}` : ''].filter(Boolean).join('. ');
-  const context = await buildStudioContext({
-    template_type: 'speaking_prep',
-    focus,
-    writing_lens: 'mark',
-    source_ids: [],
-  });
-  const records = selectEvidence(context.evidenceRecords as EvidenceRecord[]);
-  const prompt = [
-    '/crypto-intelligence /humanized-content',
-    'Build a speaking preparation brief for Mark from the supplied corpus evidence only.',
-    `Question or topic: ${input.topic}`,
-    `Lens: ${input.lens} of 5. Return exactly ${input.pointCount} supporting points.`,
-    input.tangents.length ? `Include these selected tangents only when evidence supports them: ${input.tangents.join(', ')}.` : '',
-    `MARK'S PAGE INSTRUCTIONS\n${getPageInstructions('prep')}`,
-    'Writing rules: lead with the answer, use plain language, explain the mechanism, keep every paragraph focused, and make the result easy to speak from. Do not dump disconnected statistics. Do not invent facts, quotations, consensus, or certainty.',
-    `Dates: today is ${todayUtc()}. ${DATE_FIELDS} Say when something older than about three months was said, and never present it as current.`,
-    'Evidence rules: every point must cite at least one exact ID below. A quote is optional, but if used it must be an exact substring of that evidence record. Each citation needs one plain sentence explaining how the source supports the point.',
-    `Return only valid JSON with this shape: {"overview":"2 to 4 sentence synthesis","suggested_tangents":["subject"],"points":[{"title":"clear claim","body":"short explanation","detail":["deeper paragraph"],"counter":"where the point is weak or uncertain","tag":null,"citations":[{"id":"exact evidence ID","quote":null,"speaker":"source speaker if known","locator":"timestamp or section if known","when":"source date if known","inference":"how this evidence supports the point"}]}]}. Do not wrap JSON in Markdown.`,
-    `CORPUS EVIDENCE\n${evidencePayload(records)}`,
-  ].filter(Boolean).join('\n\n');
-
-  const generate = (text: string) => runHermesAgent(text, {
-    title: 'Structured speaking preparation',
-    reasoningEffort: 'low',
-    timeoutMs: 180_000,
-  });
-  let rawText = (await generate(prompt)).text;
-  let raw = parseHermesJson<RawPrep>(rawText);
-  let issues = prepIssues(raw, records, input.pointCount);
-  if (issues.length) {
-    rawText = (await generate([
-      prompt,
-      'Correct the previous JSON once. Keep valid content, fix every issue below, and return only the corrected JSON.',
-      issues.map((issue) => `* ${issue}`).join('\n'),
-      `PREVIOUS JSON\n${rawText}`,
-    ].join('\n\n'))).text;
-    raw = parseHermesJson<RawPrep>(rawText);
-    issues = prepIssues(raw, records, input.pointCount);
-  }
-  if (issues.length) {
-    throw new StudioInputError('format_validation_failed', 'Hermes could not produce a clear, fully sourced preparation brief, so it was not saved.', 503);
-  }
-
-  const points: PrepPoint[] = (raw.points as any[]).map((item) => {
-    const citations: WorkflowCitation[] = item.citations.map(cleanCitation);
-    const cards = new Map<string, EvidenceCard | null>(citations.map((citation) => [citation.id, sourceCard(citation.id)]));
-    const dated = [...new Set(citations.map((citation) => cards.get(citation.id)?.when ?? '').filter(Boolean))].sort();
-    return {
-      title: trim(item.title, 180),
-      body: trim(item.body, 700),
-      detail: item.detail.map((paragraph: unknown) => trim(paragraph, 1_000)).filter(Boolean).slice(0, 3),
-      counter: trim(item.counter, 600),
-      citations,
-      sources: [...new Set<string>(citations.map((citation) => citation.id))],
-      quotes: citations.filter((citation) => citation.quote).map((citation) => ({
-        quote: citation.quote as string,
-        speaker: citation.speaker || cards.get(citation.id)?.who || 'Stored source',
-        locator: citation.locator || '',
-        when: cards.get(citation.id)?.when || '',
-        read: citation.inference,
-      })),
-      window: dated.length > 1 ? `${dated[0]} to ${dated[dated.length - 1]}` : dated[0] ?? 'Stored corpus',
-      tag: item.tag == null ? null : trim(item.tag, 80),
-    };
-  });
-  const overview = trim(raw.overview, 800);
-  const usedIds = [...new Set(points.flatMap((point) => point.sources))];
-  const sources = usedIds.map(sourceCard).filter((card): card is EvidenceCard => Boolean(card));
-  return db.transaction(() => {
-  const saved = saveWorkflowDraft({
-    template: 'speaking_prep',
-    focus,
-    body: prepBody(overview, points),
-    lens: 'mark',
-    actor,
-    evidenceCount: records.length,
-  });
-  const result: PrepBrief = {
-    ...saved,
-    overview,
-    suggested_tangents: (raw.suggested_tangents as unknown[]).map((item) => trim(item, 80)).filter(Boolean).slice(0, 6),
-    points,
-    sources,
-  };
-  saveWorkflowResult('prep', result, input);
-  return result;
-  })();
 }
 
 /** A side-by-side pair key as the bot page makes it (a UUID); anything else is ignored. */

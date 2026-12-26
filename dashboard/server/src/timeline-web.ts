@@ -128,6 +128,16 @@ function address(value: string) {
   } catch { return null; }
 }
 
+/** The page an answer names, when the search really returned it; `page` is its address without what may differ between links to it. */
+export function pageAmong(answer: { page?: unknown; title?: unknown }, pages: WebPage[]) {
+  const named = address(/https?:\/\/[^\s"'<>)\]]+/i.exec(String(answer.page ?? ''))?.[0] ?? '');
+  const known = pages.flatMap((page) => { const at = address(page.url); return at ? [{ ...page, at }] : []; });
+  const page = named && (known.find(({ at }) => at.page === named.page && at.query === named.query) ?? known.find(({ at }) => at.page === named.page && at.page.includes('/')));
+  if (!page) return null;
+  const title = String(page.title ?? answer.title ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim().slice(0, 160);
+  return { url: page.at.url, page: page.at.page, title: title || page.at.page.split('/')[0] };
+}
+
 /** Why an answer gives no date: the AI found nothing certain; its answer cannot be read; it is no date, or one after a source had told of the event; or the page is not one it found, or is the source itself. */
 export type NoDate = 'nothing' | 'unreadable' | 'not_a_date' | 'too_late' | 'no_page' | 'own_source';
 /** Takes a date only with a page the search returned, and not from after the event was told of. */
@@ -141,13 +151,10 @@ export function checkFound(answer: any, pages: WebPage[], limits: { told: string
   // A day's room for the hours between where it happened and where it was told.
   const latest = limits.told && addDays(limits.told, 1) < limits.today ? addDays(limits.told, 1) : limits.today;
   if (span[0] > latest) return 'too_late';
-  const named = address(/https?:\/\/[^\s"'<>)\]]+/i.exec(String(answer.page ?? ''))?.[0] ?? '');
-  const known = pages.flatMap((page) => { const at = address(page.url); return at ? [{ ...page, at }] : []; });
-  const page = named && (known.find(({ at }) => at.page === named.page && at.query === named.query) ?? known.find(({ at }) => at.page === named.page && at.page.includes('/')));
+  const page = pageAmong(answer, pages);
   if (!page) return 'no_page';
-  if (limits.sources.some((source) => source && address(source)?.page === page.at.page)) return 'own_source';
-  const title = String(page.title ?? answer.title ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim().slice(0, 160);
-  return { date, precision, url: page.at.url, title: title || page.at.page.split('/')[0] };
+  if (limits.sources.some((source) => source && address(source)?.page === page.page)) return 'own_source';
+  return { date, precision, url: page.url, title: page.title };
 }
 
 const pause = (ms: number) => (ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve());

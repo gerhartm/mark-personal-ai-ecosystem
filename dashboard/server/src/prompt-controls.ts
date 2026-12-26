@@ -1,9 +1,10 @@
 import { all, audit, db, one } from './db.js';
+import { DEFAULT_PREP_INSTRUCTION, DEFAULT_PREP_TONES, missingEntries } from './prep-settings.js';
 import { DEFAULT_TIMELINE_INSTRUCTION } from './timeline-events.js';
 import { DEFAULT_ANALYSIS_INSTRUCTION } from './topic-analysis.js';
 import { DEFAULT_TOPICS_INSTRUCTION, groupWaitingClaims, previewTopicsV2, rebuildTopicsV2, type Progress } from './topic-organization.js';
 
-export const PROMPT_PAGE_IDS = ['topics', 'analysis', 'timeline', 'prep', 'haseeb', 'tarun'] as const;
+export const PROMPT_PAGE_IDS = ['topics', 'analysis', 'timeline', 'prep', 'prep_tones', 'haseeb', 'tarun'] as const;
 export type PromptPageId = (typeof PROMPT_PAGE_IDS)[number];
 
 type PromptDefinition = {
@@ -39,9 +40,16 @@ const DEFINITIONS: PromptDefinition[] = [
   {
     id: 'prep',
     label: 'Prep',
-    purpose: 'Controls how Hermes turns selected evidence into a speaking preparation brief.',
-    application: 'Saved changes apply to the next brief Mark generates.',
-    instructions: 'Lead with a concise answer to the exact question. Build a speakable thesis, explain the mechanism, and support it with distinct points rather than disconnected statistics. Include useful counterarguments and uncertainty. Keep every claim narrow enough to trace to the cited evidence.',
+    purpose: 'Your voice, the four hook versions, and the rules for every draft and every set of talking points on the Prep page.',
+    application: 'Saved changes apply to the next draft or set of talking points. The site always checks lengths, openers, figures and names against the evidence, whatever is written here.',
+    instructions: DEFAULT_PREP_INSTRUCTION,
+  },
+  {
+    id: 'prep_tones',
+    label: 'Prep tones and goals',
+    purpose: 'What each tone and each goal on the Prep page asks for. Only the ones you pick are sent.',
+    application: 'Saved changes apply to the next draft. Keep each name at the start of its own line with a colon, such as "Spicy:".',
+    instructions: DEFAULT_PREP_TONES,
   },
   {
     id: 'haseeb',
@@ -138,6 +146,9 @@ function validateInstructions(pageId: string, value: unknown) {
   if (instructions.length > MAX_LENGTH) {
     throw new PromptControlError('instructions_too_long', `Keep the instruction under ${MAX_LENGTH} characters.`);
   }
+  // Prep looks each tone and goal up by its name, so one without text would silently fall back to the default.
+  const missing = pageId === 'prep_tones' ? missingEntries(instructions) : [];
+  if (missing.length) throw new PromptControlError('entries_missing', `Keep every name at the start of its own line, followed by a colon and what it asks for. Missing: ${missing.join(', ')}.`);
   return instructions;
 }
 

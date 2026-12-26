@@ -419,7 +419,8 @@ export async function createStudioDraft(value: StudioDraftInput, actor: string) 
   return { id, body, citations, revision: 0, writing_lens: context.writingLens };
 }
 
-export function appendStudioRevision(id: string, bodyValue: unknown, actor: string) {
+/** checked: the caller has checked the evidence itself, so a text without a claim's id is not refused. */
+export function appendStudioRevision(id: string, bodyValue: unknown, actor: string, checked = false) {
   const body = String(bodyValue ?? '').trim();
   if (!body || body.length > 40_000) {
     throw new StudioInputError('invalid_draft', 'Draft text must be between 1 and 40,000 characters.');
@@ -428,7 +429,7 @@ export function appendStudioRevision(id: string, bodyValue: unknown, actor: stri
   if (!draft) {
     throw new StudioInputError('not_found', 'Draft not found.', 404);
   }
-  const citations = draft.origin === 'ingested'
+  const citations = draft.origin === 'ingested' && !checked
     ? validateStudioCitations(body)
     : resolveStudioCitations(body);
   const createdAt = new Date().toISOString();

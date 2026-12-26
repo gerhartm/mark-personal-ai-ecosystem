@@ -47,6 +47,8 @@ beforeAll(async () => {
       if (call.body?.text?.format?.type === 'json_object' && !/json/i.test(String(call.body.input))) {
         return reply(400, { error: { type: 'invalid_request_error', code: null, param: 'input', message: "Response input messages must contain the word 'json' in some form to use 'text.format' of type 'json_object'." } });
       }
+      // Nor does it search the web in JSON mode.
+      if (call.body?.tools && call.body?.text?.format?.type === 'json_object') return reply(400, { error: { type: 'invalid_request_error', code: null, param: 'text.format', message: 'Web Search cannot be used with JSON mode.' } });
       const created = openai.create?.(call.body) ?? { status: 200, body: { id: 'resp_1', status: 'queued' } };
       if (created.body instanceof Error) throw created.body;
       return reply(created.status, created.body);
@@ -159,6 +161,51 @@ describe('the direct OpenAI route', () => {
     const error = await ai.generateWithOpenAI('x', { instructions: [], model: 'gpt-6-astra', reasoning: 'high', timeoutMs: 5 }).catch((caught) => caught);
     expect(organization.classifyHermesFailure(error)).toBe('timeout');
     expect(openai.calls.some((call) => call.path === '/responses/resp_1/cancel')).toBe(true);
+  });
+
+  it('searches the web for a job that looks things up, and says which pages it found', async () => {
+    openai.create = () => ({ status: 200, body: {
+      id: 'resp_1', status: 'completed', usage: { input_tokens: 9_000, output_tokens: 1_000, output_tokens_details: { reasoning_tokens: 600 } },
+      output: [
+        { type: 'web_search_call', status: 'completed', action: { type: 'search', queries: ['Harbor hack'], sources: [{ type: 'url', url: 'https://news.test/harbor?utm_source=openai' }, { type: 'url', url: 'https://harbor.test/blog' }, { type: 'api', name: 'oai-finance' }] } },
+        { type: 'web_search_call', status: 'completed', action: { type: 'open_page', url: 'https://harbor.test/post-mortem' } },
+        { type: 'web_search_call', status: 'completed', action: { type: 'search', sources: [{ type: 'url', url: 'https://harbor.test/blog' }, { type: 'url', url: 'javascript:alert(1)' }] } },
+        { type: 'message', content: [{ type: 'output_text', text: '{"date":"2026-09-24"}', annotations: [{ type: 'url_citation', url: 'https://harbor.test/blog', title: 'What happened' }, { type: 'file_citation', file_id: 'f' }] }] },
+      ],
+    } });
+    const answer = await ai.searchWeb('EVENT\n{"title":"Harbor is hacked"}', { task: 'crypto_dates', instructions: ['Search.', 'Return JSON.'], most: 8 });
+    expect(answer).toEqual({ text: '{"date":"2026-09-24"}', pages: [{ url: 'https://news.test/harbor?utm_source=openai' }, { url: 'https://harbor.test/blog', title: 'What happened' }, { url: 'https://harbor.test/post-mortem' }] });
+    // The question goes as it is, without JSON mode. It is waited for and not stored, so there is nothing to check back on or to delete.
+    expect(openai.calls[0].body).toEqual({
+      model: 'gpt-6.2-sol', instructions: 'Search.\n\nReturn JSON.', input: 'EVENT\n{"title":"Harbor is hacked"}', reasoning: { effort: 'medium' },
+      tools: [{ type: 'web_search', search_context_size: 'low' }], max_tool_calls: 8, include: ['web_search_call.action.sources'], store: false,
+    });
+    await new Promise((done) => setTimeout(done, 5));
+    expect(openai.calls).toHaveLength(1);
+    // Two searches; the page it opened costs nothing more.
+    const job = ai.aiConnection().jobs.find((item) => item.task === 'crypto_dates')!;
+    expect(job).toMatchObject({ web: true, week: { calls: 1, searches: 2, input: 9_000 } });
+    expect(ai.taskTotals('crypto_dates')).toEqual({ calls: 1, input: 9_000, output: 1_000, searches: 2 });
+    expect(ai.estimateCost('gpt-6.2-sol', { input: 9_000, output: 1_000, searches: 2 })).toBeCloseTo(0.048);
+    expect(ai.aiConnection().jobs.find((item) => item.task === 'crypto_ask')).not.toHaveProperty('web');
+  });
+
+  it('checks the web search with a real one, and never sends it through Hermes', async () => {
+    const found = (sources: unknown[]) => ({ id: 'resp_1', status: 'completed', output: [{ type: 'web_search_call', action: { type: 'search', sources } }, { type: 'message', content: [{ type: 'output_text', text: 'Found it.\n{"ok": true}' }] }] });
+    openai.create = () => ({ status: 200, body: found([{ type: 'url', url: 'https://www.sec.gov/' }]) });
+    expect(await ai.testAiRoute('crypto_dates')).toMatchObject({ ok: true, via: 'openai', model: 'gpt-6.2-sol' });
+    // An answer without a page was not looked up.
+    openai.create = () => ({ status: 200, body: found([]) });
+    expect(await ai.testAiRoute('crypto_dates')).toMatchObject({ ok: false });
+    // A search that takes too long is over the time limit, not a lost connection that would be tried again.
+    openai.create = () => ({ status: 200, body: Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' }) });
+    expect(organization.classifyHermesFailure(await ai.searchWeb('x', { task: 'crypto_dates', instructions: [], most: 1 }).catch((error) => error))).toBe('timeout');
+    expect(() => ai.saveAiRoutes('mark', { crypto_dates: { via: 'hermes', model: 'gpt-6.2-sol', reasoning: 'medium' } })).toThrow('only works with OpenAI direct');
+    delete process.env.OPENAI_API_KEY;
+    try {
+      await expect(ai.searchWeb('x', { task: 'crypto_dates', instructions: [], most: 1 })).rejects.toThrow('No OpenAI key');
+    } finally { process.env.OPENAI_API_KEY = KEY; }
+    expect(hermes.calls).toBe(0);
   });
 
   it('checks a waiting Ask answer every second, and backs off to the normal pace after a failed check', () => {

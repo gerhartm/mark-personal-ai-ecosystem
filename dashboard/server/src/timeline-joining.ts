@@ -37,7 +37,7 @@ type Found = ReturnType<typeof locatedFindings>;
 function itemOf(event: StoredEvent | undefined, found: Found): Item[] {
   const findings = event?.findings.flatMap((ref) => found.get(ref) ?? []) ?? [];
   const view = event && eventView(event, findings);
-  return event && view && !view.hidden ? [{ event, view, entry: entryOf(event.id, findings, event.known) }] : [];
+  return event && view && !view.hidden ? [{ event, view, entry: entryOf(event.id, findings, event) }] : [];
 }
 function items(found = locatedFindings()): Item[] {
   return eventList().events.flatMap((event) => itemOf(event, found));
@@ -81,7 +81,7 @@ const DATE_RULES = [
 
 /** Events still to ask about: without a day that a source names or the AI already knows, unless Mark dated them. */
 const undatedItems = (list = items()) => list.filter(({ event, view }) => !event.asked && !view.imported && view.when?.by !== 'mark'
-  && !(view.when?.by === 'known' && view.when.precision === 'day') && !(view.when?.by === 'said' && view.when.precision === 'day' && (view.when.from?.trust ?? 0) >= 2));
+  && view.when?.by !== 'web' && !(view.when?.by === 'known' && view.when.precision === 'day') && !(view.when?.by === 'said' && view.when.precision === 'day' && (view.when.from?.trust ?? 0) >= 2));
 
 /** Asks once for the date of each event whose sources leave it open. Returns how many got one. */
 export async function dateEvents(step: Step = () => true) {
@@ -178,7 +178,7 @@ export function requestsFor(pairs: Pair[], size = JOIN_LIMITS.entries): string[]
 }
 
 /** A day that is certain enough to keep two events apart. */
-const firmDay = ({ when }: EventView) => (when && when.precision === 'day' && (when.by === 'mark' || when.by === 'known' || (when.by === 'said' && (when.from?.trust ?? 0) >= 2)) ? when : null);
+const firmDay = ({ when }: EventView) => (when && when.precision === 'day' && (when.by === 'mark' || when.by === 'web' || when.by === 'known' || (when.by === 'said' && (when.from?.trust ?? 0) >= 2)) ? when : null);
 function canJoin(one: Item, two: Item) {
   if (one.event.apart?.includes(two.event.id) || two.event.apart?.includes(one.event.id)) return false;
   const [a, b] = [firmDay(one.view), firmDay(two.view)];

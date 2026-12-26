@@ -34,6 +34,8 @@ The Crypto dashboard now follows Mark's accepted evidence-first Lovable informat
 
 **Timeline events, 23 December 2026 (approved by Mark).** The Crypto site can read each source once more for what happened, on its own OpenAI key and the route in its AI connection (`crypto_timeline`, `gpt-6.2-sol`), and build the Timeline from that. The Timeline keeps the imported dates until Mark switches it over, and can go back. No schema change and no new outside connection. Details: dashboard README, "Timeline events".
 
+**Dates from the web, 26 December 2026 (approved by Mark).** For events the AI knows no date of, the Crypto site can search the web through OpenAI's web search, on the same key (`crypto_dates`, `gpt-6.2-sol`), and links the page that shows the day. The server itself still connects only to OpenAI; the searches are made there. What is sent comes only from sources a guest may read, never from Mark's own notes. It starts when Mark starts it in Control center, then also covers the events of new sources, at most 30 a day, until he turns that off. About 4 to 8 cents an event. No schema change. Details: dashboard README, "Timeline events" and "AI connection".
+
 ## Documents
 
 - [Build log](./BUILD-LOG.md) — chronological record of every change made so far.

@@ -77,8 +77,9 @@ import {
 } from './reextraction.js';
 import { FeedError, feedOverview, reconcileFeed, saveFeedSettings, setSkipped, startFeedWorker, startSend, tickOnSite } from './transcript-feed.js';
 import { queueTimelineRead, READ_LIST_LIMIT, startTimelineEventsWorker, stopTimelineRead, timelineEventsStatus, timelineJobBusy } from './timeline-events-job.js';
-import { editEvent, joinWith, nameAfter, setTimelineLive, takeApart, TimelineEventError } from './timeline-events.js';
+import { dropWebDate, editEvent, joinWith, nameAfter, setTimelineLive, takeApart, TimelineEventError } from './timeline-events.js';
 import { lookAlikes } from './timeline-joining.js';
+import { canLookUp, setWebAuto, webReady, WEB_GROUPS } from './timeline-web.js';
 import { LIST_LIMIT, queueTopicAnalysis, startTopicAnalysisWorker, stopTopicAnalysis, topicAnalysisBusy, topicAnalysisStatus } from './topic-analysis-job.js';
 import { pageModels, TopicAnalysisError, useKeptAnalysis } from './topic-analysis.js';
 import { ReleaseDateError, setReleaseDate, setReleaseDates } from './release-dates.js';
@@ -857,10 +858,17 @@ app.post('/api/topics/:tag/analysis/use-kept', async (req, reply) => {
 });
 /* What happened, found in the sources (timeline-events.ts): reading, putting it on the Timeline, and Mark's changes to an event. */
 app.get('/api/prompt-controls/timeline/events', async () => timelineEventsStatus());
+const NO_WEB = { error: 'web_unavailable', message: 'Searching the web needs the OpenAI key on the server. See AI connection in Control center.' };
 app.post('/api/prompt-controls/timeline/read', async (req, reply) => {
   const actor = requestActor(req);
-  const body = (req.body ?? {}) as { mode?: unknown; sources?: unknown };
-  if (body.mode !== 'all' && body.mode !== 'list' && body.mode !== 'compare') return reply.code(400).send({ error: 'invalid_mode', message: 'Choose all, list or compare.' });
+  const body = (req.body ?? {}) as { mode?: unknown; sources?: unknown; group?: unknown; limit?: unknown };
+  if (body.mode !== 'all' && body.mode !== 'list' && body.mode !== 'compare' && body.mode !== 'web') return reply.code(400).send({ error: 'invalid_mode', message: 'Choose all, list, compare or web.' });
+  const group = WEB_GROUPS.find((name) => name === body.group);
+  const limit = body.limit === undefined ? undefined : Number(body.limit);
+  if (body.mode === 'web') {
+    if (!group || (limit !== undefined && !(Number.isInteger(limit) && limit > 0))) return reply.code(400).send({ error: 'invalid_group', message: `Say which events to look up: ${WEB_GROUPS.join(', ')}.` });
+    if (!webReady()) return reply.code(409).send(NO_WEB);
+  }
   const named = body.mode === 'list' && Array.isArray(body.sources) ? [...new Set(body.sources.map(String))] : [];
   if (body.mode === 'list') {
     if (!named.length || named.length > READ_LIST_LIMIT) return reply.code(400).send({ error: 'invalid_sources', message: `Name 1 to ${READ_LIST_LIMIT} sources to read.` });
@@ -870,11 +878,18 @@ app.post('/api/prompt-controls/timeline/read', async (req, reply) => {
   const remote = String(req.headers['cf-connecting-ip'] ?? req.ip);
   if (isStudioRateLimited(`${actor}:${remote}`)) return reply.code(429).send({ error: 'rate_limited', message: 'Please wait before starting again.' });
   if (timelineJobBusy()) return reply.code(409).send({ error: 'timeline_running', message: 'Sources are being read already. Wait for that to finish, or stop it.' });
-  queueTimelineRead(actor, body.mode, body.mode === 'list' ? named : undefined);
+  queueTimelineRead(actor, body.mode, body.mode === 'list' ? named : undefined, body.mode === 'web' ? { group: group!, ...(limit ? { limit } : {}) } : undefined);
   return reply.code(202).send(timelineEventsStatus());
 });
 app.post('/api/prompt-controls/timeline/stop', async (req) => {
   stopTimelineRead(requestActor(req));
+  return timelineEventsStatus();
+});
+// Whether the site looks up the events of new sources on the web by itself.
+app.post('/api/prompt-controls/timeline/web', async (req, reply) => {
+  const on = (req.body as { on?: unknown } | undefined)?.on;
+  if (typeof on !== 'boolean') return reply.code(400).send({ error: 'invalid_choice', message: 'Say whether new events should be looked up on the web.' });
+  setWebAuto(requestActor(req), on);
   return timelineEventsStatus();
 });
 app.post('/api/prompt-controls/timeline/live', async (req, reply) => {
@@ -885,14 +900,25 @@ app.post('/api/prompt-controls/timeline/live', async (req, reply) => {
   forgetGuestView();
   return timelineEventsStatus();
 });
+// Searches the web for the day of one event.
+app.post('/api/timeline/:id/lookup', async (req, reply) => {
+  const [actor, id] = [requestActor(req), (req.params as { id: string }).id];
+  if (!canLookUp(id)) return reply.code(404).send({ error: 'not_found', message: 'Only your own material tells of this event, or it is no longer on the Timeline, so it is not searched for.' });
+  if (!webReady()) return reply.code(409).send(NO_WEB);
+  const remote = String(req.headers['cf-connecting-ip'] ?? req.ip);
+  if (isStudioRateLimited(`${actor}:${remote}`)) return reply.code(429).send({ error: 'rate_limited', message: 'Please wait before starting again.' });
+  if (timelineJobBusy()) return reply.code(409).send({ error: 'timeline_running', message: 'The Timeline is being worked on already. Try again when that is finished.' });
+  queueTimelineRead(actor, 'web', undefined, { id });
+  return reply.code(202).send({ queued: true });
+});
 app.get('/api/timeline/:id/alike', async (req) => ({ events: lookAlikes((req.params as { id: string }).id) }));
 app.patch('/api/timeline/:id', async (req, reply) => {
   const [actor, id] = [requestActor(req), (req.params as { id: string }).id];
-  const body = (req.body ?? {}) as { date?: unknown; hidden?: unknown; apart?: unknown; same_as?: unknown; lead?: unknown };
+  const body = (req.body ?? {}) as { date?: unknown; hidden?: unknown; apart?: unknown; same_as?: unknown; lead?: unknown; web?: unknown };
   try {
-    // One of: take an account out, make another entry part of this one, name it after one of its accounts, or set its date or whether it shows.
+    // One of: take an account out, make another entry part of this one, name it after one of its accounts, leave out its date from the web, or set its date or whether it shows.
     const event = body.apart !== undefined ? takeApart(actor, id, String(body.apart)) : body.same_as !== undefined ? joinWith(actor, id, String(body.same_as))
-      : body.lead !== undefined ? nameAfter(actor, id, String(body.lead)) : editEvent(actor, id, body);
+      : body.lead !== undefined ? nameAfter(actor, id, String(body.lead)) : body.web === null ? dropWebDate(actor, id) : editEvent(actor, id, body);
     forgetGuestView();
     return event;
   } catch (error) {
@@ -980,7 +1006,7 @@ app.get('/api/timeline/:id/dossier', async (req, reply) => {
   const id = (req.params as { id: string }).id;
   const dossier = t.timelineDossier(id);
   // A duplicate opens the event it repeats, so the note follows the event shown.
-  return dossier ? { ...dossier, spelling: spellingFor(dossier.event?.id ?? id) } : reply.code(404).send({ error: 'not_found' });
+  return dossier ? { ...dossier, spelling: spellingFor(dossier.event?.id ?? id), ...(dossier.found ? { can_search: webReady() && canLookUp(id) } : {}) } : reply.code(404).send({ error: 'not_found' });
 });
 
 app.get('/api/graph', async (req) => {

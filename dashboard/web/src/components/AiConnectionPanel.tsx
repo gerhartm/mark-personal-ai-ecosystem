@@ -12,7 +12,9 @@ type Job = {
   /** Only on jobs that can write on a second model, side by side with the first: null when it is off. */
   second?: Route | null;
   effective: 'openai' | 'hermes';
-  week: { calls: number; failures: number; input: number; output: number; reasoning: number; seconds: number };
+  /** It searches the web, which only OpenAI direct does for it. */
+  web?: boolean;
+  week: { calls: number; failures: number; input: number; output: number; reasoning: number; seconds: number; searches?: number };
   last: { at: string; ok: boolean; via: string; model?: string; seconds: number; error?: string } | null;
 };
 type Connection = { key: boolean; models: string[]; reasoning: string[]; jobs: Job[] };
@@ -96,7 +98,7 @@ export function AiConnectionPanel() {
               <div className="flex flex-wrap items-center gap-2">
                 <select aria-label={`${job.label} route`} className={selectClass} value={draft.via} onChange={(event) => set({ via: event.target.value as Route['via'] })}>
                   <option value="openai">OpenAI direct</option>
-                  <option value="hermes">Hermes</option>
+                  {job.web ? null : <option value="hermes">Hermes</option>}
                 </select>
                 <select aria-label={`${job.label} model`} className={selectClass} value={draft.model} disabled={draft.via === 'hermes'} onChange={(event) => set({ model: event.target.value })}>
                   {data.models.map((model) => <option key={model} value={model}>{model}</option>)}
@@ -121,11 +123,11 @@ export function AiConnectionPanel() {
                 </div>
               ) : null}
               <p className="mt-2 font-mono text-[11px] leading-relaxed text-muted-foreground" data-testid={`ai-effective-${job.task}`}>
-                Now using: {job.effective === 'openai' ? `OpenAI direct, ${job.route.model}, ${job.route.reasoning} reasoning` : job.route.via === 'openai' ? 'Hermes, until the OpenAI key is added' : 'Hermes, with the model set in Hermes'}
+                Now using: {job.effective === 'openai' ? `OpenAI direct, ${job.route.model}, ${job.route.reasoning} reasoning` : job.web ? 'nothing, until the OpenAI key is added' : job.route.via === 'openai' ? 'Hermes, until the OpenAI key is added' : 'Hermes, with the model set in Hermes'}
                 {job.second ? `; side by side with ${job.second.model}, ${job.second.reasoning} reasoning` : ''}
               </p>
               <p className="font-mono text-[11px] leading-relaxed text-dim">
-                Last 7 days: {plural(job.week.calls, 'call')}{job.week.failures ? `, ${job.week.failures} failed` : ''}{job.week.input ? ` · ${tokens(job.week.input)} tokens in, ${tokens(job.week.output)} out (${tokens(job.week.reasoning)} reasoning)` : ''}{average ? ` · about ${average} s per call` : ''}.
+                Last 7 days: {plural(job.week.calls, 'call')}{job.week.failures ? `, ${job.week.failures} failed` : ''}{job.week.input ? ` · ${tokens(job.week.input)} tokens in, ${tokens(job.week.output)} out (${tokens(job.week.reasoning)} reasoning)` : ''}{job.week.searches ? ` · ${plural(job.week.searches, 'web search', 'web searches')}` : ''}{average ? ` · about ${average} s per call` : ''}.
               </p>
               {job.last ? (
                 <p className={`font-mono text-[11px] ${job.last.ok ? 'text-dim' : 'text-[var(--danger-text)]'}`}>

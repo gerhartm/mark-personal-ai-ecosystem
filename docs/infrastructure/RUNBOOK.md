@@ -312,6 +312,8 @@ Extended by Mark on 16 December 2026: claim extraction (`crypto_claims`) is a th
 
 Extended by Mark on 18 December 2026, who asked for as much as possible to move to OpenAI directly: the Haseeb and Tarun bots (`crypto_creators`) and Ask on topic pages (`crypto_ask`) are two more jobs in the panel. Both default to OpenAI direct with `gpt-6.2-astra`, at medium reasoning for the bots and low for Ask, because a person waits for each answer; the site gives up on a bot draft after 5 minutes and on an answer after 3, and checks for a finished answer every second rather than every four. The bots read every Chopping Block episode on the site for each request instead of Studio's Creator Reference lens, and Ask adds the closest matches from the rest of the research in place of the Hermes agent's memory search. Without a key, or switched back to Hermes in the panel, both get one answer from Hermes's model like the other jobs, without the agent's tools. The old site's Quiz was removed from the backend in the same change; its tables and 15 past sessions stay in the database. Satoshi and Telegram, Studio, Prep, capture and YouTube transcripts stay on Hermes.
 
+Extended by Mark on 26 December 2026: searching the web for the day of a Timeline event (`crypto_dates`) is a job of its own, on OpenAI direct only, with `gpt-6.2-sol` at medium reasoning. The request carries OpenAI's web search, is waited for up to 4 minutes and is not stored. **Test** on this job makes one real search and passes only if OpenAI says which page it found; run it after a release that touches the AI connection.
+
 How it works: the site sends each request to OpenAI's Responses API in background mode (`background: true`, `store: true` so a long answer can still be read, answer requested as JSON, with every input saying "JSON" as OpenAI's JSON mode requires), checks back every few seconds until it finishes, then deletes the stored copy. There is no 60-second limit; the site cancels a request still queued after 5 minutes or unfinished after 25 minutes (topics) or 30 minutes (analysis). Analysis pages are written four at a time on this route and one at a time through Hermes. Control Center's AI connection panel shows whether the key is present, sets each job's route (OpenAI direct or Hermes), model and reasoning level, tests a route with a small request, and shows each job's calls, failures and tokens for the last seven days. Without a key, jobs set to OpenAI direct go through Hermes and the panel says so. A failed direct call is reported, never retried through Hermes.
 
 Install the key (run as root on the server). Mark creates the key in the OpenAI Platform dashboard, in the project that holds the credits, and pastes it only into this prompt; it is not shown on screen and is not kept in shell history:
@@ -917,6 +919,14 @@ schema change. They are rows in `generation_meta` (`timeline.read.<source_id>` a
 - Load the release dates before the first reading. Without one, the site cannot
   place wording such as "last week"; a source is read again when its date is
   added later.
+- A wrong day from the web: open the event and choose **That page is wrong**. The
+  event goes back to what its sources say and is not looked up again by itself. To
+  stop the site from looking up new events, choose **Turn off** under "Exact days
+  from the web" in Control center, Timeline. Going back a release: earlier code
+  ignores what was found and shows the dates from the sources again.
+- A run of web searches that ends early: two events in a row without an answer, a
+  refused key or an account without credits end it. What was found is kept, and the
+  events without an answer stay on the list for the next run.
 - Two events joined by mistake: open the event and choose **Not this event** under
   what does not belong. A source can tell of an event more than once; each account
   goes by itself. The audit log has every join

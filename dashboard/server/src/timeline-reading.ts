@@ -33,8 +33,8 @@ export const TIMELINE_TASK = 'crypto_timeline';
  * characters is not read.
  */
 export const READ_LIMITS = { partChars: 160_000, body: 1_000_000, quoteChars: 900 };
-/** The most events a part may give: six for every 25 minutes or so of talk. */
-export const mostEvents = (part: Block[]) => Math.min(30, 6 * Math.max(1, Math.ceil(part.reduce((sum, block) => sum + block.text.length, 0) / 24_000)));
+/** The most events a part may give: six for every 25 minutes or so of talk, and for every few pages of writing, because a newsletter goes through a week's news in ten minutes. */
+export const mostEvents = (part: Block[], written = false) => Math.min(30, 6 * Math.max(1, Math.ceil(part.reduce((sum, block) => sum + block.text.length, 0) / (written ? 8_000 : 24_000))));
 /** Goes up when the fixed rules below change enough that a source is worth reading again. */
 export const RULES_VERSION = 3;
 /** Goes up when `excerpt` chooses differently; the passages already kept are then chosen again, without the AI. */
@@ -122,7 +122,7 @@ export function partPrompt(source: SourceToRead, part: Block[], position: number
     'SOURCE', JSON.stringify({ title: source.title, kind: source.source_type }),
     'CAME OUT', source.released_on ?? 'null',
     `PART ${position} of ${total}`,
-    `LIMIT ${mostEvents(part)}`,
+    `LIMIT ${mostEvents(part, isWritten(source.source_type))}`,
     'ALREADY LISTED', JSON.stringify(listed.slice(-60)),
     'BLOCKS', ...part.map((block) => JSON.stringify(block)),
   ].join('\n');
@@ -351,7 +351,7 @@ async function readPart(source: SourceToRead, part: Block[], position: number, t
   const corrected: Record<string, number> = {};
   const leave = (reason: string) => { left[reason] = (left[reason] ?? 0) + 1; };
   const findings: Array<Omit<Finding, 'n'>> = [];
-  const take = (rows: any[]) => rows.slice(0, mostEvents(part) + 4).flatMap((row) => {
+  const take = (rows: any[]) => rows.slice(0, mostEvents(part, isWritten(source.source_type)) + 4).flatMap((row) => {
     const result = checkRow(row, source, part, support, today);
     if ('finding' in result) {
       // A corrected answer can repeat entries that were fine the first time.
@@ -422,7 +422,8 @@ function replaceRecord(record: ReadRecord) {
   const mine = (ref: string) => ref.startsWith(`${record.source_id}#`);
   const { events } = eventList();
   const held = events.some((event) => event.findings.some(mine));
-  const changed = events.filter((event) => event.edit && event.findings.some(mine));
+  // What Mark changed and what the web showed about an event is kept with it.
+  const changed = events.filter((event) => (event.edit || event.web?.found) && event.findings.some(mine));
   const before = changed.length ? locatedFindings() : null;
   saveRecord(record);
   if (!held) return;
@@ -495,19 +496,20 @@ const FILE_RULES = [
   'Return JSON only: {"same":[{"n":"n3","as":"e12"}]}, or {"same":[]}.',
 ];
 
-/** loose: the date is only roughly known. near: it is one day, or about one. before: the first day a source told of it. */
-export type Entry = { id: string; findings: Located[]; names: Set<string>; words: Set<string>; span: Span | null; loose: boolean; near: boolean; before: string | null };
+/** loose: the date is only roughly known. near: it is one day, or about one. before: the first day a source told of it. web: the date a page on the web shows. */
+export type Entry = { id: string; findings: Located[]; names: Set<string>; words: Set<string>; span: Span | null; loose: boolean; near: boolean; before: string | null; web?: string };
 const nameWords = (names: string[]) => new Set(names.flatMap((name) => name.toLowerCase().normalize('NFKC').match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((word) => !GENERIC.has(word)));
 
-export function entryOf(id: string, findings: Located[], asked?: StoredEvent['known']): Entry {
+export function entryOf(id: string, findings: Located[], { known: asked, web }: Pick<StoredEvent, 'known' | 'web'> = {}): Entry {
   const best = [...findings].filter((finding) => finding.date || finding.known).sort((a, b) => Number(Boolean(b.known)) - Number(Boolean(a.known)) || (b.trust ?? -2) - (a.trust ?? -2))[0];
-  const known = best?.known ? { date: best.known, precision: 'day' as const } : asked;
+  const known = web?.found ?? (best?.known ? { date: best.known, precision: 'day' as const } : asked);
   const span = known ? dateSpan(known.date, known.precision) : best ? dateSpan(best.date!, best.precision!) : null;
   const precision = known?.precision ?? best?.precision;
   const releases = findings.map((finding) => releaseSpan(finding.source.released_on)?.span[1]).filter((day): day is string => Boolean(day)).sort();
   return {
     id, findings, names: nameWords(findings.flatMap((finding) => finding.names)), words: wordSet(findings.slice(0, 4).map((finding) => `${finding.title} ${finding.what}`).join(' ')),
     span, loose: !known && (best?.trust ?? 0) < 2, near: precision === 'day' || precision === 'about', before: releases[0] ?? null,
+    ...(web?.found ? { web: web.found.date } : {}),
   };
 }
 
@@ -526,6 +528,7 @@ export function likeness(a: Entry, b: Entry) {
 }
 
 const whenLine = (entry: Entry) => {
+  if (entry.web) return entry.web;
   const finding = entry.findings.find((item) => item.known) ?? entry.findings.find((item) => item.date);
   if (finding?.known) return finding.known;
   if (finding?.date) return finding.precision === 'day' ? finding.date : finding.precision === 'about' ? `about ${finding.date}` : finding.date;
@@ -554,7 +557,7 @@ export async function fileFindings(onBatch?: (left: number) => void) {
     const batch = waiting.slice(start, start + FILE_LIMITS.batch);
     const found = locatedFindings();
     const events = eventList().events;
-    const known = events.map((event) => entryOf(event.id, event.findings.flatMap((ref) => found.get(ref) ?? []), event.known)).filter((entry) => entry.findings.length);
+    const known = events.map((event) => entryOf(event.id, event.findings.flatMap((ref) => found.get(ref) ?? []), event)).filter((entry) => entry.findings.length);
     const fresh = batch.map((finding, index) => entryOf(`n${index + 1}`, [finding]));
     const maybe = new Map(fresh.map((entry, index) => [entry.id, [...known, ...fresh.slice(0, index)]
       .map((other) => ({ other, score: likeness(entry, other) })).filter(({ score }) => score > 0)

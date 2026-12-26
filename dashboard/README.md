@@ -729,7 +729,9 @@ read once more, only for what happened.
   connection). A source is read in one go, up to 160,000 characters (the longest
   one has 126,000), with the day it came out and never the day it was added. In
   smaller parts a story got a thin entry from the joke or the list of stories a
-  show opens with, and the part that told it left it out as listed. For each event the AI gives a
+  show opens with, and the part that told it left it out as listed. It may give six
+  events for every 25 minutes or so of talk, and for every 8,000 characters of
+  writing, because a newsletter goes through a week's news in a few pages. For each event the AI gives a
   headline, up to three sentences, a category, a weight from 1 to 3, the passage,
   and the words that say when, copied from the source. A plan or forecast is not
   an event. Figures and names have to be in the source, allowing for numbers said
@@ -794,6 +796,23 @@ read once more, only for what happened.
   the search also finds it by what the other sources call it. Events with certain days more than 45 days apart are never joined,
   nor are two that Mark dated differently or told apart. The audit log keeps what
   was joined (`timeline.events.join`).
+- **The day from the web** (`timeline-web.ts`, task `crypto_dates`, 26 December 2026,
+  approved by Mark). The AI knows no dates from after its training: of the 185
+  events since June 2026, 118 were dated about, from the day a source came out. So
+  it can search the web for one event at a time, through OpenAI's web search, and
+  name the page that shows the date. The site takes a date only with a page the
+  search returned, never one of the event's own sources, and never a date from after
+  a source had told of it (a day is allowed for time zones). It beats an estimate, a
+  date from memory and what the AI knows; only a day a source names itself stands
+  against it. The event's window links the page, and Mark can say it is wrong. An
+  event is looked up once, whether or not a day is found. Afterwards the events with
+  a new date are compared with the rest again.
+  What is sent is built only from sources a guest may read, so nothing from Mark's
+  notes ends up in a search, and an event only they tell of is not looked up.
+  Control center offers the events by kind: about a day, no date, and only a month,
+  a quarter or a year. An event's window has **Find the day on the web** for one.
+  Once Mark has had a first kind looked up, the site does the same for the events of
+  new sources, at most 30 a day, until he turns that off.
 - **The imported dates** come in as findings with the least say, because nothing
   records where they were from. An imported day that is only the day the item was
   captured counts as about that day. They support an event a source tells of; one
@@ -821,15 +840,17 @@ search looks through every year.
 `generation_meta` holds `timeline.read.<source_id>` (what one source says
 happened, with the release date, the rules and the instruction it was read with,
 how its passages were chosen, and how often the AI had to correct an entry, by check) and `timeline.events.v1` (which
-findings are one event, the date the AI gave when asked, whether the event was asked
-about and compared, and Mark's changes). `timeline.events.live` and
-`timeline.events.job` are in `app_settings`. No schema change, and no claim,
+findings are one event, the date the AI gave when asked, when the web was searched and
+the page it found, whether the event was asked about and compared, and Mark's changes).
+`timeline.events.live`, `timeline.events.job` and `timeline.web.auto` are in `app_settings`. No schema change, and no claim,
 imported date or source is changed. APIs: `GET /api/prompt-controls/timeline/events`,
-`POST .../read` with `{"mode":"all"}`, `{"mode":"list","sources":[...]}` or
-`{"mode":"compare"}`, `POST .../stop`, `POST .../live` with `{"on":true}`,
-`GET /api/timeline/:id/alike`, and `PATCH /api/timeline/:id` with `date`, `hidden`,
+`POST .../read` with `{"mode":"all"}`, `{"mode":"list","sources":[...]}`,
+`{"mode":"compare"}` or `{"mode":"web","group":"about"}` (or `undated`, `rough`; `limit`
+for only so many), `POST .../web` with `{"on":false}` (new events), `POST .../stop`,
+`POST .../live` with `{"on":true}`, `POST /api/timeline/:id/lookup` (one event on the
+web), `GET /api/timeline/:id/alike`, and `PATCH /api/timeline/:id` with `date`, `hidden`,
 `apart` (an account to take out, or a source with all of its own), `same_as` (another
-event) or `lead` (the account that names it).
+event), `lead` (the account that names it) or `web: null` (its page is wrong).
 
 A guest gets the events only after the switch, and each is built from the sources
 a guest may read: an event told only by a private one is not there, and the
@@ -1067,6 +1088,7 @@ and Ask:
 | Topic sorting | `crypto_topics` | rebuilds, previews, Group waiting claims and filing |
 | Analysis pages | `crypto_analysis` | one call per topic page |
 | Timeline events | `crypto_timeline` | every source once, and comparing what was found |
+| Dates from the web | `crypto_dates` | a web search for the day of one event |
 | Haseeb and Tarun bots | `crypto_creators` | each draft, and its one correction if the checks fail |
 | Ask | `crypto_ask` | each answer on a topic page |
 
@@ -1083,7 +1105,9 @@ Topic sorting and analysis pages default to OpenAI direct with `gpt-6-astra` at
 high reasoning; the bots default to OpenAI direct with `gpt-6.2-astra` at medium
 reasoning and Ask at low reasoning, because a person waits for each answer.
 Timeline events default to OpenAI direct with `gpt-6.2-sol` at high reasoning
-(approved by Mark on 23 December 2026).
+(approved by Mark on 23 December 2026). Dates from the web default to the same
+model at medium reasoning, and only work on OpenAI direct: Hermes cannot be chosen
+for them, and without a key they are not looked up.
 Claim extraction defaults to Hermes, as before the panel had it: Hermes runs it
 on its main model, `gpt-5.6-sol` at high reasoning. A change
 applies from the next call, so a source that is part-way through when the route
@@ -1107,9 +1131,17 @@ checking are tolerated. Failures are reported in the fixed wording above. A part
 of a source that fails is retried by the source processor as before, through the
 same route.
 
+A request for a date from the web is different: it carries OpenAI's `web_search` tool
+(at most eight searches or page views), asks for the list of pages it saw
+(`include: ["web_search_call.action.sources"]`), and is waited for, up to four
+minutes, with `store: false`. Its answer cannot be asked for in JSON mode, so the
+site reads the JSON out of the text. Background mode is not used, because answers
+from it have been reported to come without the list of pages, and without that list
+the site takes no date. A search costs one cent on top of its tokens.
+
 The panel shows whether the key is present (never the key itself), what each
 job uses now, and for the last seven days each job's calls, failures, tokens in
-and out (with reasoning tokens) and average time per call, plus the last call's
+and out (with reasoning tokens), web searches and average time per call, plus the last call's
 outcome (`ai.usage` in `app_settings`, kept for 30 days). A failed call is
 recorded as a fixed label and, from OpenAI, its status and code ("rate limit,
 OpenAI 429 rate_limit_exceeded"); a provider's own message is never stored or

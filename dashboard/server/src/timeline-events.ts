@@ -78,6 +78,8 @@ export type ReadRecord = {
   passages?: number;
   findings: Finding[];
 };
+/** When the web was searched for the day of an event, and the page that shows it; without one, nothing certain was found (timeline-web.ts). */
+export type WebLookup = { at: string; found?: { date: string; precision: Precision; url: string; title: string } };
 export type StoredEvent = {
   id: string;
   /** The findings that are this one event, as "source_id#n". */
@@ -86,6 +88,7 @@ export type StoredEvent = {
   /** Asked once when it happened, because the sources say so only roughly or not at all, and what the AI answered (timeline-joining.ts). */
   asked?: true;
   known?: { date: string; precision: Precision };
+  web?: WebLookup;
   /** Compared once with every other event. */
   compared?: true;
   /** The finding whose title and text stand for the event, as long as it is part of it, once several entries became one or Mark chose it. */
@@ -209,19 +212,22 @@ function knownStands(known: Dated, best: Located) {
 }
 
 /** The day by which it had happened: the first source that tells of it had come out. With three or more it is the second, so that one wrong release date decides nothing. */
-function toldBy(findings: Located[]) {
+export function toldBy(findings: Located[]) {
   const days = [...new Map(findings.flatMap(({ source }) => { const span = releaseSpan(source.released_on)?.span; return span ? [[source.source_id, span[1]] as const] : []; })).values()].sort();
   return days[days.length > 2 ? 1 : 0] ?? null;
 }
 
 /**
- * How an event's date is known. known: only from the AI's general knowledge, or
- * its day is, or it stands against what a source says (`said` does not fit it
- * then); news: estimated from the day a source came out that treats it as that
- * week's news; said: what the sources give.
+ * How an event's date is known. web: a page on the web shows it. known: only
+ * from the AI's general knowledge, or its day is, or it stands against what a
+ * source says (`said` does not fit either of the two then); news: estimated from
+ * the day a source came out that treats it as that week's news; said: what the
+ * sources give.
  */
 export type EventDate = Dated & {
-  by: 'said' | 'news' | 'known' | 'import' | 'mark';
+  by: 'said' | 'news' | 'web' | 'known' | 'import' | 'mark';
+  /** The page on the web that shows the date. */
+  page?: { url: string; title: string };
   from: Located | null;
   said: Dated | null;
   /** Dates the sources give that cannot be this one. */
@@ -237,9 +243,11 @@ export type EventDate = Dated & {
  * only a month or a year, a finer one that fits it is shown. A date the AI knows
  * from elsewhere, noted while reading or given when it was asked about this
  * event (`asked`), fills in what the sources leave open, replaces an estimate,
- * and stands against a date said from memory; it is always marked as that.
+ * and stands against a date said from memory; it is always marked as that. A
+ * page on the web that shows the date (`web`) beats all of these. Only a source
+ * that names another day itself stands against it.
  */
-export function chooseDate(findings: Located[], asked?: Dated | null): EventDate | null {
+export function chooseDate(findings: Located[], asked?: Dated | null, web?: WebLookup['found']): EventDate | null {
   // Of several sources that had it as news, the first is nearest to it.
   const [earliest] = findings.filter((finding) => finding.news).sort((a, b) => a.date!.localeCompare(b.date!) || a.ref.localeCompare(b.ref));
   const every = findings.filter((finding) => finding.date && finding.precision && (!finding.news || finding === earliest));
@@ -258,9 +266,11 @@ export function chooseDate(findings: Located[], asked?: Dated | null): EventDate
   const noted = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0];
   const known: Dated | null = noted ? { date: noted, precision: 'day' } : asked ?? null;
 
-  if (!best) return known ? { ...known, by: 'known', from: null, said: null, others: [], known_differs: null } : null;
+  const shown = web && { date: web.date, precision: web.precision, by: 'web' as const, page: { url: web.url, title: web.title }, known_differs: null };
+  if (!best) return shown ? { ...shown, from: null, said: null, others: [] } : known ? { ...known, by: 'known', from: null, said: null, others: [], known_differs: null } : null;
   const said: Dated = { date: best.date!, precision: best.precision! };
   const others = (date: Dated) => every.filter((other) => (other.trust ?? 0) >= 1 && !agree(date, other as Dated)).map((other) => ({ date: other.date!, precision: other.precision!, from: other }));
+  if (shown && (agree(said, shown) ? PRECISE[shown.precision] > PRECISE[said.precision] : best.precision !== 'day' || (best.trust ?? 0) < 2)) return { ...shown, from: best, said, others: others(shown) };
   const fits = known && (agree(said, known) || (best.news === true && isThisNews(known, best)));
   if (known && (fits ? PRECISE[known.precision] > PRECISE[said.precision] : knownStands(known, best))) return { ...known, by: 'known', from: best, said, others: others(known), known_differs: null };
   return { ...said, by: best.trust === -1 ? 'import' : best.news ? 'news' : 'said', from: best, said, others: others(said), known_differs: known && !fits ? known.date : null };
@@ -293,7 +303,7 @@ export function eventView(event: StoredEvent, findings: Located[]): EventView | 
   for (const finding of findings) votes.set(finding.category, (votes.get(finding.category) ?? 0) + 1);
   const category = [...votes].sort((a, b) => b[1] - a[1] || Number(b[0] === lead.category) - Number(a[0] === lead.category))[0][0];
   const set = event.edit?.date && event.edit.precision ? { date: event.edit.date, precision: event.edit.precision } : null;
-  const chosen = chooseDate(findings, event.known);
+  const chosen = chooseDate(findings, event.known, event.web?.found);
   const when = set ? { ...set, by: 'mark' as const, from: null, said: chosen?.said ?? null, others: [], known_differs: null } : chosen;
   const seen = new Set<string>();
   const accounts = [...findings].sort((a, b) => Number(b.ref === when?.from?.ref) - Number(a.ref === when?.from?.ref) || byRelease(a, b));
@@ -316,7 +326,7 @@ export const isEarly = (view: EventView) => Boolean(view.when) && view.when!.by 
 
 /** Where a source is from, unless that only says how it reached the site. */
 const outletOf = (source: SourceRow) => [source.source_label, source.source_channel].map((value) => value?.trim() ?? '').find((value) => value && !/^(?:dashboard|telegram|satoshi|import)/i.test(value)) ?? '';
-const sourceTitle = (source: SourceRow) => source.title?.trim() || source.source_label?.trim() || 'Stored source';
+export const sourceTitle = (source: SourceRow) => source.title?.trim() || source.source_label?.trim() || 'Stored source';
 
 /** The events the Timeline shows, in the shape its screen reads. */
 export function eventPins(guest?: ReadableByGuest) {
@@ -349,9 +359,13 @@ export function eventDossier(id: string, guest?: ReadableByGuest) {
     dated: when && {
       by: when.by, said: when.said, said_fits: when.said ? agree(when.said, when) : null,
       ...(when.from ? { words: when.from.words, source_title: sourceTitle(when.from.source), released_on: when.from.source.released_on } : {}),
+      // What the source gives is only an estimate from the day it came out.
+      ...(when.from?.news ? { estimated: true } : {}),
       others: when.others.filter((other) => other.from !== when.from).slice(0, 4).map((other) => ({ date: other.date, precision: other.precision, source_title: sourceTitle(other.from.source) })),
+      ...(when.page ? { page: when.page } : {}),
       ...(guest ? {} : { known_differs: when.known_differs }),
     },
+    searched_at: event.web?.at ?? null,
     so_what: null, reactions: [], watch: [], evidence_quote: null, verified_at: null,
     sources: view.findings.map((finding) => ({
       source_id: finding.source.source_id, headline: sourceTitle(finding.source), outlet: outletOf(finding.source),
@@ -374,10 +388,11 @@ export function joined(events: StoredEvent[], keep: string, gone: string, lead?:
     const known = [event.known, other.known].flatMap((date) => date ?? []).sort((a, b) => PRECISE[b.precision] - PRECISE[a.precision])[0];
     const edit = event.edit?.date ? event.edit : other.edit?.date ? { ...other.edit, hidden: event.edit?.hidden } : event.edit;
     const { compared, ...open } = rest;
+    const web = [event.web, other.web].find((lookup) => lookup?.found) ?? event.web ?? other.web;
     const named = lead ?? event.lead ?? other.lead;
     return {
       ...open, findings: [...event.findings, ...other.findings.filter((ref) => !event.findings.includes(ref))],
-      ...(event.asked || other.asked ? { asked: true as const } : {}), ...(known ? { known } : {}), ...(compared && other.compared ? { compared } : {}),
+      ...(event.asked || other.asked ? { asked: true as const } : {}), ...(known ? { known } : {}), ...(web ? { web } : {}), ...(compared && other.compared ? { compared } : {}),
       ...(apart.length ? { apart } : {}), ...(named ? { lead: named } : {}), ...(edit ? { edit } : {}),
     };
   });
@@ -455,5 +470,15 @@ export function nameAfter(actor: string, id: string, ref: string) {
   if (!event?.findings.includes(ref)) throw new TimelineEventError('not_there', 'That source no longer tells of this event.', 404);
   audit(actor, 'timeline.event.lead', id, { finding: ref });
   saveEvents(events.map((item) => (item.id === id ? { ...item, lead: ref } : item)));
+  return eventDossier(id);
+}
+
+/** Leaves out the date a page on the web gave, when that page is about something else. The event is not looked up again by itself. */
+export function dropWebDate(actor: string, id: string) {
+  const { events } = eventList();
+  const event = events.find((item) => item.id === id);
+  if (!event?.web?.found) throw new TimelineEventError('not_there', 'The date of this event is not from the web any more.', 404);
+  audit(actor, 'timeline.event.web', id, { left_out: event.web.found });
+  saveEvents(events.map((item) => (item.id === id ? { ...item, web: { at: event.web!.at } } : item)));
   return eventDossier(id);
 }

@@ -46,7 +46,11 @@ type DossierSource = {
 
 /** How the date of an event found in the sources is known. */
 type DateBasis = {
-  by: 'said' | 'news' | 'known' | 'import' | 'mark';
+  by: 'said' | 'news' | 'web' | 'known' | 'import' | 'mark';
+  /** The page on the web that shows the date. */
+  page?: { url: string; title: string };
+  /** What the sources give is only an estimate from the day one came out. */
+  estimated?: boolean;
   /** The words that say when, the source they are in and when that came out. */
   words?: string[];
   source_title?: string;
@@ -72,6 +76,7 @@ type Dossier = {
     title: string;
     category: string;
     date?: string;
+    precision?: string;
     reference_count: number;
     significance: number;
   };
@@ -88,6 +93,9 @@ type Dossier = {
   /** True for an event found in the sources; imported ones have none of the fields below. */
   found?: boolean;
   dated?: DateBasis | null;
+  /** When the web was searched for its day, and whether it can be; only for Mark. */
+  searched_at?: string | null;
+  can_search?: boolean;
 };
 
 const monthShort = (month: number) => new Intl.DateTimeFormat('en', {
@@ -105,6 +113,9 @@ const hasMonth = (pin: Dated) => pin.precision === 'day' || pin.precision === 'a
 const dayLabel = (pin: Dated) => pin.precision === 'day' ? pin.sort_key.slice(8, 10) : pin.precision === 'about' ? `~${pin.sort_key.slice(8, 10)}` : pin.precision === 'month' ? monthShort(monthOf(pin)) : pin.precision === 'quarter' ? quarterOf(pin) : yearOf(pin);
 /** The same in full: "Apr 18, 2024", "About Apr 18, 2024", "Apr 2024", "Q2 2024" or "2024". */
 const fullDate = (pin: Dated) => pin.precision === 'quarter' ? `${quarterOf(pin)} ${yearOf(pin)}` : `${pin.precision === 'about' ? 'About ' : ''}${formatDate(pin.date)}`;
+/** A date as the sources or a page give it, ready to be written out. */
+const asDated = ({ date, precision }: { date: string; precision: string }): Dated => ({ date, precision, sort_key: date.includes('Q') ? `${date.slice(0, 4)}-${String(Number(date.slice(-1)) * 3 - 2).padStart(2, '0')}-01` : date });
+const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
 /** Where an event stands in its year: by day, then a month's events without a day, then those known only by quarter, then by year. */
 const place = (pin: Dated) => pin.precision === 'day' || pin.precision === 'about' ? `0 ${pin.sort_key}` : pin.precision === 'month' ? `0 ${pin.sort_key.slice(0, 7)}-99` : `${pin.precision === 'quarter' ? 1 : 2} ${pin.sort_key}`;
 const inOrder = (a: Pin, b: Pin) => place(a).localeCompare(place(b)) || Number(b.reference_count) - Number(a.reference_count) || b.significance - a.significance;
@@ -418,26 +429,31 @@ function DensityStrip({ pins, categories, activeCategory, activeMonth, onJump, o
 }
 
 /** Which words the date rests on, or where else it is from. */
-function DateNote({ dated, precision }: { dated: DateBasis; precision: string }) {
+function DateNote({ dated, precision, searchedAt }: { dated: DateBasis; precision: string; searchedAt?: string | null }) {
   const guest = useIsGuest();
   const words = (dated.words ?? []).map((piece) => `“${piece}”`).join(' and ');
   const source = dated.source_title ? plainTitle(dated.source_title) : 'a source';
-  const said = dated.said ? fullDate({ ...dated.said, sort_key: dated.said.date.includes('Q') ? `${dated.said.date.slice(0, 4)}-${String(Number(dated.said.date.slice(-1)) * 3 - 2).padStart(2, '0')}-01` : dated.said.date }) : '';
+  const said = dated.said ? fullDate(asDated(dated.said)).replace('About', 'about') : '';
+  /** What the sources leave open, when the date itself is from elsewhere. */
+  const open = !said || dated.estimated ? "The sources don't say when." : `The sources say ${said}.`;
+  const unit = precision === 'month' ? 'month' : 'day';
+  const elsewhere = dated.by === 'web' && dated.page ? <a className="text-[var(--accent-text)] underline-offset-2 hover:underline" href={dated.page.url} target="_blank" rel="noreferrer noopener">{dated.page.title} ↗</a> : <>the AI's general knowledge</>;
   const others = [...new Set(dated.others.map((other) => (other.precision === 'quarter' ? `${other.date.slice(5)} ${other.date.slice(0, 4)}` : formatDate(other.date))))];
   return <p data-testid="timeline-date-note" className="mt-3 max-w-[64ch] text-[12.5px] leading-relaxed text-muted-foreground">
     {dated.by === 'said' ? <>Date from {words}, in {source}{dated.released_on ? `, which came out ${formatDate(dated.released_on)}` : ''}.</> : null}
     {dated.by === 'news' ? <>No day is given. {source.charAt(0).toUpperCase() + source.slice(1)}{dated.released_on ? `, which came out ${formatDate(dated.released_on)},` : ''} treats it as news of the moment, so this is an estimate.</> : null}
-    {dated.by === 'known' ? !said ? <>The sources don't say when. The date is from the AI's general knowledge.</>
-      : dated.said_fits === false ? <>The date is from the AI's general knowledge. It does not fit {words ? <>{words}, in {source}</> : <>the date in {source}, {said.replace('About', 'about')}</>}, but people often get dates wrong from memory.</>
-      : <>The sources say {said.replace('About', 'about')}. The {precision === 'month' ? 'month' : 'day'} is from the AI's general knowledge.</> : null}
+    {dated.by === 'known' || dated.by === 'web' ? said && !dated.estimated && dated.said_fits === false
+      ? <>The date is from {elsewhere}{dated.by === 'web' && dated.page ? `, on ${hostOf(dated.page.url)}` : ''}. It does not fit {words ? <>{words}, in {source}</> : <>the date in {source}, {said}</>}, but people often get dates wrong from memory.</>
+      : <>{open} The {said && !dated.estimated ? unit : 'date'} is from {elsewhere}{dated.by === 'web' && dated.page ? `, on ${hostOf(dated.page.url)}` : ''}.</> : null}
     {dated.by === 'import' ? <>The date came with the original import, which kept no note of where it was from.</> : null}
     {dated.by === 'mark' && !guest ? <>You set this date.</> : null}
     {others.length ? <> {dated.others.length === 1 ? 'Another source puts it' : 'Other sources put it'} in {others.join(' or ')}.</> : null}
     {dated.known_differs && !guest ? <> The AI knows it as {formatDate(dated.known_differs)}, so it may be worth a check.</> : null}
+    {searchedAt && dated.by !== 'web' && dated.by !== 'mark' ? <> A web search on {formatDate(searchedAt)} gave no certain day.</> : null}
   </p>;
 }
 
-type EventChange = { date?: string | null; hidden?: boolean; apart?: string; same_as?: string; lead?: string };
+type EventChange = { date?: string | null; hidden?: boolean; apart?: string; same_as?: string; lead?: string; web?: null };
 /** Saves one of Mark's changes to an event; the window closes on success, since the event may read differently after it. */
 function useEventChange(id: string, onChanged: () => void, close: () => void) {
   const [busy, setBusy] = useState(false);
@@ -460,9 +476,44 @@ function useEventChange(id: string, onChanged: () => void, close: () => void) {
 }
 const controlLink = 'cursor-pointer text-[var(--accent-text)] underline-offset-2 hover:underline disabled:opacity-50';
 
+type Search = { looked?: Array<{ id: string; to: { date: string; precision: string } | null; page?: { url: string } }>; status: string; stopped_by?: string; unanswered?: { reason: string } };
+/** Searches the web for the day of one event, and waits for the answer, which takes about a minute. */
+function useDaySearch(id: string, found: () => void) {
+  const [state, setState] = useState<'idle' | 'searching' | 'done'>('idle');
+  const [note, setNote] = useState('');
+  const open = useRef(true);
+  useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
+  const search = async () => {
+    setState('searching');
+    setNote('');
+    try {
+      await api(`/timeline/${encodeURIComponent(id)}/lookup`, { method: 'POST', body: '{}' });
+      let job: Search;
+      do {
+        await new Promise((resolve) => setTimeout(resolve, 3_000));
+        if (!open.current) return;
+        job = await api<Search>('/prompt-controls/timeline/events');
+      } while (job.status === 'queued' || job.status === 'running');
+      const result = job.looked?.find((event) => event.id === id);
+      if (!open.current) return;
+      setNote(result?.page ? 'Found it.' : result ? 'The search found no certain day.' : `The search gave no answer.${job.unanswered ? ` ${job.unanswered.reason}` : ''}`);
+      if (result) {
+        for (const prefix of ['/timeline', '/prompt-controls/timeline']) invalidate(prefix);
+        found();
+      }
+    } catch (failure) {
+      if (open.current) setNote(failure instanceof Error ? failure.message : 'The search did not start.');
+    } finally {
+      if (open.current) setState('done');
+    }
+  };
+  return { searching: state === 'searching', note, search };
+}
+
 /** Mark's own changes to an event: its date, whether it belongs here, and whether another entry is the same event. */
-function EventControls({ id, dated, saving }: { id: string; dated?: DateBasis | null; saving: ReturnType<typeof useEventChange> }) {
+function EventControls({ id, dated, canSearch, saving, onSearched }: { id: string; dated?: DateBasis | null; canSearch: boolean; saving: ReturnType<typeof useEventChange>; onSearched: () => void }) {
   const { busy, error, setError, change } = saving;
+  const { searching, note, search } = useDaySearch(id, onSearched);
   const [open, setOpen] = useState<'date' | 'same' | null>(null);
   const [value, setValue] = useState('');
   const alike = useQuery<{ events: Array<{ id: string; title: string; date: string | null; sources: number }> }>(open === 'same' ? `/timeline/${encodeURIComponent(id)}/alike` : null);
@@ -481,10 +532,13 @@ function EventControls({ id, dated, saving }: { id: string; dated?: DateBasis | 
       {cancel}
     </div> : <p className="flex flex-wrap gap-x-5 gap-y-2">
       <button type="button" className={controlLink} disabled={busy} onClick={() => setOpen('date')}>Change the date</button>
+      {canSearch ? <button type="button" className={controlLink} disabled={busy || searching} onClick={() => void search()}>{searching ? 'Searching the web, about a minute' : 'Find the day on the web'}</button> : null}
+      {dated?.by === 'web' ? <button type="button" title="Leaves out the date this page gave" className={controlLink} disabled={busy} onClick={() => void change({ web: null })}>That page is wrong</button> : null}
       {dated?.by === 'mark' ? <button type="button" className={controlLink} disabled={busy} onClick={() => void change({ date: null })}>Go back to the sources' date</button> : null}
       <button type="button" className={controlLink} disabled={busy} onClick={() => setOpen('same')}>Join with another entry</button>
       <button type="button" className={controlLink} disabled={busy} onClick={() => void change({ hidden: true })}>Take it off the Timeline</button>
     </p>}
+    {note ? <p role="status" className="mt-2 text-muted-foreground">{note}</p> : null}
     {error ? <p role="alert" className="mt-2 text-[var(--danger-text)]">{error}</p> : null}
   </div>;
 }
@@ -500,6 +554,8 @@ function TimelineDialog({ pin, close, nextSignal, onChanged }: {
   const data = dossier.data;
   const saving = useEventChange(pin.event_id, onChanged, close);
   const descriptionId = `timeline-dialog-description-${pin.event_id}`;
+  // The date can change while the window is open, when the web is searched for it.
+  const when: Dated = data?.found && data.event.date && data.event.precision ? asDated({ date: data.event.date, precision: data.event.precision }) : pin;
 
   return (
     <ExactDialog open onOpenChange={(open) => { if (!open) close(); }} closeLabel="Close event details" accessibleTitle={pin.label || compact(pin.summary, 140)} labelledBy="timeline-dialog-title" describedBy={descriptionId}>
@@ -508,7 +564,7 @@ function TimelineDialog({ pin, close, nextSignal, onChanged }: {
           <div className="min-w-0 space-y-1">
             <span className="font-mono text-[11.5px] uppercase tracking-widest" style={{ color: categoryColor(pin.primary_category) }}>{categoryLabel(pin.primary_category)}</span>
             <h2 id="timeline-dialog-title" className="text-lg font-medium leading-snug text-heading md:text-xl">{pin.label || compact(pin.summary, 140)}</h2>
-            <span className="block font-mono text-[11.5px] text-muted-foreground">{fullDate(pin)}</span>
+            <span className="block font-mono text-[11.5px] text-muted-foreground">{fullDate(when)}</span>
           </div>
           <div className="shrink-0 text-right"><div className="font-mono text-xl text-heading">{formatMentions(Math.max(1, Number(pin.reference_count || 1)))}</div><div className="text-[11px] uppercase tracking-tighter text-muted-foreground md:text-[11.5px]">Mentions</div></div>
         </div>
@@ -521,7 +577,7 @@ function TimelineDialog({ pin, close, nextSignal, onChanged }: {
             {data.significance.map((paragraph, index) => <p key={`${index}-${paragraph.slice(0, 24)}`} className="max-w-[64ch] font-serif text-[15px] leading-relaxed text-pretty text-foreground">{readableText(paragraph, data.analysis_labeled ? Number.MAX_SAFE_INTEGER : 760)}</p>)}
           </div>
 
-          {data.dated ? <DateNote dated={data.dated} precision={pin.precision} /> : null}
+          {data.dated ? <DateNote dated={data.dated} precision={when.precision} searchedAt={data.searched_at} /> : null}
 
           {data.so_what ? <div className="mt-4 rounded-[5px] bg-surface-800/60 px-4 py-3 text-foreground"><span className="mb-2 block font-mono text-[11px] tracking-[0.1em] uppercase text-dim">Why it matters{data.analysis_labeled ? ' · Analysis based on the source' : ''}</span><p className="font-serif text-[14px] leading-relaxed">{readableText(data.so_what, 520)}</p></div> : null}
 
@@ -572,7 +628,7 @@ function TimelineDialog({ pin, close, nextSignal, onChanged }: {
             {nextSignal ? <button type="button" onClick={nextSignal} className="flex items-center gap-2 rounded-md bg-surface-800 py-2 pr-3 pl-2 text-xs font-medium text-foreground ring-1 ring-border transition-all hover:ring-line-strong active:scale-[0.98]"><span className="flex size-4 shrink-0 items-center justify-center rounded-full" style={{ background: `color-mix(in srgb, ${categoryColor(pin.primary_category)} 16%, transparent)` }}><span className="size-1.5 rounded-full" style={{ background: categoryColor(pin.primary_category) }} /></span>Next {categoryLabel(pin.primary_category)} Signal</button> : null}
             {data.verified_at ? <span className="font-mono text-[11.5px] text-dim">Added to the site {formatDate(data.verified_at)}</span> : null}
           </div>
-          {data.found && !guest ? <EventControls key={pin.event_id} id={pin.event_id} dated={data.dated} saving={saving} /> : null}
+          {data.found && !guest ? <EventControls key={pin.event_id} id={pin.event_id} dated={data.dated} canSearch={data.can_search === true && when.precision !== 'day' && data.dated?.by !== 'mark'} saving={saving} onSearched={() => { dossier.refetch(); onChanged(); }} /> : null}
         </> : null}
       </div>
     </ExactDialog>

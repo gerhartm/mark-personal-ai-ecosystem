@@ -119,6 +119,12 @@ the same place. After that:
   week's news, and when the day itself is from the AI's general knowledge. That
   day also wins over a vague or misspoken one; Control center lists where they
   disagree.
+- The AI does not know the days of recent events. **Exact days from the web**, in
+  Control center, Timeline, lets it search the web for them. It says what that costs
+  first, and links the page each day comes from. **Find the day on the web** in an
+  event's window does the same for that one. If the page is about something else,
+  choose **That page is wrong**. Nothing from your own notes is searched for. After
+  the first run, events from new sources are looked up too, until you turn that off.
 - **Big events only** hides the small ones. The search looks through every year.
 - To get more, fewer or other events, change the instruction on the same page of
   Control center. The site then offers to read your sources again, with the cost.

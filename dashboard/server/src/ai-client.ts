@@ -66,10 +66,14 @@ export const AI_JOBS = [
   { task: 'crypto_topics', label: 'Topic sorting', detail: 'Filing new claims, grouping waiting claims, rebuilds and previews' },
   { task: 'crypto_analysis', label: 'Analysis pages', detail: 'One call per topic page' },
   { task: 'crypto_timeline', label: 'Timeline events', detail: 'Finding what happened in each source, and when' },
+  { task: 'crypto_dates', label: 'Dates from the web', detail: 'Searching the web for the day of an event that has only a rough date' },
   { task: 'crypto_creators', label: 'Haseeb and Tarun bots', detail: 'Your posts with their lines and opinions from every episode they speak on' },
   { task: 'crypto_ask', label: 'Ask', detail: 'Answers to questions asked from a topic page' },
 ] as const;
 export type AiTask = (typeof AI_JOBS)[number]['task'];
+/** Jobs that search the web, which only OpenAI direct does for them (26 Dec 2026, approved by Mark). */
+const WEB_TASKS: readonly string[] = ['crypto_dates'];
+export const searchesWeb = (task: string) => WEB_TASKS.includes(task);
 /** OpenAI models a job or a trial can use. gpt-6.2-astra, gpt-6.2-sol and gpt-6.1-terra added 16 Dec 2026 (approved by Mark). */
 export const AI_MODELS = ['gpt-6.2-astra', 'gpt-6-astra', 'gpt-6.2-sol', 'gpt-5.6-sol', 'gpt-6.1-terra'] as const;
 export const AI_REASONING = ['low', 'medium', 'high'] as const;
@@ -85,10 +89,12 @@ export const AI_PRICES: Record<(typeof AI_MODELS)[number], { input: number; outp
   'gpt-5.6-sol': { input: 4, output: 20 },
   'gpt-6.1-terra': { input: 1, output: 5 },
 };
-/** What tokens on a model cost at standard prices, in dollars, or null for a model without a listed price. */
-export function estimateCost(model: string, usage: { input: number; output: number }) {
+/** What one web search costs on top of the tokens it brings in, in dollars. Opening a page it found is free. */
+export const WEB_SEARCH_PRICE = 0.01;
+/** What tokens on a model, and web searches, cost at standard prices, in dollars, or null for a model without a listed price. */
+export function estimateCost(model: string, usage: { input: number; output: number; searches?: number }) {
   const price = AI_PRICES[model as keyof typeof AI_PRICES];
-  return price ? (usage.input * price.input + usage.output * price.output) / 1_000_000 : null;
+  return price ? (usage.input * price.input + usage.output * price.output) / 1_000_000 + (usage.searches ?? 0) * WEB_SEARCH_PRICE : null;
 }
 export type AiRoute = { via: 'openai' | 'hermes'; model: (typeof AI_MODELS)[number]; reasoning: (typeof AI_REASONING)[number] };
 
@@ -101,6 +107,8 @@ const DEFAULT_ROUTES: Partial<Record<AiTask, AiRoute>> = {
   crypto_claims: { via: 'hermes', model: 'gpt-5.6-sol', reasoning: 'high' },
   // Sol, 23 Dec 2026 (approved by Mark): one long reading job over every source.
   crypto_timeline: { via: 'openai', model: 'gpt-6.2-sol', reasoning: 'high' },
+  // One small question at a time, with the pages in front of it.
+  crypto_dates: { via: 'openai', model: 'gpt-6.2-sol', reasoning: 'medium' },
   // The bots moved off Hermes on 18 Dec 2026 (approved by Mark); a person waits for these, so medium reasoning.
   crypto_creators: { via: 'openai', model: 'gpt-6.2-astra', reasoning: 'medium' },
   // Ask moved off Hermes on 18 Dec 2026 (approved by Mark); answers should come back quickly.
@@ -125,7 +133,7 @@ const USAGE_DAYS = 30;
 
 /** Waiting between checks on a background answer, the longest an answer may stay queued, and per-job time limits. */
 export const openAITiming = { pollMs: 4_000, queuedLimitMs: 5 * 60_000, httpTimeoutMs: 60_000 };
-const OPENAI_TIME_LIMIT: Record<string, number> = { crypto_claims: 15 * 60_000, crypto_topics: 25 * 60_000, crypto_analysis: 30 * 60_000, crypto_timeline: 15 * 60_000, crypto_creators: 5 * 60_000, crypto_ask: 3 * 60_000 };
+const OPENAI_TIME_LIMIT: Record<string, number> = { crypto_claims: 15 * 60_000, crypto_topics: 25 * 60_000, crypto_analysis: 30 * 60_000, crypto_timeline: 15 * 60_000, crypto_dates: 4 * 60_000, crypto_creators: 5 * 60_000, crypto_ask: 3 * 60_000 };
 /** Jobs a person waits on, checked every second instead of every four, so an answer shows soon after it is ready (Ask, 18 Dec 2026, approved by Mark). */
 const QUICK_POLL_MS: Record<string, number> = { crypto_ask: 1_000 };
 
@@ -162,13 +170,14 @@ export function aiRoutes(): Record<AiTask, AiRoute> {
 }
 
 /** One route as sent by Control Center; an unknown model or reasoning level is refused, not guessed. */
-function parseRoute(value: any): AiRoute {
+function parseRoute(value: any, task: string): AiRoute {
   const via = value?.via;
   const model = value?.model;
   const reasoning = value?.reasoning;
   if (via !== 'openai' && via !== 'hermes') throw new AiConfigurationError('Choose OpenAI direct or Hermes.');
   if (!AI_MODELS.includes(model)) throw new AiConfigurationError(`Choose one of these models: ${AI_MODELS.join(', ')}.`);
   if (!AI_REASONING.includes(reasoning)) throw new AiConfigurationError('Choose low, medium or high reasoning.');
+  if (via === 'hermes' && searchesWeb(task)) throw new AiConfigurationError('Searching the web only works with OpenAI direct.');
   return { via, model, reasoning };
 }
 
@@ -177,7 +186,7 @@ function nextRoutes(input: unknown) {
   const next = { ...aiRoutes() };
   for (const [task, value] of Object.entries(input as Record<string, any>)) {
     if (!isTask(task)) throw new AiConfigurationError(`Unknown job: ${task}.`);
-    next[task] = parseRoute(value);
+    next[task] = parseRoute(value, task);
   }
   return next;
 }
@@ -188,7 +197,7 @@ function nextSecondRoutes(input: unknown) {
   for (const [task, value] of Object.entries(input as Record<string, any>)) {
     if (!isSideBySideTask(task)) throw new AiConfigurationError(`${isTask(task) ? 'This job has no second model' : 'Unknown job'}: ${task}.`);
     if (value === null) { next[task] = null; continue; }
-    const route = parseRoute(value);
+    const route = parseRoute(value, task);
     if (route.via !== 'openai') throw new AiConfigurationError('The second model runs on OpenAI direct.');
     next[task] = route;
   }
@@ -278,7 +287,7 @@ export function sideBySideModels(task: SideBySideTask) {
  * Usage
  * ------------------------------------------------------------------ */
 
-type DayUsage = { calls: number; failures: number; input: number; output: number; reasoning: number; seconds: number };
+type DayUsage = { calls: number; failures: number; input: number; output: number; reasoning: number; seconds: number; searches?: number };
 type JobUsage = { days: Record<string, DayUsage>; last?: { at: string; ok: boolean; via: string; model?: string; seconds: number; error?: string } };
 
 function readUsage(): Record<string, JobUsage> {
@@ -289,7 +298,7 @@ function readUsage(): Record<string, JobUsage> {
   }
 }
 
-function recordUsage(task: string, entry: { ok: boolean; via: string; model?: string; seconds: number; error?: unknown; input?: number; output?: number; reasoning?: number }) {
+function recordUsage(task: string, entry: { ok: boolean; via: string; model?: string; seconds: number; error?: unknown; input?: number; output?: number; reasoning?: number; searches?: number }) {
   if (!isTask(task)) return;
   const usage = readUsage();
   const job = usage[task] ?? { days: {} };
@@ -301,6 +310,7 @@ function recordUsage(task: string, entry: { ok: boolean; via: string; model?: st
   today.output += entry.output ?? 0;
   today.reasoning += entry.reasoning ?? 0;
   today.seconds += Math.round(entry.seconds);
+  if (entry.searches) today.searches = (today.searches ?? 0) + entry.searches;
   job.days[day] = today;
   for (const old of Object.keys(job.days).sort().slice(0, -USAGE_DAYS)) delete job.days[old];
   job.last = { at: new Date().toISOString(), ok: entry.ok, via: entry.via, model: entry.model, seconds: Math.round(entry.seconds), ...(entry.ok ? {} : { error: failureLabel(entry.error) }) };
@@ -308,11 +318,11 @@ function recordUsage(task: string, entry: { ok: boolean; via: string; model?: st
   run('INSERT OR REPLACE INTO app_settings(key,value) VALUES (?,?)', USAGE_KEY, JSON.stringify(usage));
 }
 
-/** A job's calls and tokens over the days kept, so a run can say what it used. */
+/** A job's calls, tokens and web searches over the days kept, so a run can say what it used. */
 export function taskTotals(task: AiTask) {
   const days = Object.values(readUsage()[task]?.days ?? {});
   const sum = (field: keyof DayUsage) => days.reduce((total, day) => total + (day[field] ?? 0), 0);
-  return { calls: sum('calls'), input: sum('input'), output: sum('output') };
+  return { calls: sum('calls'), input: sum('input'), output: sum('output'), searches: sum('searches') };
 }
 
 /** Each job's route, what it will actually use, and its calls and tokens over the last seven days. */
@@ -333,8 +343,9 @@ export function aiConnection() {
         route: routes[job.task],
         // Only side-by-side jobs carry a second model: null when it is off.
         ...(isSideBySideTask(job.task) ? { second: second[job.task] } : {}),
+        ...(searchesWeb(job.task) ? { web: true } : {}),
         effective: effectiveRoute(job.task).via,
-        week: { calls: sum('calls'), failures: sum('failures'), input: sum('input'), output: sum('output'), reasoning: sum('reasoning'), seconds: sum('seconds') },
+        week: { calls: sum('calls'), failures: sum('failures'), input: sum('input'), output: sum('output'), reasoning: sum('reasoning'), seconds: sum('seconds'), ...(searchesWeb(job.task) ? { searches: sum('searches') } : {}) },
         last: usage[job.task]?.last ?? null,
       };
     }),
@@ -378,6 +389,28 @@ export async function generate(input: string, options: AiGenerationOptions): Pro
   }
 }
 
+export type WebPage = { url: string; title?: string };
+/**
+ * One request that can search the web, along the job's route. The answer comes
+ * with the pages the search returned, so that the caller can refuse one that
+ * names a page nobody read. It is plain text: OpenAI does not combine its web
+ * search with JSON mode. `most` is how often the model may search or open a page.
+ */
+export async function searchWeb(input: string, options: { task: AiTask; instructions: string[]; most: number }): Promise<{ text: string; pages: WebPage[] }> {
+  const route = effectiveRoute(options.task);
+  if (route.via !== 'openai') throw new AiConfigurationError('No OpenAI key is set on the server, so the web cannot be searched.');
+  const started = Date.now();
+  const model = route.model ?? DEFAULT_ROUTE.model;
+  try {
+    const answer = await generateWithOpenAI(input, { instructions: options.instructions, model, reasoning: route.reasoning ?? DEFAULT_ROUTE.reasoning, timeoutMs: OPENAI_TIME_LIMIT[options.task] ?? 20 * 60_000, task: options.task, web: options.most });
+    recordUsage(options.task, { ok: true, via: 'openai', model, seconds: (Date.now() - started) / 1000, ...answer.usage, searches: answer.searches });
+    return { text: answer.text, pages: answer.pages };
+  } catch (error) {
+    recordUsage(options.task, { ok: false, via: 'openai', model, seconds: (Date.now() - started) / 1000, error });
+    throw error;
+  }
+}
+
 export type AiUsage = { input: number; output: number; reasoning: number };
 
 /**
@@ -402,7 +435,12 @@ export async function generateOnRoute(input: string, options: AiGenerationOption
 type OpenAIResponse = {
   id: string;
   status: 'queued' | 'in_progress' | 'completed' | 'failed' | 'incomplete' | 'cancelled' | string;
-  output?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
+  output?: Array<{
+    type?: string;
+    content?: Array<{ type?: string; text?: string; annotations?: Array<{ type?: string; url?: string; title?: string }> }>;
+    /** What a web search call did: searched, opened a page or looked for words in one. */
+    action?: { type?: string; url?: string; sources?: Array<{ url?: string }> };
+  }>;
   error?: { code?: string; message?: string } | null;
   incomplete_details?: { reason?: string } | null;
   usage?: { input_tokens?: number; output_tokens?: number; output_tokens_details?: { reasoning_tokens?: number } };
@@ -410,7 +448,8 @@ type OpenAIResponse = {
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function openAIRequest<T>(path: string, init: { method: string; body?: unknown }): Promise<T> {
+/** `waitMs`: for a request that is waited for until its answer is there. */
+async function openAIRequest<T>(path: string, init: { method: string; body?: unknown }, waitMs?: number): Promise<T> {
   const key = openAIKey();
   if (!key) throw new AiConfigurationError('No OpenAI key is set on the server.');
   let response: Response;
@@ -419,9 +458,10 @@ async function openAIRequest<T>(path: string, init: { method: string; body?: unk
       method: init.method,
       headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
-      signal: AbortSignal.timeout(openAITiming.httpTimeoutMs),
+      signal: AbortSignal.timeout(waitMs ?? openAITiming.httpTimeoutMs),
     });
   } catch (error) {
+    if (waitMs && error instanceof Error && error.name === 'TimeoutError') throw new Error(`OpenAI request timeout: no answer after ${Math.round(waitMs / 60_000)} minutes.`);
     const reason = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
     // An HTTP request that hangs is a connection problem; the job's own time limit is reported separately.
     throw new Error(`OpenAI network error (fetch failed): ${reason.replace(/timeout/gi, 'stall')}`);
@@ -454,11 +494,29 @@ export function outputText(response: OpenAIResponse) {
     .trim();
 }
 
+/** The pages a web search returned, the model opened or the answer cites, each once. */
+export function webPages(response: OpenAIResponse): WebPage[] {
+  const pages = new Map<string, WebPage>();
+  const add = (url: unknown, title?: unknown) => {
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url) || pages.get(url)?.title) return;
+    pages.set(url, { url, ...(typeof title === 'string' && title.trim() ? { title: title.trim() } : {}) });
+  };
+  for (const item of response.output ?? []) {
+    if (item.type === 'web_search_call') for (const url of [...(item.action?.sources ?? []).map((source) => source.url), item.action?.url]) add(url);
+    for (const note of (item.content ?? []).flatMap((part) => part.annotations ?? [])) if (note.type === 'url_citation') add(note.url, note.title);
+  }
+  return [...pages.values()];
+}
+
 /**
  * One request in OpenAI's background mode: create it, check back until it
  * finishes, read the answer, then delete the stored copy. The answer is asked
  * for as JSON. A request still queued after five minutes, or unfinished at the
  * job's time limit, is cancelled and reported as over the time limit.
+ *
+ * A request that may search the web (`web`, how often) is waited for instead
+ * and never stored: it takes a minute, and OpenAI is reported to leave the list
+ * of pages out of answers from background mode. It cannot ask for JSON.
  */
 /**
  * OpenAI's JSON mode refuses a request whose input never says "JSON"
@@ -468,21 +526,21 @@ export function outputText(response: OpenAIResponse) {
 export const JSON_REQUEST = 'Answer with the JSON object the instructions describe.';
 export const withJsonRequest = (input: string) => (/json/i.test(input) ? input : `${input}\n\n${JSON_REQUEST}`);
 
-export async function generateWithOpenAI(input: string, options: { instructions: string[]; model: string; reasoning: string; timeoutMs: number; task?: string }) {
+export async function generateWithOpenAI(input: string, options: { instructions: string[]; model: string; reasoning: string; timeoutMs: number; task?: string; web?: number }) {
   const started = Date.now();
   const created = await openAIRequest<OpenAIResponse>('/responses', {
     method: 'POST',
     body: {
       model: options.model,
       instructions: options.instructions.join('\n\n'),
-      input: withJsonRequest(input),
+      input: options.web ? input : withJsonRequest(input),
       reasoning: { effort: options.reasoning },
-      text: { format: { type: 'json_object' } },
-      background: true,
-      // Stored so a long answer can still be read when it finishes; deleted as soon as it has been read.
-      store: true,
+      ...(options.web
+        ? { tools: [{ type: 'web_search', search_context_size: 'low' }], max_tool_calls: options.web, include: ['web_search_call.action.sources'], store: false }
+        // Stored so a long answer can still be read when it finishes; deleted as soon as it has been read.
+        : { text: { format: { type: 'json_object' } }, background: true, store: true }),
     },
-  });
+  }, options.web ? options.timeoutMs : undefined);
   let response = created;
   let networkErrors = 0;
   while (response.status === 'queued' || response.status === 'in_progress') {
@@ -500,7 +558,7 @@ export async function generateWithOpenAI(input: string, options: { instructions:
       if (++networkErrors >= 5) throw error;
     }
   }
-  void openAIRequest(`/responses/${created.id}`, { method: 'DELETE' }).catch(() => undefined);
+  if (!options.web) void openAIRequest(`/responses/${created.id}`, { method: 'DELETE' }).catch(() => undefined);
   const usage = {
     input: response.usage?.input_tokens ?? 0,
     output: response.usage?.output_tokens ?? 0,
@@ -509,7 +567,9 @@ export async function generateWithOpenAI(input: string, options: { instructions:
   if (response.status === 'completed') {
     const text = outputText(response);
     if (!text) throw new Error('OpenAI returned an empty response.');
-    return { text, usage };
+    const calls = (response.output ?? []).filter((item) => item.type === 'web_search_call');
+    // Only a search is paid for; opening a page it found is not.
+    return { text, usage, searches: calls.filter((item) => (item.action?.type ?? 'search') === 'search').length, pages: webPages(response) };
   }
   if (response.status === 'incomplete') throw new Error(`OpenAI returned an empty response: the answer was incomplete (${response.incomplete_details?.reason ?? 'unknown reason'}).`);
   if (response.status === 'cancelled') throw new Error('OpenAI request timeout: the request was cancelled before it finished.');
@@ -521,14 +581,20 @@ export async function testAiRoute(task: string) {
   if (!isTask(task)) throw new AiConfigurationError(`Unknown job: ${task}.`);
   const route = effectiveRoute(task);
   const started = Date.now();
+  const result = (ok: boolean) => ({ ok, via: route.via, model: route.via === 'openai' ? route.model ?? null : null, seconds: Math.round((Date.now() - started) / 100) / 10 });
+  if (searchesWeb(task)) {
+    const { text, pages } = await searchWeb('Search the web for the home page of the US Securities and Exchange Commission. Then reply with the JSON object {"ok": true}.', {
+      task, instructions: ['You check that a web search works. Search once, then return JSON only.'], most: 2,
+    });
+    // An answer without a page was not looked up.
+    return result(pages.length > 0 && /"ok"\s*:\s*true/.test(text));
+  }
   const text = await generate('Reply with the JSON object {"ok": true}.', {
     task, instructions: ['You check that a connection works. Return JSON only.'], maxTokens: 200, timeoutMs: 120_000, temperature: 0,
   });
-  let ok = false;
   try {
-    ok = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ''))?.ok === true;
+    return result(JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ''))?.ok === true);
   } catch {
-    ok = false;
+    return result(false);
   }
-  return { ok, via: route.via, model: route.via === 'openai' ? route.model ?? null : null, seconds: Math.round((Date.now() - started) / 100) / 10 };
 }

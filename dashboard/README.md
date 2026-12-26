@@ -794,8 +794,9 @@ read once more, only for what happened.
   met while filing: the crash of 10 October 2025 had nine. Those that are one event
   become one entry with all the sources, named after the entry the AI puts first;
   the search also finds it by what the other sources call it. Events with certain days more than 45 days apart are never joined,
-  nor are two that Mark dated differently or told apart. The audit log keeps what
-  was joined (`timeline.events.join`).
+  nor are two that Mark dated differently or told apart, nor two that one source
+  lists as separate events, here or while filing (26 December 2026). The audit log
+  keeps what was joined (`timeline.events.join`).
 - **The day from the web** (`timeline-web.ts`, task `crypto_dates`, 26 December 2026,
   approved by Mark). The AI knows no dates from after its training: of the 185
   events since June 2026, 118 were dated about, from the day a source came out. So

@@ -45,6 +45,12 @@ describe('read routes', () => {
     expect(typeof b.telegram_sync.configured).toBe('boolean');
   });
 
+  it('gives the sidebar the same counts and nothing else', async () => {
+    const [counts, brief] = [await json('/api/sidebar'), await json('/api/brief')];
+    expect(counts).toEqual({ evidence_processing: brief.evidence_processing, telegram_sync: brief.telegram_sync });
+    expect(typeof counts.evidence_processing.ready).toBe('number');
+  });
+
   it('filters events by the stored taxonomy, not by family', async () => {
     const all = await json('/api/events?limit=500');
     expect(all.total).toBe(66);
@@ -383,7 +389,7 @@ describe('media authorisation', () => {
   });
 
   it('never returns a filesystem path in any payload', async () => {
-    for (const p of ['/api/brief', '/api/events?limit=5', '/api/media', '/api/reconciliation']) {
+    for (const p of ['/api/brief', '/api/sidebar', '/api/events?limit=5', '/api/media', '/api/reconciliation']) {
       const text = await (await get(p)).text();
       expect(text).not.toMatch(/\/Users\//);
       expect(text).not.toMatch(/\/srv\//);

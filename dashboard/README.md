@@ -735,7 +735,16 @@ read once more, only for what happened.
   an event. Figures and names have to be in the source, allowing for numbers said
   in words and names a transcript misspells; an entry that fails a check is
   written once more and then left out. The legal page at the end of research
-  firms' articles is not read.
+  firms' articles is not read, nor the code of a web page that a newsletter was
+  saved with.
+- **The passage** an event shows is cut from the block the AI points to: the
+  sentences with the words that date it, those that share words with the headline,
+  and above all those that name what it is about. A name counts in full, by its
+  initials ("SVB") or by the part that sets it apart ("Kelp" for Kelp DAO); short
+  ones need their capitals, because a base is not Base. Each record keeps which way
+  of choosing it had. After that changes in the code, the site chooses the passages
+  it already has again, from the same blocks and without the AI, starting 20 seconds
+  after it starts.
 - **What to list** is Mark's to change: Control center, Timeline. The default asks
   for a handful of events an hour, one entry for one story with its details in
   the text, and passing mentions only of what the whole industry knows. It came
@@ -760,27 +769,29 @@ read once more, only for what happened.
   says when the date is from there. It fills in what the sources leave open ("the
   sources say February 2025", then the day). It also stands against a source that
   is vague or misspoke: people who talk from memory say "in 2007" for 2017, or
-  "April" for a launch on 18 March, and of the 13 days that differed after the
-  first full read the AI had at least 12 right. A day the source names itself
-  stands, unless only its year is off. So does the source when the two are more
-  than about four months apart, because then they are two events, or when it came
-  out before the AI's day. It replaces an estimate only when it falls in the weeks
+  "April" for a launch on 18 March, and of the 17 dates that differed after the
+  first full read the AI had at least 15 right. A day the source names itself
+  stands, unless only its year is off. So does the source when the two are far
+  apart (45 days from a day, 120 from a month or quarter, 200 from a year), because
+  then they are two events, or when it came out before the AI's day. It replaces an estimate only when it falls in the weeks
   before the source came out. Where the two disagree, the event is listed in
   Control center for a look.
 - **One event, several sources.** New findings are compared with the events
   already there, 25 at a time. Only entries that share a name or wording, or a
   day, and whose dates can match are offered to the AI, and only an offered match
   is taken. The date that is best supported wins: spelled out over counted back,
-  an early source over a late one, dates that agree over one that stands alone. If
-  it is only a month or a year, a finer date that fits it is shown.
+  an early source over a late one, and the date most sources agree on. A date after
+  another source already told of the event is ruled out (with three sources or more,
+  after the second, so that one wrong release date decides nothing). If the best date
+  is only a month or a year, a finer one that fits it is shown.
 - **After the reading** (`timeline-joining.ts`), every event goes through two
   steps, once. First the AI is asked when each event happened whose sources do not
   give the day: while reading it keeps to one source, here it answers from what it
-  knows, or not at all. A month it gives only fills in what is open. Then the
-  events are compared with each other, up to 40 in a request with the look-alikes
-  together, because two entries that both exist never met while filing: the crash
-  of 10 October 2025 had nine. Those that are one event become one entry with all
-  the sources. Events with certain days more than 45 days apart are never joined,
+  knows, or not at all. Then the events are compared with each other, up to 40 in a
+  request with the look-alikes together, because two entries that both exist never
+  met while filing: the crash of 10 October 2025 had nine. Those that are one event
+  become one entry with all the sources, named after the entry the AI puts first;
+  the search also finds it by what the other sources call it. Events with certain days more than 45 days apart are never joined,
   nor are two that Mark dated differently or told apart. The audit log keeps what
   was joined (`timeline.events.join`).
 - **The imported dates** come in as findings with the least say, because nothing
@@ -800,15 +811,16 @@ time. After it, the site reads new sources by itself, and reads one again when i
 release date changes. After a change to the instruction the panel offers to read
 the earlier ones again; the site never does that by itself. In an event's window
 he can change the date or take the event off; both survive later runs, also when
-the event's only source is read again, and can be undone. He can also take a source
-out ("Not this event"), which gives it an entry of its own that is not joined again
-by itself, or join two entries. **Big events only**
+the event's only source is read again, and can be undone. The window lists what each
+source tells of the event, once or more often. He can take one account out ("Not
+this event"), which gives it an entry of its own that is not joined again by itself,
+name the event after another account ("Use this title"), or join two entries. **Big events only**
 keeps those the whole industry knows (weight 3) or that three sources tell. The
 search looks through every year.
 
 `generation_meta` holds `timeline.read.<source_id>` (what one source says
 happened, with the release date, the rules and the instruction it was read with,
-and how often the AI had to correct an entry, by check) and `timeline.events.v1` (which
+how its passages were chosen, and how often the AI had to correct an entry, by check) and `timeline.events.v1` (which
 findings are one event, the date the AI gave when asked, whether the event was asked
 about and compared, and Mark's changes). `timeline.events.live` and
 `timeline.events.job` are in `app_settings`. No schema change, and no claim,
@@ -816,7 +828,8 @@ imported date or source is changed. APIs: `GET /api/prompt-controls/timeline/eve
 `POST .../read` with `{"mode":"all"}`, `{"mode":"list","sources":[...]}` or
 `{"mode":"compare"}`, `POST .../stop`, `POST .../live` with `{"on":true}`,
 `GET /api/timeline/:id/alike`, and `PATCH /api/timeline/:id` with `date`, `hidden`,
-`apart` (a source to take out) or `same_as` (another event).
+`apart` (an account to take out, or a source with all of its own), `same_as` (another
+event) or `lead` (the account that names it).
 
 A guest gets the events only after the switch, and each is built from the sources
 a guest may read: an event told only by a private one is not there, and the

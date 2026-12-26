@@ -77,7 +77,7 @@ import {
 } from './reextraction.js';
 import { FeedError, feedOverview, reconcileFeed, saveFeedSettings, setSkipped, startFeedWorker, startSend, tickOnSite } from './transcript-feed.js';
 import { queueTimelineRead, READ_LIST_LIMIT, startTimelineEventsWorker, stopTimelineRead, timelineEventsStatus, timelineJobBusy } from './timeline-events-job.js';
-import { editEvent, joinWith, setTimelineLive, takeApart, TimelineEventError } from './timeline-events.js';
+import { editEvent, joinWith, nameAfter, setTimelineLive, takeApart, TimelineEventError } from './timeline-events.js';
 import { lookAlikes } from './timeline-joining.js';
 import { LIST_LIMIT, queueTopicAnalysis, startTopicAnalysisWorker, stopTopicAnalysis, topicAnalysisBusy, topicAnalysisStatus } from './topic-analysis-job.js';
 import { pageModels, TopicAnalysisError, useKeptAnalysis } from './topic-analysis.js';
@@ -363,6 +363,9 @@ app.get('/api/brief', async () => {
     },
   };
 });
+
+/** What the sidebar shows. Every open page asks for it every five seconds, so it only counts, and leaves out the 100 KB of overview above that no page shows. */
+app.get('/api/sidebar', async () => ({ evidence_processing: processingSummary(), telegram_sync: { ...t.telegramSync(), configured: telegramSyncConfigured() } }));
 
 app.get('/api/facets', async () => t.facetOptions());
 
@@ -885,10 +888,11 @@ app.post('/api/prompt-controls/timeline/live', async (req, reply) => {
 app.get('/api/timeline/:id/alike', async (req) => ({ events: lookAlikes((req.params as { id: string }).id) }));
 app.patch('/api/timeline/:id', async (req, reply) => {
   const [actor, id] = [requestActor(req), (req.params as { id: string }).id];
-  const body = (req.body ?? {}) as { date?: unknown; hidden?: unknown; apart?: unknown; same_as?: unknown };
+  const body = (req.body ?? {}) as { date?: unknown; hidden?: unknown; apart?: unknown; same_as?: unknown; lead?: unknown };
   try {
-    // One of: take a source out, make another entry part of this one, or set its date or whether it shows.
-    const event = body.apart !== undefined ? takeApart(actor, id, String(body.apart)) : body.same_as !== undefined ? joinWith(actor, id, String(body.same_as)) : editEvent(actor, id, body);
+    // One of: take an account out, make another entry part of this one, name it after one of its accounts, or set its date or whether it shows.
+    const event = body.apart !== undefined ? takeApart(actor, id, String(body.apart)) : body.same_as !== undefined ? joinWith(actor, id, String(body.same_as))
+      : body.lead !== undefined ? nameAfter(actor, id, String(body.lead)) : editEvent(actor, id, body);
     forgetGuestView();
     return event;
   } catch (error) {

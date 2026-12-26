@@ -625,6 +625,22 @@ export function search(q: string, limit = 40) {
   return { query: q, results: deduped };
 }
 
+/** How many sources came in by Telegram, and how far they are. */
+export function telegramSync() {
+  const counts = one<any>(
+    `SELECT count(*) AS received,
+            coalesce(sum(CASE WHEN status='ready' THEN 1 ELSE 0 END), 0) AS ready,
+            coalesce(sum(CASE WHEN status IN ('queued','processing') THEN 1 ELSE 0 END), 0) AS processing,
+            coalesce(sum(CASE WHEN status='failed' THEN 1 ELSE 0 END), 0) AS failed,
+            max(updated_at) AS updated_at
+       FROM source_sync_jobs`,
+  )!;
+  counts.synced = one<{ c: number }>(
+    "SELECT count(*) c FROM sources WHERE origin='ingested' AND source_channel='telegram'",
+  )!.c;
+  return counts;
+}
+
 export function brief() {
   const counts = one<any>(
     `SELECT (SELECT count(*) FROM events e WHERE ${RESEARCH_EVENT}) events,
@@ -638,18 +654,6 @@ export function brief() {
             (SELECT count(*) FROM event_editorial WHERE kind NOT IN ('research','replaced')) archived_source_records,
             (SELECT count(*) FROM event_editorial WHERE kind='replaced') replaced_claims`,
   )!;
-
-  const telegramSync = one<any>(
-    `SELECT count(*) AS received,
-            coalesce(sum(CASE WHEN status='ready' THEN 1 ELSE 0 END), 0) AS ready,
-            coalesce(sum(CASE WHEN status IN ('queued','processing') THEN 1 ELSE 0 END), 0) AS processing,
-            coalesce(sum(CASE WHEN status='failed' THEN 1 ELSE 0 END), 0) AS failed,
-            max(updated_at) AS updated_at
-       FROM source_sync_jobs`,
-  )!;
-  telegramSync.synced = one<{ c: number }>(
-    "SELECT count(*) c FROM sources WHERE origin='ingested' AND source_channel='telegram'",
-  )!.c;
 
   const theme = one('SELECT id, title, through_line FROM themes LIMIT 1');
   const themeCoverage = one<{ c: number }>('SELECT count(DISTINCT event_id) c FROM theme_events')!.c;
@@ -708,7 +712,7 @@ export function brief() {
   const recentQuestions = listAskHistory('', 5);
   const topics = listTopics(8);
 
-  return { counts, telegram_sync: telegramSync, theme, themeCoverage, gaps, highSignal, categories, captureByMonth, subjectByYear, recentDrafts, lastRead, range, recentSources, recentQuestions, topics };
+  return { counts, telegram_sync: telegramSync(), theme, themeCoverage, gaps, highSignal, categories, captureByMonth, subjectByYear, recentDrafts, lastRead, range, recentSources, recentQuestions, topics };
 }
 
 type TopicGroup = { key: string; title: string; description?: string; event_ids: string[]; tags: string[]; unfiled?: boolean };

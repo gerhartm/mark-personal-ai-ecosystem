@@ -192,6 +192,10 @@ describe('a draft\'s text', () => {
     expect(before(marked)).toEqual([['holidays.', 'c1'], ['ays. More', 'c1,c2'], [' More and', 'w1,c2']]);
   });
 
+  it('joins citations that end up in the same place', () => {
+    expect(text.readMarked('<spicy>Yes.[c1]</spicy>[c2] No.', ids, ['spicy'])).toMatchObject({ text: 'Yes. No.', cites: [{ at: 4, ids: ['c1', 'c2'] }] });
+  });
+
   it('names an id that is not in the evidence, and drops tags of tones that were not picked', () => {
     const marked = text.readMarked('A <wry>dry</wry> line.[c9] And <b>bold</b> [a note]', ids, ['spicy']);
     expect(marked).toMatchObject({ text: 'A dry line. And bold [a note]', cites: [], marks: [], unknown: ['c9'] });
@@ -225,6 +229,7 @@ describe('a draft\'s text', () => {
     const moved = text.moveMarks(marked, 'Plainly: On bank rails, no. Cards already run through weekends and holidays. It is old.');
     expect(spans(moved)).toEqual([['spicy', 'On bank rails, no.']]);
     expect(before(moved)).toEqual([['holidays.', 'c1']]);
+    expect(text.moveMarks(marked, 'Something else altogether.')).toEqual({ text: 'Something else altogether.', cites: [], marks: [] });
     // Of two places with the same words, the nearer one.
     const twice = text.readMarked('Money moves on Sunday. Then again, money moves on Sunday.[c1]', ids);
     expect(text.moveMarks(twice, 'Money moves on Sunday. Then again, money moves on Sunday. Yes.').cites).toEqual([{ at: 57, ids: ['c1'] }]);
@@ -255,6 +260,15 @@ describe('the choices on the page', () => {
     expect((await owner('DELETE', `/api/prep/presets/${again[0].id}`)).statusCode).toBe(404);
   });
 
+  it('has room for twelve presets', () => {
+    for (let number = 1; number <= settings.PREP_LIMITS.presets; number++) settings.savePreset('mark', { name: `Preset ${number}`, settings: choices });
+    expect(() => settings.savePreset('mark', { name: 'One more', settings: choices })).toThrow(expect.objectContaining({ code: 'too_many_presets' }));
+    // One that is there already can still be changed.
+    expect(settings.savePreset('mark', { name: 'Preset 3', settings: { ...choices, goal: 'noticed' } })[2].settings.goal).toBe('noticed');
+    for (const preset of settings.prepPresets()) settings.deletePreset('mark', preset.id);
+    expect(settings.prepPresets()).toEqual([]);
+  });
+
   it('has an instruction for every tone and goal, and refuses a page that loses one', () => {
     const entries = settings.readEntries(settings.DEFAULT_PREP_TONES);
     expect([...entries.keys()]).toEqual([...settings.PREP_TONES, ...settings.PREP_GOALS].map((item) => item.label));
@@ -273,6 +287,20 @@ describe('what the research holds', () => {
     expect(evidence.nameCounts('perpabc and perp abc').map((item) => item.name)).toEqual(['ABC']);
     expect(research.coverageLine(names)).toBe('Your research mentions Harborpay in 2 claims (newest Sep 18, 2026), NORVIK in 1 claim (newest Oct 26, 2026), Perp[ABC] in 1 claim (newest Oct 26, 2026). No claim mentions Zorblax.');
     expect(research.coverageLine([])).toBe('');
+  });
+
+  it('does not take a word for a name because it opens a sentence, unless it always does', () => {
+    // "Open interest in perps ..." starts a claim.
+    expect(evidence.nameCounts('who has open positions')).toEqual([]);
+    const said = (...texts: string[]) => texts.map((words) => ({ text: words, said_on: '2026-05-01' })) as any[];
+    expect(evidence.nameCounts('what does zara think', said('Zara said one.', 'Zara said two.'))).toEqual([]);
+    expect(evidence.nameCounts('what does zara think', said('Zara said one.', 'Zara said two.', 'Zara said three.'))).toEqual([{ name: 'Zara', claims: 3, newest: '2026-05-01' }]);
+  });
+
+  it('takes no more than seven claims from one topic, and always open for no figure', () => {
+    const many = Array.from({ length: 9 }, (_, index) => ({ ref: `m${index}:0`, text: `Claim number ${index}.`, source: 'A source', significance: 3, said_on: null })) as any[];
+    expect(evidence.candidateClaims({ question: 'something else', topics: [{ claims: many.map((claim) => claim.ref) } as any], phrases: [] }, many)).toHaveLength(evidence.CANDIDATES.topic);
+    expect(evidence.missingFigures('It trades 24/7 and costs 30 cents.', 'It never closes.')).toEqual(['30']);
   });
 
   it('ranks claims by the rare words they share with the question, and by whole phrases', () => {
@@ -383,6 +411,10 @@ describe('finding connections', () => {
     ]);
     answers.web = ['Nothing certain, sorry.'];
     expect(await research.findOutside(QUESTION, '')).toEqual([]);
+    // Without the key there is nothing to search with.
+    const key = process.env.OPENAI_API_KEY;
+    delete process.env.OPENAI_API_KEY;
+    try { await expect(research.findOutside(QUESTION, '')).rejects.toMatchObject({ code: 'no_web', status: 409 }); } finally { process.env.OPENAI_API_KEY = key; }
   });
 });
 
@@ -438,6 +470,14 @@ describe('writing a post', () => {
     expect(piece.drafts[0].posts[0].text).toContain('Harborpay already funds');
   });
 
+  it('keeps the first answer when the second is worse', async () => {
+    const wrong = HARD.replace('Harborpay already funds', 'Citadel already funds');
+    answers.write = [POSTS({ drafts: [draft('hard', wrong), draft('flip', FLIP)] }), POSTS({ drafts: [draft('hard', wrong.replace('weekends', '80% of weekends')), draft('flip', FLIP)] })];
+    const piece = await write();
+    expect(sent('write')).toHaveLength(2);
+    expect(piece.warnings).toEqual(['Test A names Citadel, which neither your question nor the evidence mentions.']);
+  });
+
   it('saves what still fails with a warning Mark can check', async () => {
     const long = `${HARD} ${'And on it goes. '.repeat(6)}`;
     answers.write = [POSTS({ drafts: [draft('hard', long), draft('flip', FLIP.replace('[c2]', '[c1]').replace('Nobody tells you this:', 'Here is a thing:'))] })];
@@ -461,6 +501,29 @@ describe('writing a post', () => {
     expect((await write()).warnings.filter((warning) => /quotation/.test(warning))).toEqual([]);
   });
 
+  it('says when a draft cites nothing or talks about the research', async () => {
+    answers.write = [POSTS({ drafts: [draft('hard', HARD.replace(/\[[cw]1\]/g, '')), draft('flip', FLIP.replace('Which of your clients would move that money first?', 'My research shows who pays. Who moves first?'))] })];
+    expect((await write()).warnings).toEqual(['Test A cites no evidence.', 'Test B talks about the research itself ("My research shows").']);
+  });
+
+  it('gives LinkedIn 1,300 characters and says when a post is longer', async () => {
+    const long = `${HARD}\n\n${'Money that waits for Monday is money that cannot trade on Sunday. '.repeat(9)}Who owns that at a broker?`;
+    answers.write = [POSTS({ drafts: [draft('hard', long), draft('flip', `${FLIP}\n\n${'It adds up. '.repeat(100)}Who pays?`)] })];
+    const piece = await write({ format: 'linkedin' });
+    expect(piece.drafts[0].posts[0].text.length).toBeGreaterThan(800);
+    expect(piece.warnings).toEqual([expect.stringMatching(/^Test B is 1,\d{3} characters; the limit is 1,300\.$/)]);
+    expect(sent('write')[0].instructions).toContain('Each draft is one LinkedIn post of 700 to 1,300 characters');
+  });
+
+  it('follows the words Mark gives a tone, and takes outside facts only from a web address', async () => {
+    prompts.savePromptControl('prep_tones', settings.DEFAULT_PREP_TONES.replace('Spicy: ', 'Spicy: Name the loser. '), 'mark');
+    answers.write = [POSTS()];
+    const piece = await write({}, { outside: [...outside, { ...outside[0], fact: 'A fact with an address that is no web page.', url: 'javascript:alert(1)' }] });
+    prompts.savePromptControl('prep_tones', settings.DEFAULT_PREP_TONES, 'mark');
+    expect(sent('write')[0].instructions).toContain('First: Spicy. Name the loser. Take a clear side');
+    expect(piece.outside.map((item) => item.url)).toEqual(['https://news.example/norvik']);
+  });
+
   it('does not write again over a tone that is not marked or a missing question', async () => {
     answers.write = [POSTS({ drafts: [draft('hard', HARD.replace(/<\/?serious>/g, '')), draft('flip', FLIP.replace('Which of your clients would move that money first?', 'That is all.'))] })];
     const piece = await write();
@@ -470,6 +533,8 @@ describe('writing a post', () => {
 
   it('leaves out a spicier line that does not hold up, and one nobody asked for', async () => {
     answers.write = [POSTS({ spicier: { text: 'Quillex lost 99% of its users over it, and nobody there will say so.[c3]' } })];
+    expect((await write()).spicier).toBeNull();
+    answers.write = [POSTS({ spicier: { text: 'Quillex called its repayment a one-time decision, and nobody asked why.' } })];
     expect((await write()).spicier).toBeNull();
     answers.write = [POSTS({ drafts: [draft('hard', HARD.replace(/<\/?spicy>/g, '')), draft('flip', FLIP.replace(/<\/?spicy>/g, ''))] })];
     const calm = await write({ tones: ['serious'] });
@@ -686,5 +751,13 @@ describe('the page', () => {
     for (const [method, url] of [['GET', '/api/prep/setup'], ['GET', '/api/prep/names?q=x'], ['POST', '/api/prep/jobs'], ['GET', '/api/prep/jobs/x'], ['PUT', '/api/prep/text'], ['POST', '/api/prep/presets'], ['DELETE', '/api/prep/presets/x']]) {
       expect([url, (await inject(guestCookie, method, url, method === 'GET' ? undefined : {})).statusCode]).toEqual([url, 403]);
     }
+  });
+
+  // Last, because it uses up what may be started in a minute.
+  it('starts no more than twenty jobs a minute', async () => {
+    const codes: string[] = [];
+    for (let number = 0; number < 21; number++) codes.push((await owner('POST', '/api/prep/jobs', { kind: 'nothing' })).json().error);
+    expect(codes[0]).toBe('invalid_job');
+    expect(codes.at(-1)).toBe('rate_limited');
   });
 });

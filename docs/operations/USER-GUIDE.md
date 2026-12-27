@@ -159,13 +159,13 @@ to that source.
    points for a meeting.
 2. Write your question, or start from a topic. When you leave the field, the site
    looks through your research for the claims that fit and says what is missing.
-   That costs about 6 cents a question.
+   That costs about 5 cents a question.
 3. Tick the claims to build on. "Search the web" looks up what is missing (about
    10 cents). What it finds is marked "web" everywhere, because it is not in your
    research.
 4. Pick who it is for, one or two tones and a goal. For a post, also pick two
    openers and check the harder version of your question.
-5. Press Write. It takes about a minute (two for a thread), and you can leave the
+5. Press Write. It takes about half a minute and about 10 cents. You can leave the
    page: the result is kept in Saved work.
 
 What you get:
@@ -176,9 +176,10 @@ What you get:
 - **Talking points** come with what backs each one up, answers to pushback,
   questions to ask and a close. "Practice" hides the answers; "Print as a card"
   and "Copy as notes" are for the meeting itself.
-- Numbers in the text lead to the claim they come from. An orange box above a
-  draft lists what the site could not find in your sources. Check that before you
-  post.
+- Numbers in the text lead to the claim they come from. A second AI compares each
+  sentence with its source. An orange box above a draft lists what does not match
+  or could not be found. Check that before you post, and read the draft against
+  its sources anyway: the second AI can miss something.
 - "Ask for a change" rewrites it in your words. "Edit" lets you change the text
   yourself; the site then checks the figures and names again.
 

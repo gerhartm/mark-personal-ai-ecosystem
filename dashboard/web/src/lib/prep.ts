@@ -47,7 +47,7 @@ export type PackItem = { id: string; picked: boolean } & ({ kind: 'claim'; claim
 export type Piece = {
   version: 2; id: string; revision: number; format: Format; settings: Settings; model: string; harder: string;
   hooks: Array<{ id: HookId } & Marked>; drafts: Draft[]; spicier: Marked | null; could_name: string | null; points: Points | null;
-  careful: string[]; warnings: string[]; pack: { items: PackItem[] }; coverage: Coverage | null; connections: Connection[]; outside: Outside[];
+  careful: string[]; warnings: string[]; compared?: boolean; pack: { items: PackItem[] }; coverage: Coverage | null; connections: Connection[]; outside: Outside[];
   from?: { id: string; format: Format };
 };
 export type Job = { id: string; kind: string; status: 'running' | 'done' | 'failed'; stage: string; seconds: number; result?: any; error?: { code: string; message: string } };

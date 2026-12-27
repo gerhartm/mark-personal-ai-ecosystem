@@ -17,11 +17,11 @@ vi.mock('../src/hermes-client.js', async (importOriginal) => ({
   generateWithHermes: vi.fn(async () => { throw new Error('Hermes should not be called.'); }),
 }));
 
-type Kind = 'topics' | 'connections' | 'web' | 'write';
+type Kind = 'topics' | 'connections' | 'web' | 'write' | 'compare';
 type Request = { kind: Kind; model: string; effort: string; instructions: string; input: string };
 const requests: Request[] = [];
 /** What the stand-in answers, by kind; a list is used up one by one, its last answer stays. */
-const answers: Record<Kind, Array<unknown | ((request: Request) => unknown)>> = { topics: [], connections: [], web: [], write: [] };
+const answers: Record<Kind, Array<unknown | ((request: Request) => unknown)>> = { topics: [], connections: [], web: [], write: [], compare: [] };
 let webPages: Array<{ url: string; title?: string }> = [];
 let fail: Partial<Record<Kind, { status: number; code: string }>> = {};
 let hold: Promise<void> | null = null;
@@ -94,7 +94,7 @@ const forPoints = [...picked, { ref: ref(OPEN), why: 'How big the market is that
 
 /** The claims a request offers to choose from. */
 const claimLines = (request: Request): any[] => request.input.split('\nCLAIMS\n')[1].split('\n').filter((line) => line.startsWith('{')).map((line) => JSON.parse(line));
-const kindOf = (body: any): Kind => (body.tools ? 'web' : /TOPICS lists every topic/.test(body.instructions) ? 'topics' : /which claims from Mark's own crypto research/.test(body.instructions) ? 'connections' : 'write');
+const kindOf = (body: any): Kind => (body.tools ? 'web' : /^You compare texts with their sources/.test(body.instructions) ? 'compare' : /TOPICS lists every topic/.test(body.instructions) ? 'topics' : /which claims from Mark's own crypto research/.test(body.instructions) ? 'connections' : 'write');
 const sent = (kind: Kind) => requests.filter((request) => request.kind === kind);
 
 beforeAll(async () => {
@@ -174,6 +174,7 @@ afterAll(async () => {
 beforeEach(() => {
   requests.length = 0;
   for (const kind of Object.keys(answers) as Kind[]) answers[kind] = [];
+  answers.compare = [{ issues: [] }];
   webPages = [];
   fail = {};
   hold = null;
@@ -249,6 +250,20 @@ describe('the choices on the page', () => {
     expect(settings.audienceText({ audience: 'payments', audience_note: 'They know rails, not perps' })).toBe('Payments and fintech operators. They know rails, not perps');
   });
 
+  it('gives the opener that asks to the draft that asks', () => {
+    const pair = (...openers: any[]) => [writing.openerFor({ openers }, 'hard'), writing.openerFor({ openers }, 'flip')];
+    expect(pair('question', 'nobody')).toEqual(['question', 'nobody']);
+    expect(pair('nobody', 'question')).toEqual(['question', 'nobody']);
+    expect(pair('bet', 'whatif')).toEqual(['whatif', 'bet']);
+    // Two of a kind go in the order they were picked; one alone goes where it fits.
+    expect(pair('cost', 'bet')).toEqual(['cost', 'bet']);
+    expect(pair('whatif', 'question')).toEqual(['whatif', 'question']);
+    expect(pair('question')).toEqual(['question', null]);
+    expect(pair('nobody')).toEqual([null, 'nobody']);
+    expect(pair()).toEqual([null, null]);
+    expect([writing.openerFor({ openers: ['nobody', 'question'] }, 'number'), writing.openerFor({ openers: ['nobody', 'question'] }, 'plain')]).toEqual(['question', 'nobody']);
+  });
+
   it('keeps presets by name', async () => {
     const saved = await owner('POST', '/api/prep/presets', { name: 'Payments, spicy', settings: choices });
     expect(saved.json().presets).toEqual([{ id: expect.any(String), name: 'Payments, spicy', settings: { format: 'x', audience: 'payments', audience_note: '', tones: ['spicy', 'serious'], goal: 'conversation', openers: ['question', 'nobody'] } }]);
@@ -295,6 +310,12 @@ describe('what the research holds', () => {
     const said = (...texts: string[]) => texts.map((words) => ({ text: words, said_on: '2026-05-01' })) as any[];
     expect(evidence.nameCounts('what does zara think', said('Zara said one.', 'Zara said two.'))).toEqual([]);
     expect(evidence.nameCounts('what does zara think', said('Zara said one.', 'Zara said two.', 'Zara said three.'))).toEqual([{ name: 'Zara', claims: 3, newest: '2026-05-01' }]);
+  });
+
+  it('counts a company called like a thing only where it is the company', () => {
+    const said = (...texts: string[]) => texts.map((words, index) => ({ text: words, said_on: `2026-0${index + 1}-01` })) as any[];
+    const claims = said('Ada said Ferry moved $2 billion.', 'Ferry was bought in 2024.', 'Moving coins over a ferry takes minutes.', 'Two ferries were hacked.', 'Ada Cole runs Ferry.');
+    expect(evidence.nameCounts('what does ferry do next', claims)).toEqual([{ name: 'Ferry', claims: 3, newest: '2026-05-01' }]);
   });
 
   it('takes no more than seven claims from one topic, and always open for no figure', () => {
@@ -374,6 +395,19 @@ describe('finding connections', () => {
     expect(found.harder).toBe('');
   });
 
+  it('takes the ids the AI chooses by out of what Mark reads', async () => {
+    expect(research.withoutIds('The closest are the plan (c7), the filing from May 2026 (c70) and a talk (c3, 2026; exact date unknown).')).toBe('The closest are the plan, the filing from May 2026 and a talk (2026; exact date unknown).');
+    expect(research.withoutIds('Claims c1, c2 and c14 say so. See [c9, w2].')).toBe('Claims say so. See.');
+    expect(research.withoutIds('The W3C and C4 stay.')).toBe('The W3C and C4 stay.');
+    answers.topics = [{ topics: [1], words: [] }];
+    answers.connections = [connect([[WEEKEND, 'With c2 it shows money that moves when banks do not.']], { coverage: 'Two claims come close: the weekend one (c1) and the one on KYC (c2, September 2026).', harder: 'a Sunday (c1)' })];
+    const found = await research.findConnections(settings.prepSettings(choices));
+    expect(found.connections[0].why).toBe('With it shows money that moves when banks do not.');
+    expect(found.coverage.text).toBe('Two claims come close: the weekend one and the one on KYC (September 2026).');
+    expect(found.harder).toBe('a Sunday');
+    expect(sent('connections')[0].instructions).toContain('never write one in why or coverage');
+  });
+
   it('asks once more when no connection was usable, and finds others when asked for more', async () => {
     answers.topics = [{ topics: [1], words: [] }];
     answers.connections = [{ connections: [{ id: 'c77', why: 'Not a claim here at all.' }], coverage: '', missing: null, harder: '' }, connect([[WEEKEND, 'Money that moves when banks do not.']])];
@@ -424,7 +458,7 @@ describe('writing a post', () => {
   it('writes four hook versions and two test drafts from the evidence, and saves them', async () => {
     answers.write = [POSTS()];
     const piece = await write({}, { coverage: { text: 'Nothing on the announcement itself.', missing: 'the announcement', names: [{ name: 'Harborpay', claims: 2, newest: '2026-09-18' }] } });
-    expect(requests).toHaveLength(1);
+    expect(requests.map((item) => item.kind)).toEqual(['write', 'compare']);
     const [request] = requests;
     expect(request).toMatchObject({ kind: 'write', model: 'gpt-6.2-astra', effort: 'medium' });
     // Only what was picked is sent, the first tone for structure and the second for texture.
@@ -468,6 +502,71 @@ describe('writing a post', () => {
     expect(again).toContain('YOUR LAST ANSWER\n{"harder"');
     expect(piece.warnings).toEqual([]);
     expect(piece.drafts[0].posts[0].text).toContain('Harborpay already funds');
+  });
+
+  it('has five angles weighed before it writes, and keeps those that rest on evidence', async () => {
+    answers.write = [POSTS({ angles: [{ id: 'c2', angle: 'They think funding is free; $60 billion sits still, so it is the cost to attack.' }, { id: '[w1]', angle: 'They read a trading story; it is a payments story for whoever funds it.' }, { id: 'c99', angle: 'This one rests on nothing in the evidence at all.' }, { id: 'c1', angle: 'Too short.' }] })];
+    const piece = await write();
+    expect(piece.angles?.map((angle) => angle.id)).toEqual(['c2', 'w1']);
+    expect(sent('write')[0].instructions).toContain('angles: before anything else, five different ones');
+    expect(sent('write')[0].instructions).toContain('Return JSON only: {"angles":[{"id":"c4"');
+    expect(sent('write')[0].instructions).toContain('Two examples of the form');
+    answers.write = [{ drafts: [draft('hard', HARD), draft('flip', FLIP)] }];
+    const next = await writing.changePiece('mark', { id: piece.id, note: 'Shorter' });
+    expect(sent('write').at(-1)!.instructions).not.toContain('angles:');
+    expect(next.angles).toEqual(piece.angles);
+  });
+
+  it('has each sentence compared with its source, and what does not match written again', async () => {
+    const wrong = FLIP.replace("per Quillex's filing", 'because brokers asked for it');
+    answers.write = [POSTS({ drafts: [draft('hard', HARD), draft('flip', wrong)] }), POSTS()];
+    answers.compare = [{ issues: [{ where: 'Test B', says: 'because brokers asked for it', source: 'The filing gives the amount and no reason [c2]' }] }, { issues: [] }];
+    const piece = await write();
+    expect(requests.map((request) => request.kind)).toEqual(['write', 'compare', 'write', 'compare']);
+    const [compare] = sent('compare');
+    expect(compare).toMatchObject({ model: 'gpt-6.2-sol', effort: 'medium' });
+    expect(compare.input).toContain('The hook version "Add a number":\nWhat a perps market that never closes means for $60 billion in pre-funded accounts.[c2]');
+    expect(compare.input).toContain('Test B:\nNobody tells you this:');
+    expect(compare.input).toContain('The spicier line:\n');
+    expect(compare.input).toContain('EVIDENCE\n{"id":"c1","claim":"Ada Renner said');
+    // The text goes without its tone tags, and the reasons an AI gave for a claim are no evidence.
+    expect(compare.input).not.toMatch(/<spicy>|why_it_connects|What it costs to fund a venue/);
+    expect(sent('write')[1].input).toContain('* Test B says "because brokers asked for it". The evidence does not: The filing gives the amount and no reason. Say only what the evidence says, or leave it out.');
+    expect(piece).toMatchObject({ warnings: [], mismatches: [], compared: true });
+  });
+
+  it('warns about what still does not match, until Mark takes those words out', async () => {
+    const issue = { where: 'Test B', says: 'It is a payments story', source: 'Nobody in the evidence calls it that' };
+    answers.write = [POSTS()];
+    answers.compare = [{ issues: [issue, { where: 'Test A', says: 'words that are in no text here', source: 'Something else entirely' }, { where: 'Test A', says: 'Harborpay already funds cards', source: '' }] }];
+    const piece = await write();
+    expect(sent('write')).toHaveLength(2);
+    // The same words stand in a hook version, but it was Test B that was named.
+    expect(piece.warnings).toEqual(['Test B says "It is a payments story". Its source says something else: Nobody in the evidence calls it that.']);
+    expect(piece.mismatches).toHaveLength(1);
+    const text = (hook: string, words: string) => owner('PUT', '/api/prep/text', { id: piece.id, hook, post: 0, text: words }).then((response) => response.json());
+    const first = await text('hard', `${piece.drafts[0].posts[0].text} Yes?`);
+    expect(first).toMatchObject({ compared: false, warnings: piece.warnings });
+    const second = await text('flip', piece.drafts[1].posts[0].text.replace('It is a payments story.', ''));
+    expect(second).toMatchObject({ compared: false, warnings: [], mismatches: [] });
+  });
+
+  it('finds the text an AI names wrongly by its words, and drops a sharper line that does not hold up', async () => {
+    answers.write = [POSTS()];
+    answers.compare = [{ issues: [{ where: 'Draft 2', says: 'About $60 billion of institutional capital', source: 'The filing says about $60 billion was stranded' }] }];
+    expect((await write()).warnings).toEqual([expect.stringMatching(/^Test B says "About \$60 billion/)]);
+    answers.write = [POSTS()];
+    answers.compare = [{ issues: [{ where: 'The spicier line', says: "A regulated market can't run on one-time decisions", source: 'The evidence says nothing about regulated markets' }] }];
+    const calm = await write();
+    expect(calm).toMatchObject({ spicier: null, warnings: [], compared: true });
+  });
+
+  it('saves a piece that could not be compared, and says so', async () => {
+    answers.write = [POSTS()];
+    fail.compare = { status: 500, code: 'server_error' };
+    const piece = await write();
+    expect(sent('write')).toHaveLength(1);
+    expect(piece).toMatchObject({ warnings: [], compared: false, mismatches: [] });
   });
 
   it('keeps the first answer when the second is worse', async () => {
@@ -571,7 +670,7 @@ describe('writing a post', () => {
     answers.connections = [(request: Request) => ({ connections: [{ id: claimLines(request)[0].id, why: 'Money that moves when banks do not.' }], coverage: 'One claim is close to the question, from September 2026.', missing: null, harder: 'on a Sunday, with no pre-funding' })];
     answers.write = [POSTS({ hooks: HOOKS.map((hook) => ({ ...hook, text: hook.text.replace(/\$60 billion|\[c2\]/g, 'money') })), drafts: [draft('hard', HARD.replace('[w1]', '')), draft('flip', FLIP.replace(/About.*?\[c2\]/, 'Money sits still over a weekend.[c1]'))] })];
     const piece = await write({}, { connections: [], outside: [] });
-    expect(requests.map((request) => request.kind)).toEqual(['topics', 'connections', 'write']);
+    expect(requests.map((request) => request.kind)).toEqual(['topics', 'connections', 'write', 'compare']);
     expect(piece.connections).toEqual([expect.objectContaining({ ref: ref(WEEKEND), picked: true })]);
     expect(piece.coverage?.text).toBe('One claim is close to the question, from September 2026.');
     expect(sent('write')[0].input).toContain('HARDER\non a Sunday, with no pre-funding');
@@ -619,6 +718,36 @@ describe('changing a piece', () => {
     await expect(writing.changePiece('mark', { id: piece.id, note: ' ' })).rejects.toMatchObject({ code: 'no_change' });
   });
 
+  it('keeps a warning about a hook version while only the drafts change', async () => {
+    answers.write = [POSTS()];
+    answers.compare = [{ issues: [{ where: 'The hook version "Plain topic"', says: 'means for stablecoin payments', source: 'The evidence says nothing about payments' }] }];
+    const piece = await writing.writePiece('mark', { settings: choices, connections: picked, outside });
+    expect(piece.warnings).toEqual([expect.stringMatching(/^The hook version "Plain topic" says "means for stablecoin payments"/)]);
+    answers.write = [{ drafts: [draft('hard', HARD), draft('flip', FLIP)] }];
+    answers.compare = [{ issues: [] }];
+    const next = await writing.changePiece('mark', { id: piece.id, note: 'Shorter' });
+    expect(next).toMatchObject({ warnings: piece.warnings, mismatches: piece.mismatches, compared: true });
+    // A draft keeps the opener it has, even when today's rule would give it another.
+    expect(sent('write').at(-1)!.input).toContain('OPENERS\nhard: I have a question\nflip: Nobody tells you this');
+  });
+
+  it('leaves a draft the opener it has, whatever today\'s rule would give it', async () => {
+    const piece = await start();
+    // Pieces from before 27 December 2026 have their openers in the order they were picked.
+    const [hard, flip] = piece.drafts;
+    const old = { ...piece, settings: { ...piece.settings, openers: ['nobody', 'question'] }, drafts: [{ ...hard, opener: 'nobody' }, { ...flip, opener: 'question' }] };
+    database.run('UPDATE workflow_results SET response_json = ? WHERE draft_id = ?', JSON.stringify(old), piece.id);
+    const swapped = { drafts: [draft('hard', HARD.replace('I have a question:', 'Nobody tells you this:')), draft('flip', FLIP.replace('Nobody tells you this:', 'I have a question:'))] };
+    answers.write = [swapped];
+    const next = await writing.changePiece('mark', { id: piece.id, note: 'Shorter' });
+    expect(sent('write').at(-1)!.input).toContain('OPENERS\nhard: Nobody tells you this\nflip: I have a question');
+    expect(next.drafts.map((item) => [item.opener, item.opener_end > 0])).toEqual([['nobody', true], ['question', true]]);
+    answers.write = [{ drafts: [draft('flip', `${FLIP.replace('Nobody tells you this:', 'I have a question:')} ${'It adds up. '.repeat(40)}Who pays?`)] }];
+    const post = await writing.convertDraft('mark', { id: piece.id, hook: 'flip', format: 'linkedin' });
+    expect(sent('write').at(-1)!.input).toContain('OPENERS\nflip: I have a question');
+    expect(post.drafts[0].opener).toBe('question');
+  });
+
   it('opens with two other openers when asked', async () => {
     const piece = await start();
     answers.write = [{ drafts: [draft('hard', HARD.replace('I have a question:', "I bet you didn't know this:").replace(' Who owns that at a broker?', ' Who owns it?')), draft('flip', FLIP.replace('Nobody tells you this:', 'This will cost you money:'))] }];
@@ -652,6 +781,17 @@ describe('changing a piece', () => {
     expect(thread.hooks).toEqual(piece.hooks);
     expect(writing.loadPiece(piece.id).revision).toBe(0);
     await expect(writing.convertDraft('mark', { id: piece.id, hook: 'hard', format: 'x' })).rejects.toMatchObject({ code: 'invalid_format' });
+  });
+
+  it('calls a draft that stood alone by its test once another stands next to it', async () => {
+    const piece = await start();
+    const long = 'It never closes. '.repeat(20);
+    answers.write = [{ drafts: [draft('hard', [HARD.split('\n\n')[0], '<spicy>Banks close.</spicy>', `<serious>Harborpay funds cards around the clock.[c1]</serious> ${long}`, 'Quillex called it once.[c3]', 'Who at a broker owns it?'])] }];
+    const alone = await writing.convertDraft('mark', { id: piece.id, hook: 'hard', format: 'thread' });
+    expect(alone.warnings).toEqual([expect.stringMatching(/^The draft, post 3 is \d+ characters/)]);
+    answers.write = [{ drafts: [draft('flip', [FLIP.split('\n\n')[0], 'One.', 'Two.', 'Three.[c2]', 'Who pays?'])] }];
+    const both = await writing.draftHook('mark', { id: alone.id, hook: 'flip' });
+    expect(both.warnings).toEqual([expect.stringMatching(/^Test A, post 3 is \d+ characters/)]);
   });
 
   it('keeps a text Mark edited himself, checks its figures and moves the marks with it', async () => {
@@ -695,6 +835,14 @@ describe('talking points', () => {
     expect(piece.points!.pushback[0]).toMatchObject({ they: 'Perps are a crypto niche.', you: { cites: [{ ids: ['c4'] }] } });
     expect(piece.points!.seconds).toBeGreaterThan(30);
     expect(database.one<{ template_type: string }>('SELECT template_type FROM content_drafts WHERE id = ?', piece.id)!.template_type).toBe('speaking_prep');
+  });
+
+  it('has every part compared with its source under its own name', async () => {
+    answers.compare = [{ issues: [{ where: 'Answer 2', says: 'None funds cards through a bank holiday today', source: 'The claim is about Harborpay, not about banks' }] }];
+    const piece = await write(POINTS);
+    expect(sent('compare')[0].input).toMatch(/TEXTS\nThe opener:\n[\s\S]*Point 1:\nA market that never closes needs money[\s\S]*Answer 2:\n[\s\S]*The close:\n[\s\S]*A note:\n/);
+    expect(piece.warnings).toEqual(['Answer 2 says "None funds cards through a bank holiday today". Its source says something else: The claim is about Harborpay, not about banks.']);
+    expect(sent('write')[0].instructions).not.toContain('Two examples of the form');
   });
 
   it('checks each part against what it cites, and counts what backs a point up for the whole point', async () => {

@@ -272,7 +272,7 @@ describe('what the research holds', () => {
     expect(names).toEqual([{ name: 'Harborpay', claims: 2, newest: '2026-09-18' }, { name: 'NORVIK', claims: 1, newest: '2026-10-26' }, { name: 'Perp[ABC]', claims: 1, newest: '2026-10-26' }, { name: 'Zorblax', claims: 0, newest: null }]);
     expect(evidence.nameCounts('perpabc and perp abc').map((item) => item.name)).toEqual(['ABC']);
     expect(research.coverageLine(names)).toBe('Your research mentions Harborpay in 2 claims (newest Sep 18, 2026), NORVIK in 1 claim (newest Oct 26, 2026), Perp[ABC] in 1 claim (newest Oct 26, 2026). No claim mentions Zorblax.');
-    expect(research.coverageLine([])).toMatch(/no claims about the names/);
+    expect(research.coverageLine([])).toBe('');
   });
 
   it('ranks claims by the rare words they share with the question, and by whole phrases', () => {
@@ -342,7 +342,7 @@ describe('finding connections', () => {
     answers.connections = [connect([[WEEKEND, 'It covers 75% of all cards already.'], [KYC, 'Reused checks are the fastest way in.']], { coverage: 'The newest claim is from March 2025 and names 12 banks.', harder: 'a market with 500 banks' })];
     const found = await research.findConnections(settings.prepSettings(choices));
     expect(found.connections.map((item) => item.ref)).toEqual([ref(KYC)]);
-    expect(found.coverage.text).toMatch(/^Your research mentions Harborpay in 2 claims/);
+    expect(found.coverage.text).toMatch(/^Your research mentions Harborpay in 2 claims .*The closest claims are below\.$/);
     expect(found.harder).toBe('');
   });
 

@@ -56,15 +56,18 @@ const connectRules = (count: number, more: boolean) => [
   'Return JSON only: {"connections":[{"id":"c12","why":"..."}],"coverage":"...","missing":null,"harder":"..."}',
 ];
 
-/** What the research says about the names in the question, without an AI: shown while it looks, and when its own words fail the check. */
+/** What the research says about the names in the question, without an AI: shown while it looks, and when its own words fail the check. Empty when the question has no names. */
 export function coverageLine(names: NameCount[]) {
   const mentioned = names.filter((item) => item.claims);
   const none = names.filter((item) => !item.claims).map((item) => item.name);
   return [
     mentioned.length ? `Your research mentions ${mentioned.map((item) => `${item.name} in ${item.claims} claim${item.claims === 1 ? '' : 's'}${item.newest?.length === 10 ? ` (newest ${day(item.newest)})` : ''}`).join(', ')}.` : '',
     none.length ? `No claim mentions ${none.join(' or ')}.` : '',
-  ].filter(Boolean).join(' ') || 'Your research has no claims about the names in this question.';
+  ].filter(Boolean).join(' ');
 }
+/** The same for a question the AI's summary could not be used for. */
+const plainCoverage = (names: NameCount[], connections: number) =>
+  [coverageLine(names), connections ? 'The closest claims are below.' : 'No claim in it answers this question.'].filter(Boolean).join(' ');
 
 /** The claims offered to choose from, as the AI sees them. */
 const claimLine = (claim: ClaimRow, id: string) => JSON.stringify({ id, claim: claim.text, source: claim.source.slice(0, 120), ...claimDates(claim) });
@@ -110,7 +113,7 @@ export async function findConnections(settings: Question, exclude: string[] = []
 
   const candidates = candidateClaims({ question: settings.question, topics: picked, phrases, exclude }, claims);
   const model = routeLabel(effectiveRoute(RESEARCH_TASK));
-  if (!candidates.length) return { coverage: { text: coverageLine(names), missing: null, names }, connections: [], harder: '', model };
+  if (!candidates.length) return { coverage: { text: plainCoverage(names, 0), missing: null, names }, connections: [], harder: '', model };
   stage(`Choosing among ${candidates.length} claims`);
   const byId = new Map(candidates.map((claim, index) => [`c${index + 1}`, claim]));
   const wanted = more ? RESEARCH_LIMITS.connections.more : settings.format === 'points' ? RESEARCH_LIMITS.connections.points : RESEARCH_LIMITS.connections.posts;
@@ -136,7 +139,7 @@ export async function findConnections(settings: Question, exclude: string[] = []
     const harder = plain(raw?.harder, PREP_LIMITS.harder).replace(/[.?!]+$/, '');
     return {
       connections,
-      coverage: { text: sound ? text : coverageLine(names), missing: plain(raw?.missing, 120) || null, names },
+      coverage: { text: sound ? text : plainCoverage(names, connections.length), missing: plain(raw?.missing, 120) || null, names },
       harder: missingFigures(harder, everything).length ? '' : harder,
     };
   };

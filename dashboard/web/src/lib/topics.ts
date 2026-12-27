@@ -22,8 +22,8 @@ export type WaitingClaim = { ref: string; source_id: string; text: string; sourc
 export type TopicsV2 = { version: 2; categories: CategorySummary[]; topics: CategoryTopic[]; unsorted: WaitingClaim[] };
 
 export const topicHref = (tag: string) => `/topics/${encodeURIComponent(tag)}`;
-/** Prep opens with the topic's title as its question. */
-export const prepHref = (title: string) => `/prep?topic=${encodeURIComponent(title)}`;
+/** Prep opens with the topic's title as its question, and looks at the topic's own claims first. */
+export const prepHref = (title: string, tag: string) => `/prep?topic=${encodeURIComponent(title)}&from=${encodeURIComponent(tag)}`;
 
 /**
  * When claims were last added and how many topics gained claims that day.

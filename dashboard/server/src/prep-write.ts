@@ -25,7 +25,7 @@ import { findConnections, type Coverage } from './prep-research.js';
 import { moveMarks, postLength, readMarked, writeMarked, type Marked } from './prep-text.js';
 import { DATE_FIELDS, todayUtc } from './release-dates.js';
 import type { StudioTemplate } from './studio.js';
-import { inventedDates, materialTalk } from './topic-analysis.js';
+import { inventedDates } from './topic-analysis.js';
 import { loadClaims, ungroundedNames } from './topic-organization.js';
 import { parseHermesJson, saveWorkflowDraft, saveWorkflowResult } from './workflows.js';
 
@@ -203,10 +203,15 @@ const requestFor = (settings: PrepSettings, pack: Pack, extra: string[]) => [
 export type Issue = { ai: string; mark: string; serious: boolean };
 const both = (text: string, serious = true): Issue => ({ ai: text, mark: text, serious });
 
-/** Names anyone in this field uses without a source. */
-const GENERAL = new Set(('I AI API APIs APR APY AML ATH B2B B2C BTC CBDC CBDCs CEO CEOs CFO CFOs COO CTO CTOs DAO DAOs DEX DEXs DeFi CeFi TradFi ETF ETFs ETH EU EVM FX GDP GTM IP IPO IPOs IT KPI KYC KYB LP LPs LLM LLMs M&A '
-  + 'MEV NFT NFTs OTC P&L PM PMs PR PSP PSPs Q&A R&D RFP ROI RWA RWAs SaaS SLA TAM TGE TPS TVL UK UI URL US USA USD UX VC VCs Web America Americans American Europe European Europeans Asia Asian Africa African Latin '
-  + 'Western East West North South Internet English Wall Street Main Christmas Mark Bitcoin Ethereum Crypto Stablecoin Stablecoins').split(' '));
+/** Abbreviations and names anyone in this field uses without a source: they say nothing about who did what. */
+const GENERAL = new Set(('I AI AIs API APIs APR APY AML ATH AMM AMMs AUM ACH AE AEs AM AMs APAC B2B B2C BIN BINs BTC CBDC CBDCs CEO CEOs CEX CEXs CFO CFOs COO CRO CTO CTOs CMO DAO DAOs DEX DEXs DeFi CeFi TradFi EMEA EOD ETF ETFs ETH EU EVM FAQ '
+  + 'FBO FX GC GDP GTM HR IP IPO IPOs IT KPI KPIs KYC KYB LATAM LP LPs LLM LLMs M&A MBA MEV MM MMs MMF MMFs MSB NAV NFT NFTs OI OTC P&L PDF PM PMs PnL POS PR PSP PSPs PvP Q&A R&D RFP RFPs RFQ ROI RTP RWA RWAs SaaS SDK SDKs SEPA SLA SLAs SMB SMBs SOC '
+  + 'SVP SWIFT TAM T-bill T-bills TGE TPS TVL UK UI URL US USA USD UTC UX VC VCs VP Web America Americans American Europe European Europeans Asia Asian Africa African Latin Western East West North South Internet English London New York '
+  + 'Wall Street Main Christmas Mark Bitcoin Ethereum Crypto Stablecoin Stablecoins').split(' '));
+
+/** Wording about the request instead of the subject. "My reading is ..." stays: these are posts of his own. */
+const REQUEST_NAMES = /\b(?:CLAIMS|OUTSIDE FACTS?|OBJECTIONS)\b/;
+const REQUEST_WORDS = /\bcorpus\b|\b(?:supplied|provided) (?:claims|evidence|facts|material)\b|\bclaim ids?\b|\boutside facts?\b|\b(?:my|the|this) research (?:shows|says|has|suggests|mentions)\b/i;
 
 const flat = (text: string) => text.toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 /** Stretches of four words or more in quotation marks. */
@@ -236,7 +241,7 @@ function factIssues(label: string, text: string, cited: Iterable<string>, contex
   for (const quote of quotes(text)) if (![...context.words.values()].some((words) => flat(words).includes(flat(quote)))) {
     issues.push({ serious: true, ai: `${label}: "${quote}" is in quotation marks, but no evidence has those words. Drop the quotation marks or use the exact words.`, mark: `${label} puts "${quote}" in quotation marks, but no source has those exact words.` });
   }
-  const talk = materialTalk(text) ?? /\b(?:my|the|this) research (?:shows|says|has|suggests)\b/i.exec(text)?.[0];
+  const talk = (REQUEST_NAMES.exec(text) ?? REQUEST_WORDS.exec(text))?.[0];
   if (talk) issues.push(both(`${label} talks about the research itself ("${talk}").`));
   return issues;
 }

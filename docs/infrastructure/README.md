@@ -36,6 +36,8 @@ The Crypto dashboard now follows Mark's accepted evidence-first Lovable informat
 
 **Dates from the web, 26 December 2026 (approved by Mark).** For events the AI knows no date of, the Crypto site can search the web through OpenAI's web search, on the same key (`crypto_dates`, `gpt-6.2-sol`), and links the page that shows the day. The server itself still connects only to OpenAI; the searches are made there. What is sent comes only from sources a guest may read, never from Mark's own notes. It starts when Mark starts it in Control center, then also covers the events of new sources, at most 30 a day, until he turns that off. About 4 to 8 cents an event. No schema change. Details: dashboard README, "Timeline events" and "AI connection".
 
+**Prep on OpenAI, 26 December 2026 (approved by Mark).** The new Prep page writes posts and talking points from the claims that fit a question, on OpenAI direct (`crypto_prep`, `gpt-6.2-astra`), after finding those claims and, when Mark asks, facts on the web (`crypto_prep_research`, `gpt-6.2-sol`). It replaces the brief Hermes wrote. The server still connects only to OpenAI. No schema change; new stored value `prep.presets` in `app_settings`. Details: dashboard README, "Prep".
+
 ## Documents
 
 - [Build log](./BUILD-LOG.md) — chronological record of every change made so far.

@@ -17,8 +17,9 @@ primary screens are:
 - **Timeline:** what happened and when, in the uniform category and date view
   Mark designed: each event on the date its sources give (see "Timeline
   events").
-- **Prep:** readable theses, supporting points, evidence, counterarguments, and
-  source context generated from a question and selected corpus topics.
+- **Prep:** posts and talking points from a question and the claims that bear on
+  it: four hook versions with two test drafts, or an opener, points, answers and
+  a close for a meeting, each fact with its source (see "Prep").
 - **Haseeb bot** and **Tarun bot:** Mark's own tweets and blog posts with
   Haseeb's or Tarun's lines, quirks, expertise and opinions from every episode
   he speaks on folded in, written by two models side by side, with marks
@@ -1071,9 +1072,76 @@ version and press "Add to your post", or Add a whole tweet or post. It can be
 edited, copies as plain text, and is kept in that browser for each bot, never
 on the server. Calls on both models count toward the bots' usage in the panel.
 
+### Prep
+
+The Prep page (26 December 2026, from the design and the instructions Mark
+approved on 16 December) turns a question and the claims that bear on it into
+posts or talking points. It replaces the five-point brief Hermes wrote. Briefs
+made before stay readable from Saved work and cannot be changed there.
+
+**Set-up.** What he is making (X post, X thread, LinkedIn post or talking
+points), the question or a topic to start from, who it is for, one or two tones,
+a goal, and for posts a harder version of the question and two openers. The
+choices are listed in `prep-settings.ts`, so a tone or an opener is named in one
+place. A set of choices can be kept as a preset (`prep.presets` in
+`app_settings`, at most 12). What is on the page stays in that browser.
+
+**Connections.** The words of a question find few of the claims worth building
+on, so when he leaves the question the site looks for them with
+`crypto_prep_research`. A first request reads the titles of all topics and picks
+up to 14, and up to 10 phrases to look for. The strongest claims of those topics
+and the closest matches by word, at most 90, go into a second one, which chooses
+six (eight for talking points) with a reason for each, says what the research
+lacks, and suggests the harder setting. The first three are ticked. A reason, a
+summary or a setting with a figure or a date no claim has is not shown. The
+answer is kept in memory for an hour, so the same question is not paid for twice.
+How often the research mentions the names in the question is counted without an
+AI.
+
+**From outside.** "Search the web" looks up what the research lacks, only when
+Mark presses it: his question and a phrase for what is missing go to OpenAI's web
+search, and up to four facts come back. A fact counts only with a page the search
+returned, and never with a date after today. It is marked as coming from outside
+wherever it is used, and its page can be added as a source.
+
+**Writing.** `crypto_prep` gets Mark's instruction for the page, what he wants
+from each tone and goal he picked (the Control center page "Prep tones and
+goals"), and a pack of evidence: the ticked claims first, then the others, the
+closest matches, objections from the topic pages and the outside facts he ticked,
+each with a short id and the words it rests on. The pack is saved with the piece,
+so every later change works from the same evidence. A post comes as four versions
+of its hook, each sharper than the last, and two test drafts built on the
+strongest two with an opener each. Talking points come as an opener, three to
+five points with what backs them up, answers to pushback, questions to ask, a
+close and what to be careful with.
+
+**Checks.** Every citation has to name an item of the pack. A figure has to be in
+an item cited there, a name or a date in the pack or the question, and words in
+quotation marks in a passage exactly like that. Length (as X counts it), openers,
+the number of posts in a thread, emoji, hashtags and links are checked as well.
+What fails goes back to the AI once. What still fails is saved with a warning
+above the draft, because Mark reads and edits every draft before he uses it. No
+check can tell whether a sentence says more than the claim it cites.
+
+**Afterwards** he can ask for a change, have another hook version drafted, turn a
+draft into another format (a piece of its own), or edit the text himself, after
+which its figures and names are checked again. Each is a further revision in Saved
+work. Talking points can be practised with the answers hidden, printed as a card,
+or copied as notes.
+
+A draft takes longer than a page can wait for one answer, so every request is a
+job in the background (`prep-jobs.ts`; four at once, twenty started a minute, kept
+in memory for two hours): `POST /api/prep/jobs` with a `kind` (`connections`,
+`outside`, `write`, `change`, `hook` or `convert`), then `GET
+/api/prep/jobs/:id`. A job that is running when the site restarts has to be
+started again; finished pieces are saved. The other routes are `GET
+/api/prep/setup`, `GET /api/prep/names?q=`, `PUT /api/prep/text`, `POST
+/api/prep/presets` and `DELETE /api/prep/presets/:id`. None of them is open to
+guests.
+
 ### AI connection
 
-Hermes answers everything else: Studio, Prep, Satoshi and Telegram.
+Hermes answers everything else: Studio's draft routes, Satoshi and Telegram.
 Its one-off answers end after 60 seconds without progress, which is too short
 for a reasoning model working on the site's two long batch jobs, so since 12
 November 2026 (approved by Mark) those can call OpenAI directly. Since 16
@@ -1081,7 +1149,7 @@ December 2026 (approved by Mark) claim extraction can too, so the model that
 reads every new source can be chosen and compared before a large batch of
 sources is processed. Since 18 December 2026 Mark has asked for as much as
 possible to move to OpenAI directly, starting with the Haseeb and Tarun bots
-and Ask:
+and Ask, and since 26 December 2026 Prep:
 
 | Job | Task | Covers |
 |---|---|---|
@@ -1092,6 +1160,8 @@ and Ask:
 | Dates from the web | `crypto_dates` | a web search for the day of one event |
 | Haseeb and Tarun bots | `crypto_creators` | each draft, and its one correction if the checks fail |
 | Ask | `crypto_ask` | each answer on a topic page |
+| Prep | `crypto_prep` | each draft or set of talking points, each change, and one correction if the checks fail |
+| Prep research | `crypto_prep_research` | two requests to find the claims for a question, and a web search when Mark asks for one |
 
 Each job has a route (OpenAI direct or Hermes), a model (`gpt-6.2-astra`,
 `gpt-6-astra`, `gpt-6.2-sol`, `gpt-5.6-sol` or `gpt-6.1-terra`; the three newer
@@ -1109,6 +1179,10 @@ Timeline events default to OpenAI direct with `gpt-6.2-sol` at high reasoning
 (approved by Mark on 23 December 2026). Dates from the web default to the same
 model at medium reasoning, and only work on OpenAI direct: Hermes cannot be chosen
 for them, and without a key they are not looked up.
+Prep writes with `gpt-6.2-astra` at medium reasoning and finds its claims with
+`gpt-6.2-sol` at medium reasoning. Prep research also searches the web, so Hermes
+cannot be chosen for it; without a key it finds claims through Hermes and offers no
+web search.
 Claim extraction defaults to Hermes, as before the panel had it: Hermes runs it
 on its main model, `gpt-5.6-sol` at high reasoning. A change
 applies from the next call, so a source that is part-way through when the route
@@ -1122,23 +1196,24 @@ with `background: true` and `store: true` (so a long answer can still be read
 when it finishes), the answer is requested as a JSON object (OpenAI's JSON mode
 needs the word "JSON" in the input itself, not just the instructions, so an
 input that does not say it ends with a line asking for the JSON answer), and the site checks
-every four seconds (every second for Ask, where a person is waiting; after a
-failed check, every four again) until it is done, then deletes the stored copy. There is no
+every four seconds (every second for Ask and Prep, where a person is waiting;
+after a failed check, every four again) until it is done, then deletes the stored copy. There is no
 60-second window and no output-token cap. The site cancels a request that is
 still queued after 5 minutes, or unfinished after 15 minutes (claim extraction and Timeline events),
-25 minutes (Topics), 30 minutes (analysis pages), 5 minutes (bots) or 3 minutes
-(Ask); brief network errors while
+25 minutes (Topics), 30 minutes (analysis pages), 8 minutes (Prep), 5 minutes
+(bots), 4 minutes (Prep research) or 3 minutes (Ask); brief network errors while
 checking are tolerated. Failures are reported in the fixed wording above. A part
 of a source that fails is retried by the source processor as before, through the
 same route.
 
-A request for a date from the web is different: it carries OpenAI's `web_search` tool
-(at most eight searches or page views), asks for the list of pages it saw
+A request for a date from the web, or for facts from outside on the Prep page, is
+different: it carries OpenAI's `web_search` tool (at most eight searches or page
+views for a date, six for Prep), asks for the list of pages it saw
 (`include: ["web_search_call.action.sources"]`), and is waited for, up to four
 minutes, with `store: false`. Its answer cannot be asked for in JSON mode, so the
 site reads the JSON out of the text. Background mode is not used, because answers
 from it have been reported to come without the list of pages, and without that list
-the site takes no date. A search costs one cent on top of its tokens.
+the site takes no date and no fact. A search costs one cent on top of its tokens.
 
 The panel shows whether the key is present (never the key itself), what each
 job uses now, and for the last seven days each job's calls, failures, tokens in

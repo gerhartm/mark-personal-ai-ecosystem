@@ -52,7 +52,7 @@ const CLAIMS: Array<[string, string, number, string]> = [
   [PLAN, NEWS, 4, 'Marlow Dean said the regulated exchange NORVIK plans a 24/7 retail perps market with Perp[ABC], pending approval.'],
   [OPEN, NEWS, 3, 'Open interest in perps on tokenized stocks is $4.9 billion, and two venues hold almost 90% of it, a report found.'],
   // In no topic, and with no word of the question: a name the research knows, but no evidence for these pieces.
-  ['2026-05-01-0003', FILING, 1, 'A trader said Citadel quotes tokenized bonds at night.'],
+  ['2026-05-01-0003', FILING, 1, 'A trader said Tessaro quotes tokenized bonds at night.'],
 ];
 const ref = (event: string) => `${event}:0`;
 const QUESTION = 'How can harborpay capitalize on NORVIK\'s announcement with perp[abc]?';
@@ -459,23 +459,23 @@ describe('writing a post', () => {
   });
 
   it('has what does not pass written again once, and uses the better answer', async () => {
-    answers.write = [POSTS({ drafts: [draft('hard', HARD.replace('Harborpay already funds', 'Citadel funds 75% of')), draft('flip', FLIP)] }), POSTS()];
+    answers.write = [POSTS({ drafts: [draft('hard', HARD.replace('Harborpay already funds', 'Tessaro funds 75% of')), draft('flip', FLIP)] }), POSTS()];
     const piece = await write();
     expect(sent('write')).toHaveLength(2);
     const again = sent('write')[1].input;
     expect(again).toContain('* Test A: the figure 75 is not in the evidence. Leave it out.');
-    expect(again).toContain('* Test A: Citadel is not in the evidence or the question. Leave that name out.');
+    expect(again).toContain('* Test A: Tessaro is not in the evidence or the question. Leave that name out.');
     expect(again).toContain('YOUR LAST ANSWER\n{"harder"');
     expect(piece.warnings).toEqual([]);
     expect(piece.drafts[0].posts[0].text).toContain('Harborpay already funds');
   });
 
   it('keeps the first answer when the second is worse', async () => {
-    const wrong = HARD.replace('Harborpay already funds', 'Citadel already funds');
+    const wrong = HARD.replace('Harborpay already funds', 'Tessaro already funds');
     answers.write = [POSTS({ drafts: [draft('hard', wrong), draft('flip', FLIP)] }), POSTS({ drafts: [draft('hard', wrong.replace('weekends', '80% of weekends')), draft('flip', FLIP)] })];
     const piece = await write();
     expect(sent('write')).toHaveLength(2);
-    expect(piece.warnings).toEqual(['Test A names Citadel, which neither your question nor the evidence mentions.']);
+    expect(piece.warnings).toEqual(['Test A names Tessaro, which neither your question nor the evidence mentions.']);
   });
 
   it('saves what still fails with a warning Mark can check', async () => {
@@ -504,6 +504,13 @@ describe('writing a post', () => {
   it('says when a draft cites nothing or talks about the research', async () => {
     answers.write = [POSTS({ drafts: [draft('hard', HARD.replace(/\[[cw]1\]/g, '')), draft('flip', FLIP.replace('Which of your clients would move that money first?', 'My research shows who pays. Who moves first?'))] })];
     expect((await write()).warnings).toEqual(['Test A cites no evidence.', 'Test B talks about the research itself ("My research shows").']);
+  });
+
+  it('has nothing against his own reading or the words of the trade', async () => {
+    const plain = HARD.replace('Who owns that at a broker?', 'My reading: ACH rests. Whose job?');
+    answers.write = [POSTS({ drafts: [draft('hard', plain), draft('flip', FLIP)] })];
+    expect((await write()).warnings).toEqual([]);
+    expect(sent('write')).toHaveLength(1);
   });
 
   it('gives LinkedIn 1,300 characters and says when a post is longer', async () => {
@@ -545,7 +552,7 @@ describe('writing a post', () => {
   it('suggests a name only when the evidence has it and the drafts do not', async () => {
     answers.write = [POSTS({ could_name: 'Perp[ABC]' })];
     expect((await write()).could_name).toBe('Perp[ABC]');
-    answers.write = [POSTS({ could_name: 'Stripe' })];
+    answers.write = [POSTS({ could_name: 'Tessaro' })];
     expect((await write()).could_name).toBeNull();
   });
 
@@ -691,9 +698,9 @@ describe('talking points', () => {
   });
 
   it('checks each part against what it cites, and counts what backs a point up for the whole point', async () => {
-    const piece = await write({ ...POINTS, points: [...POINTS.points.slice(0, 2), { ...POINTS.points[2], back: 'It repaid $88 million, which Citadel praised.[c3]' }] });
+    const piece = await write({ ...POINTS, points: [...POINTS.points.slice(0, 2), { ...POINTS.points[2], back: 'It repaid $88 million, which Tessaro praised.[c3]' }] });
     expect(sent('write')).toHaveLength(2);
-    expect(piece.warnings).toEqual(['Point 3 gives the figure 88, which the sources it cites do not have. Check it before you use it.', 'Point 3 names Citadel, which neither your question nor the evidence mentions.']);
+    expect(piece.warnings).toEqual(['Point 3 gives the figure 88, which the sources it cites do not have. Check it before you use it.', 'Point 3 names Tessaro, which neither your question nor the evidence mentions.']);
     const thin = await write({ ...POINTS, points: POINTS.points.slice(0, 2).map((point) => ({ ...point, back: point.back.replace(/\[c\d\]/, '') })) });
     expect(thin.warnings).toEqual(expect.arrayContaining(['There are 2 points instead of at least 3.', 'Point 1 has nothing that backs it up.']));
   });

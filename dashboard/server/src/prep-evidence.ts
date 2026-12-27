@@ -46,8 +46,8 @@ function usual(spellings: string[]) {
 
 /**
  * The names in a question and how many claims mention each. Mark types in
- * lower case, so what counts as a name is decided by the claims: "bvnk" is one
- * because they write BVNK, "capitalize" is none. A name typed as one that no
+ * lower case, so what counts as a name is decided by the claims: "usdt" is one
+ * because they write USDT, "capitalize" is none. A name typed as one that no
  * claim mentions is listed with zero.
  */
 export function nameCounts(question: string, claims = loadClaims(), most = 6): NameCount[] {
@@ -71,7 +71,7 @@ export function nameCounts(question: string, claims = loadClaims(), most = 6): N
       mentions.push(claim);
       for (const match of matches) {
         const spelling = match[0].replace(/['’]s$/, '');
-        // A capital at the start of a sentence says nothing, unless there are more in the word (BVNK, x402).
+        // A capital at the start of a sentence says nothing, unless there are more in the word (USDT, x402).
         const opens = match.index === 0 || /[.!?]["'”’)]*\s$/.test(claim.text.slice(0, match.index));
         const capitals = /\p{Lu}|\p{N}/u;
         if (capitals.test(spelling)) spellings.push(spelling);

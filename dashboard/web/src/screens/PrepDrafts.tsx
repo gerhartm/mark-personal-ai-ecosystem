@@ -54,7 +54,7 @@ export function PrepDrafts(props: PieceProps) {
           {/* What did not pass stands right above the drafts, where it cannot be missed on a phone either. */}
           {piece.warnings.length ? <FactCheck piece={piece} cited={cited} /> : null}
           {piece.drafts.map((draft) => <DraftCard key={draft.hook} draft={draft} title={several ? `Test ${testOf(draft.hook)}` : 'Draft'} cited={cited} running={running} {...{ piece, setup, act, saveText }} />)}
-          <ChangeBox quick={quick} placeholder="e.g. end on a question for Bridge's team" job={job} failure={failure} act={act} />
+          <ChangeBox quick={quick} placeholder="e.g. end on a question for their payments team" job={job} failure={failure} act={act} />
         </div>
         <aside className="prep-aside">
           {several ? <Card title="How the test works"><p className="prep-note">Post A and B on different days, then compare replies and reach. Don't run the same opener twice in a row.</p></Card> : null}

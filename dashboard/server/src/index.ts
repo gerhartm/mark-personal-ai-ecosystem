@@ -1179,6 +1179,7 @@ const prepStep = (step: (actor: string, req: any) => unknown) => async (req: any
     return step(requestActor(req), req);
   } catch (error) {
     if (error instanceof PrepError || error instanceof StudioInputError) return reply.code(error.status).send({ error: error.code, message: error.message });
+    console.error('[prep]', error instanceof Error ? error.stack ?? error.message : 'unknown error');
     return reply.code(500).send({ error: 'prep_failed', message: 'That did not work. Nothing was changed.' });
   }
 };

@@ -141,7 +141,7 @@ export function PrepSetup({ setup, refreshSetup, kept, setKept, failure, start }
           <Field label="Who is it for?">
             <Choices list={setup.audiences} on={(id) => id === settings.audience} pick={(id) => set({ audience: id === settings.audience ? null : id })} />
             <input className="prep-input" aria-label="A specific audience" maxLength={setup.limits.note} value={settings.audience_note} onChange={(event) => set({ audience_note: event.target.value })}
-              placeholder={posts ? 'Anyone in particular? e.g. partnership teams who know rails, not perps' : 'Who are you meeting? e.g. coffee with a partnerships lead at BVNK'} />
+              placeholder={posts ? 'Anyone in particular? e.g. partnership teams who know rails, not perps' : 'Who are you meeting? e.g. coffee with a partnerships lead at a payments company'} />
           </Field>
 
           <Field label="Tone · pick up to two · Spicy and Neutral, or Serious and Playful, don't mix">
@@ -279,7 +279,7 @@ function Findings({ question, found, job, looking, error, stale, look, more, tic
         {coverage?.text ? <p className="prep-read">{coverage.text}</p> : null}
         {known.length ? <p className="prep-mono">{known.map((item) => `${item.name} ${plural(item.claims, 'claim')}`).join(' · ')}</p> : null}
         <div className="prep-actions">
-          {web ? <button type="button" className="prep-button is-plain" disabled={searching} onClick={() => searchWeb(coverage)}>{searching ? `Searching the web… ${webJob ? `${webJob.seconds} s` : ''}` : coverage?.missing ? 'Search the web, marked as outside' : 'Search the web for more, marked as outside'}</button> : null}
+          {web ? <button type="button" className="prep-button is-plain" disabled={searching} title={`Searches the web for: ${coverage?.missing || question}`} onClick={() => searchWeb(coverage)}>{searching ? `Searching the web… ${webJob ? `${webJob.seconds} s` : ''}` : coverage?.missing ? 'Search the web, marked as outside' : 'Search the web for more, marked as outside'}</button> : null}
           <Link className="prep-button is-plain" to="/sources">Add a source</Link>
         </div>
         {webError ? <p className="prep-alert" role="alert">{webError}</p> : null}

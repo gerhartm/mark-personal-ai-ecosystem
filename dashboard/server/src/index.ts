@@ -35,7 +35,7 @@ import {
   draftCitations,
   studioStatus,
 } from './studio.js';
-import { generateCreatorDraft, generatePrepBrief, PAIR_KEY } from './workflows.js';
+import { generateCreatorDraft, PAIR_KEY } from './workflows.js';
 import { PairAllowance } from './pair-allowance.js';
 import {
   PromptControlError,
@@ -83,8 +83,15 @@ import { canLookUp, setWebAuto, webReady, WEB_GROUPS } from './timeline-web.js';
 import { LIST_LIMIT, queueTopicAnalysis, startTopicAnalysisWorker, stopTopicAnalysis, topicAnalysisBusy, topicAnalysisStatus } from './topic-analysis-job.js';
 import { pageModels, TopicAnalysisError, useKeptAnalysis } from './topic-analysis.js';
 import { ReleaseDateError, setReleaseDate, setReleaseDates } from './release-dates.js';
-import { AiConfigurationError, aiConnection, OPENAI_CODE, saveAiConnection, sideBySideModels, testAiRoute } from './ai-client.js';
+import { AiConfigurationError, aiConnection, effectiveRoute, OPENAI_CODE, routeLabel, saveAiConnection, sideBySideModels, testAiRoute } from './ai-client.js';
 import { CREATORS, creatorMaterialSummary, type CreatorName } from './creator-material.js';
+import { nameCounts } from './prep-evidence.js';
+import { prepJob, startPrepJob } from './prep-jobs.js';
+import { coverageLine, RESEARCH_TASK } from './prep-research.js';
+import {
+  deletePreset, PREP_AUDIENCES, PREP_FORMATS, PREP_GOALS, PREP_HOOKS, PREP_LIMITS, PREP_OPENERS, PREP_TONES, PrepError, prepPresets, savePreset, TONE_CLASH, voiceLine,
+} from './prep-settings.js';
+import { editDraft, PREP_TASK } from './prep-write.js';
 import { TopicOrganizationError, activeOrganizationV2, classifyHermesFailure, failureText, canUndoRebuild, estimateRebuildCalls, listRounds, liveClaimRefs, tidySummary, tidyTopics, undoTidy, undoTopicRebuild } from './topic-organization.js';
 import { TopicReadingError, updateReading } from './topic-reading.js';
 import { RESEARCH_EVENT } from './editorial-store.js';
@@ -1166,24 +1173,41 @@ app.post('/api/studio/drafts', async (req, reply) => {
   }
 });
 
-app.post('/api/prep', async (req, reply) => {
-  const actor = requestActor(req);
-  const remote = String(req.headers['cf-connecting-ip'] ?? req.ip);
-  if (isStudioRateLimited(`${actor}:${remote}`)) {
-    return reply.code(429).send({ error: 'rate_limited', message: 'Please wait before building another brief.' });
-  }
+/** Runs one Prep request and answers a refusal in its own words. */
+const prepStep = (step: (actor: string, req: any) => unknown) => async (req: any, reply: any) => {
   try {
-    return await generatePrepBrief(req.body as any, actor);
+    return step(requestActor(req), req);
   } catch (error) {
-    if (error instanceof StudioInputError) {
-      return reply.code(error.status).send({ error: error.code, message: error.message });
-    }
-    return reply.code(503).send({
-      error: 'hermes_unavailable',
-      message: cleanHermesError(error instanceof Error ? error.message : error),
-    });
+    if (error instanceof PrepError || error instanceof StudioInputError) return reply.code(error.status).send({ error: error.code, message: error.message });
+    console.error('[prep]', error instanceof Error ? error.stack ?? error.message : 'unknown error');
+    return reply.code(500).send({ error: 'prep_failed', message: 'That did not work. Nothing was changed.' });
   }
+};
+/** Everything the Prep page can offer, Mark's presets and voice, and a few topics to start from: his bookmarks first, then the newest. */
+app.get('/api/prep/setup', async () => {
+  const topics = ((t.topicsPayload().topics ?? []) as any[])
+    .sort((a, b) => Number(Boolean(b.reading?.bookmarked)) - Number(Boolean(a.reading?.bookmarked)) || String(b.latest_added_at ?? '').localeCompare(String(a.latest_added_at ?? '')) || b.claim_count - a.claim_count)
+    .slice(0, 3).map((topic) => ({ key: topic.tag, title: topic.title }));
+  return {
+    formats: PREP_FORMATS, audiences: PREP_AUDIENCES, tones: PREP_TONES, clash: TONE_CLASH, goals: PREP_GOALS, openers: PREP_OPENERS, hooks: PREP_HOOKS, limits: PREP_LIMITS,
+    presets: prepPresets(), voice: voiceLine(getPromptControl('prep').instructions), topics,
+    models: { write: routeLabel(effectiveRoute(PREP_TASK)), research: routeLabel(effectiveRoute(RESEARCH_TASK)) }, web: effectiveRoute(RESEARCH_TASK).via === 'openai',
+  };
 });
+/** How often the research mentions the names in a question: at once, before an AI has looked. */
+app.get('/api/prep/names', async (req) => {
+  const names = nameCounts(String((req.query as { q?: string }).q ?? '').slice(0, PREP_LIMITS.question));
+  return { names, text: coverageLine(names) };
+});
+const prepStarts = new RateLimit(20, 60_000);
+app.post('/api/prep/jobs', prepStep((actor, req) => {
+  if (prepStarts.over(actor)) throw new PrepError('rate_limited', 'That was a lot at once. Wait a minute, then go on.', 429);
+  return startPrepJob(actor, req.body?.kind, req.body ?? {});
+}));
+app.get('/api/prep/jobs/:id', prepStep((_actor, req) => prepJob(String(req.params.id))));
+app.put('/api/prep/text', prepStep((actor, req) => editDraft(actor, req.body ?? {})));
+app.post('/api/prep/presets', prepStep((actor, req) => ({ presets: savePreset(actor, req.body ?? {}) })));
+app.delete('/api/prep/presets/:id', prepStep((actor, req) => ({ presets: deletePreset(actor, String(req.params.id)) })));
 
 /** How many episodes have the creator's own words, and the models the bot page writes on, for the bot page. */
 app.get('/api/creator/material', async (req, reply) => {

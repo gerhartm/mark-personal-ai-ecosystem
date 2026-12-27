@@ -19,7 +19,7 @@ import { namesInstruction, namesList } from './name-corrections.js';
 import { getPageInstructions } from './prompt-controls.js';
 import { todayUtc } from './release-dates.js';
 import { evidenceBlocks } from './source-processor.js';
-import { eventList, findingRef, locatedFindings, readRecords, saveEvents, saveRecord, type Finding, type Located, type ReadRecord, type StoredEvent } from './timeline-events.js';
+import { eventList, findingRef, locatedFindings, readRecords, saveEvents, saveRecord, shareSource, type Finding, type Located, type ReadRecord, type StoredEvent } from './timeline-events.js';
 import {
   CATEGORIES, classifyHermesFailure, HermesUnavailableError, isCategory, parseModelJson, similarity, timing, ungroundedNames, ungroundedNumbers, wordSet,
 } from './topic-organization.js';
@@ -560,6 +560,7 @@ export async function fileFindings(onBatch?: (left: number) => void) {
     const known = events.map((event) => entryOf(event.id, event.findings.flatMap((ref) => found.get(ref) ?? []), event)).filter((entry) => entry.findings.length);
     const fresh = batch.map((finding, index) => entryOf(`n${index + 1}`, [finding]));
     const maybe = new Map(fresh.map((entry, index) => [entry.id, [...known, ...fresh.slice(0, index)]
+      .filter((other) => !shareSource(other.findings.map(({ ref }) => ref), [batch[index].ref]))
       .map((other) => ({ other, score: likeness(entry, other) })).filter(({ score }) => score > 0)
       .sort((a, b) => b.score - a.score || a.other.id.localeCompare(b.other.id)).slice(0, FILE_LIMITS.candidates).map(({ other }) => other)]));
     // The AI sees short names for the events, never their ids.
@@ -587,9 +588,11 @@ export async function fileFindings(onBatch?: (left: number) => void) {
     const made = new Map<string, string>();
     fresh.forEach((entry, index) => {
       const target = settle(entry.id);
-      const id = target.startsWith('n') ? made.get(target) ?? `event_${randomUUID()}` : target;
-      if (target.startsWith('n')) made.set(target, id);
-      if (target !== entry.id) joined++;
+      const there = target.startsWith('n') ? made.get(target) : target;
+      // Two entries of one source can meet through a third; the later one then stays by itself.
+      const id = there && !shareSource(byId.get(there)?.findings ?? [], [batch[index].ref]) ? there : `event_${randomUUID()}`;
+      if (!there) made.set(target, id);
+      if (id === there) joined++;
       const event = byId.get(id) ?? { id, findings: [], created_at: new Date().toISOString() };
       byId.set(id, { ...event, findings: [...event.findings, batch[index].ref] });
     });

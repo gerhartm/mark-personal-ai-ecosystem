@@ -102,6 +102,8 @@ export type EventList = { version: 1; updated_at: string; events: StoredEvent[] 
 
 export const findingRef = (sourceId: string, n: number) => `${sourceId}#${n}`;
 export const sourceOf = (ref: string) => ref.slice(0, ref.lastIndexOf('#'));
+/** Whether one source tells of both: what it lists as two events is two, however alike they are. */
+export const shareSource = (one: string[], two: string[]) => { const sources = new Set(one.map(sourceOf)); return two.some((ref) => sources.has(sourceOf(ref))); };
 
 /* ------------------------------------------------------------------ *
  * What is stored

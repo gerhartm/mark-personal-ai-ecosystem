@@ -56,24 +56,27 @@ const sourceFixture = async (request) => {
   };
 };
 
-const prepResponse = (source) => ({
-  id: 'draft-browser-prep',
-  revision: 0,
-  overview: 'The retained evidence shows that distribution, liquidity, and governance shape protocol outcomes together. The useful preparation angle is to explain the mechanism first, identify who captures value, and state what the source does not prove.',
-  suggested_tangents: ['liquidity', 'governance'],
-  sources: [source],
-  points: Array.from({ length: 5 }, (_, index) => ({
-    title: ['Distribution determines durable value capture', 'Liquidity changes the practical risk', 'Governance reacts after constraints appear', 'Source context limits the conclusion', 'The open question is persistence'][index],
-    body: `Point ${index + 1} connects a specific mechanism to the retained evidence in plain language, without turning the brief into a disconnected list of figures.`,
-    detail: [`The source provides a concrete sequence for point ${index + 1}. The preparation brief keeps the claim narrow, identifies the mechanism, and leaves uncertainty visible.`],
-    counter: 'The retained source supports the immediate mechanism but does not prove that the same outcome will persist across every market cycle.',
-    citations: [{ id: source.id, quote: 'retained evidence', inference: 'The source supports the mechanism used in this point.' }],
-    sources: [source.id],
-    quotes: [{ quote: 'retained evidence', speaker: source.who, locator: 'source excerpt', when: source.when, read: 'This excerpt is used only for the narrow mechanism described above.' }],
-    window: source.when,
-    tag: index === 4 ? 'governance' : null,
-  })),
+// What the site answers while a post is prepared: the claims that fit the question, then the finished piece.
+const prepClaim = (source) => ({ ref: `${source.id}:0`, text: 'Distribution decides who keeps the margin once a wrapper is easy to copy.', source_id: source.id, source: source.title, said: source.when.slice(0, 10), url: source.url });
+const prepResearch = (source) => ({
+  coverage: { text: 'The research covers distribution well. It has nothing on how long the advantage lasts.', missing: null, names: [] },
+  connections: [{ ...prepClaim(source), why: 'It names who gains when the product itself stops being special.', picked: true }],
+  harder: 'a market where every product looks the same', model: 'browser acceptance',
 });
+const prepPiece = (source, settings) => {
+  const cited = (text) => ({ text, cites: [{ at: text.length, ids: ['c1'] }], marks: [] });
+  const draft = (hook, opener, label, rest) => ({ hook, opener, opener_end: label.length + 1, pays_off: 'The next line answers it.', posts: [cited(`${label}:\n${rest}`)], tones: [] });
+  return {
+    version: 2, id: 'draft-browser-prep', revision: 0, format: 'x', model: 'browser acceptance', settings: { ...settings, tones: [] }, harder: 'a market where every product looks the same',
+    hooks: ['plain', 'number', 'flip', 'hard'].map((id) => ({ id, ...cited(`The ${id} version of the hook, about who keeps the margin.`) })),
+    drafts: [
+      draft('hard', 'question', 'I have a question', 'is it possible to keep a margin when every product looks the same? Distribution decides.'),
+      draft('flip', 'nobody', 'Nobody tells you this', 'most people think the product keeps the margin. Whoever owns the user does.'),
+    ],
+    spicier: null, could_name: null, points: null, careful: [], warnings: [], coverage: null, connections: [], outside: [],
+    pack: { items: [{ id: 'c1', kind: 'claim', picked: true, claim: prepClaim(source) }], counterpoints: [] },
+  };
+};
 
 const tweetText = (creator, index, revised) => {
   const base = creator === 'Haseeb'
@@ -96,10 +99,22 @@ async function installGenerationMocks(context, source) {
     const entry = saved.get(id);
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ revisions: entry ? [entry] : [] }) });
   });
-  await context.route('**/api/prep', async (route) => {
+  const prepJob = (id, kind, status, result) => ({ id, kind, status, stage: 'Working', seconds: 1, ...(result ? { result } : {}) });
+  await context.route('**/api/prep/jobs', async (route) => {
     if (route.request().method() !== 'POST') return route.continue();
-    const result = prepResponse(source); saved.set(result.id, { revision: 0, result, input: route.request().postDataJSON() });
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(result) });
+    const input = route.request().postDataJSON();
+    if (input.kind === 'write') saved.set('draft-browser-prep', { revision: 0, kind: 'prep', result: prepPiece(source, input.settings), input });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(prepJob(`browser-${input.kind}`, input.kind, 'running')) });
+  });
+  await context.route('**/api/prep/jobs/browser-*', async (route) => {
+    const kind = new URL(route.request().url()).pathname.split('browser-').at(-1);
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(prepJob(`browser-${kind}`, kind, 'done', kind === 'write' ? { id: 'draft-browser-prep', revision: 0 } : prepResearch(source))) });
+  });
+  // The bots are checked with one model: side by side, every draft would be on the page twice.
+  await context.route('**/api/creator/material*', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, models: { main: body.models?.main ?? null, second: null } } });
   });
   await context.route('**/api/creator', async (route) => {
     if (route.request().method() !== 'POST') return route.continue();
@@ -123,7 +138,8 @@ async function instrument(page) {
     if (message.type() === 'error') consoleErrors.push(`${page.url()}: ${message.text()}`);
   });
   page.on('requestfailed', (request) => {
-    if (request.url().startsWith(BASE)) networkFailures.push(`${request.method()} ${request.url()}: ${request.failure()?.errorText}`);
+    // A request that was dropped because its page was left is not a failure.
+    if (request.url().startsWith(BASE) && request.failure()?.errorText !== 'net::ERR_ABORTED') networkFailures.push(`${request.method()} ${request.url()}: ${request.failure()?.errorText}`);
   });
 }
 
@@ -238,23 +254,25 @@ async function desktopPass(browser) {
   await checkViewport(page, 'Timeline desktop');
 
   await page.getByRole('link', { name: /Prep/ }).click();
-  const prepAction = page.getByRole('button', { name: 'Generate brief' });
+  const prepAction = page.getByRole('button', { name: 'Write the hooks and 2 test drafts' });
   await prepAction.waitFor();
   check(await prepAction.isVisible(), 'Prep exposes its primary generation action');
-  await page.locator('#prep-topic').fill('How does distribution shape value capture in lending protocols?');
-  const tangent = page.locator('button').filter({ hasText: /^\+ / }).first();
-  if (await tangent.count()) await tangent.click();
+  await page.locator('#prep-question').fill('How does distribution shape value capture in lending protocols?');
+  await page.locator('#prep-question').blur();
+  await page.getByTestId('prep-connections').waitFor();
+  check((await page.getByTestId('prep-connections').locator('input:checked').count()) === 1, 'Prep looks for claims by itself and ticks the strongest');
+  await page.getByRole('button', { name: 'Talking points' }).click();
+  check((await page.getByText('Openers to test', { exact: false }).count()) === 0, 'Talking points ask for no openers');
+  await page.getByRole('button', { name: 'X post' }).click();
   await prepAction.click();
-  await page.getByText('Distribution determines durable value capture', { exact: true }).waitFor();
-  check((await page.locator('button').filter({ hasText: /Open ·/ }).count()) === 5, 'Prep returns the requested five source-backed points');
+  await page.getByTestId('prep-drafts').waitFor();
+  check((await page.getByTestId('prep-draft').count()) === 2, 'Prep returns two test drafts');
+  check((await page.getByTestId('prep-hooks').locator('.prep-version').count()) === 4, 'Prep returns four versions of the hook');
+  check((await page.getByTestId('prep-draft').first().locator('.prep-cite').count()) === 1, 'Prep drafts carry their citations');
+  check((await page.getByTestId('prep-sources').innerText()).includes('Distribution decides who keeps the margin'), 'Prep exposes exact sources');
+  check(await page.getByTestId('prep-check').isVisible(), 'Prep says what was checked');
   check(!(await bodyHasRawMarkdown(page.locator('main'))), 'Prep has no raw Markdown');
-  await page.locator('button').filter({ hasText: 'Distribution determines durable value capture' }).first().hover();
-  await page.locator('button').filter({ hasText: 'Distribution determines durable value capture' }).first().click();
-  check(await page.getByText("Where it's weak", { exact: true }).isVisible(), 'Prep exposes uncertainty and counterarguments');
-  check(await page.getByText('Direct quotes · 1', { exact: true }).isVisible(), 'Prep exposes quote-level evidence');
-  check(await page.getByText('Sourced from', { exact: true }).last().isVisible(), 'Prep exposes exact sources');
-  await page.screenshot({ path: join(OUT, '03-prep-detail.png'), fullPage: false });
-  await page.getByRole('button', { name: 'Close point details' }).click();
+  await page.screenshot({ path: join(OUT, '03-prep-drafts.png'), fullPage: false });
   await checkViewport(page, 'Prep desktop');
 
   await page.getByRole('link', { name: /Haseeb bot/ }).click();
@@ -294,13 +312,13 @@ async function desktopPass(browser) {
 
   await page.getByRole('link', { name: 'Control center', exact: true }).click();
   await page.getByRole('heading', { name: 'Control center', exact: true }).waitFor();
-  check((await page.getByTestId('control-center').locator('aside button').count()) === 5, 'Control Center covers all five Mark-designed pages');
+  check((await page.getByTestId('control-center').locator('aside button').count()) === 7, 'Control Center covers all five pages, the analysis pages, and the tones and goals of Prep');
   check(await page.getByLabel('Page instructions').isVisible(), 'Control Center exposes the active Topics instruction');
   check(await page.getByText('Fixed evidence contract', { exact: true }).isVisible(), 'Control Center keeps evidence safeguards visible');
   await page.getByTestId('control-center').locator('aside button').filter({ hasText: 'Timeline' }).click();
-  check(await page.getByText('This view is evidence-only, so there is no prompt to edit.', { exact: true }).isVisible(), 'Control Center identifies the non-generative Timeline contract');
-  await page.getByTestId('control-center').locator('aside button').filter({ hasText: 'Prep' }).click();
-  check(await page.getByLabel('Page instructions').isVisible(), 'Control Center switches between page instructions');
+  check((await page.getByLabel('Page instructions').inputValue()).length > 100, 'Control Center shows what the Timeline takes from a source');
+  await page.getByTestId('control-center').locator('aside button').filter({ hasText: 'Prep tones and goals' }).click();
+  check(/^Spicy: /m.test(await page.getByLabel('Page instructions').inputValue()), 'Control Center switches between page instructions');
   check(!(await bodyHasRawMarkdown(page.locator('main'))), 'Control Center has no raw Markdown');
   await page.screenshot({ path: join(OUT, '06-control-center.png'), fullPage: true });
   await checkViewport(page, 'Control Center desktop');
@@ -321,6 +339,8 @@ async function desktopPass(browser) {
   });
   check(darkDraft.background === 'rgb(22, 26, 23)', 'Control Center inherits the dark surface', JSON.stringify(darkDraft));
   check(darkDraft.foreground === 'rgb(220, 227, 221)', 'Control Center retains readable dark-mode text', JSON.stringify(darkDraft));
+  // It asks again every five seconds, which can be longer than the pages above took.
+  if (countsFetches < 2) await page.waitForResponse(`${BASE}/api/sidebar`, { timeout: 12_000 }).catch(() => undefined);
   check(countsFetches >= 2, 'Telegram status refreshes automatically while the page is visible', `${countsFetches} live reads`);
   await page.screenshot({ path: join(OUT, '07-dark-mode.png'), fullPage: false });
 

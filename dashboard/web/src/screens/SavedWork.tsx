@@ -2,8 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '../lib/api';
 import { ErrorState, LoadingRows, ViewHead } from '../components/Desk';
-import { formatDate } from '../lib/desk';
+import { formatDate, plural } from '../lib/desk';
 import './workspace-utilities.css';
+
+/** What a saved Prep piece is called; one without a format is a brief from before December 2026. */
+const PREP_NAMES: Record<string, string> = { x: 'X post', thread: 'X thread', linkedin: 'LinkedIn post', points: 'talking points' };
 
 export function useWorkflowRestore(restore: (result: any, input: any) => void) {
   const [params, setParams] = useSearchParams();
@@ -37,7 +40,7 @@ export function SavedWork() {
   const groups = pairedRows(rows);
   return <section className="workspace-utilities"><ViewHead title="Saved work">Your briefs, writing drafts and revisions remain available after you leave or refresh.</ViewHead><input aria-label="Find saved work" placeholder="Find a brief or draft" value={filter} onChange={e => setFilter(e.target.value)} />
     {!rows.length ? <p className="mt-6">No saved work matches this search.</p> : null}
-    {groups.map(([row, other]) => <article className="utility-row" key={row.id} data-testid={other ? 'saved-pair' : undefined}><div><Link to={row.kind === 'prep' ? `/prep?saved=${row.id}` : row.kind === 'creator' ? `/${row.creator?.toLowerCase()}?saved=${row.id}${other ? `&also=${other.id}` : ''}` : `/saved/${row.id}`}>{row.focus || 'Saved draft'}</Link><p className="utility-muted">{row.creator ? `${row.creator} · ` : ''}{row.kind === 'creator' ? row.format === 'blog' ? 'blog post' : 'tweet' : row.kind === 'prep' ? 'preparation brief' : row.template_type.replace(/_/g, ' ')}{other ? ` · ${[row.model, other.model].filter(Boolean).join(' and ') || 'two models'} side by side` : ''} · saved {formatDate(row.updated_at)}{row.revision != null ? ` · ${Math.max(row.revision, other?.revision ?? 0) + 1} revisions` : ''}</p></div></article>)}
+    {groups.map(([row, other]) => <article className="utility-row" key={row.id} data-testid={other ? 'saved-pair' : undefined}><div><Link to={row.kind === 'prep' ? `/prep?saved=${row.id}` : row.kind === 'creator' ? `/${row.creator?.toLowerCase()}?saved=${row.id}${other ? `&also=${other.id}` : ''}` : `/saved/${row.id}`}>{row.focus || 'Saved draft'}</Link><p className="utility-muted">{row.creator ? `${row.creator} · ` : ''}{row.kind === 'creator' ? row.format === 'blog' ? 'blog post' : 'tweet' : row.kind === 'prep' ? PREP_NAMES[row.format] ?? 'preparation brief' : row.template_type.replace(/_/g, ' ')}{other ? ` · ${[row.model, other.model].filter(Boolean).join(' and ') || 'two models'} side by side` : ''} · saved {formatDate(row.updated_at)}{row.revision != null ? ` · ${plural(Math.max(row.revision, other?.revision ?? 0) + 1, 'revision')}` : ''}</p></div></article>)}
   </section>;
 }
 

@@ -20,7 +20,7 @@ import { audit } from './db.js';
 import { dateSpan, gapDays, releaseSpan, type Precision } from './event-timing.js';
 import { getPageInstructions } from './prompt-controls.js';
 import { todayUtc } from './release-dates.js';
-import { agree, eventList, eventView, joined, leadOf, locatedFindings, saveEvents, type EventView, type StoredEvent } from './timeline-events.js';
+import { agree, eventList, eventView, joined, leadOf, locatedFindings, saveEvents, shareSource, type EventView, type StoredEvent } from './timeline-events.js';
 import { askForList, entryOf, likeness, TIMELINE_TASK, type Entry } from './timeline-reading.js';
 
 /** Events in one request, and requests at once on the direct OpenAI route. */
@@ -141,7 +141,7 @@ async function lookAlikePairs(list: Item[]): Promise<Pair[]> {
     if (at % 20 === 19) await breathe();
     for (let other = at + 1; other < list.length; other++) {
       const [one, two] = [list[at], list[other]];
-      if ((one.event.compared && two.event.compared) || (one.view.imported && two.view.imported) || one.event.apart?.includes(two.event.id) || two.event.apart?.includes(one.event.id)) continue;
+      if ((one.event.compared && two.event.compared) || (one.view.imported && two.view.imported) || one.event.apart?.includes(two.event.id) || two.event.apart?.includes(one.event.id) || shareSource(one.event.findings, two.event.findings)) continue;
       const score = likeness(entries[at], entries[other]);
       if (score > 0) pairs.push({ a: one.event.id, b: two.event.id, score });
     }
@@ -181,6 +181,8 @@ export function requestsFor(pairs: Pair[], size = JOIN_LIMITS.entries): string[]
 const firmDay = ({ when }: EventView) => (when && when.precision === 'day' && (when.by === 'mark' || when.by === 'web' || when.by === 'known' || (when.by === 'said' && (when.from?.trust ?? 0) >= 2)) ? when : null);
 function canJoin(one: Item, two: Item) {
   if (one.event.apart?.includes(two.event.id) || two.event.apart?.includes(one.event.id)) return false;
+  // Each may have become part of others in the meantime.
+  if (shareSource(one.event.findings, two.event.findings)) return false;
   const [a, b] = [firmDay(one.view), firmDay(two.view)];
   if (!a || !b) return true;
   // Two dates set by Mark are two events, and so are two certain days far apart.

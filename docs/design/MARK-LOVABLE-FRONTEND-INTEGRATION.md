@@ -28,7 +28,7 @@ The earlier preserved export remains at `01-Source-Material/lovable/Timeline-Tal
 |---|---|---|---|
 | 01 | Topics | Browse themes already present in the corpus | Stored event tags, events, sources, and claims |
 | 02 | Timeline | Inspect unique events and every dated reference across all available years | Stored event dates and resolved connections |
-| 03 | Prep | Prepare for speaking from a question and selected corpus topics | Structured Hermes generation with bounded evidence, uncertainty, and exact sources |
+| 03 | Prep | Write a post or plan what to say in a meeting, from a question and the claims that fit it (redesigned with Mark, 26 December 2026) | OpenAI direct with a fixed pack of evidence, checks on figures, names and lengths, and exact sources |
 | 04 | Haseeb bot | Generate in Haseeb's supplied creator reference | Existing Creator Reference lens, Hermes, stored evidence, and citations |
 | 05 | Tarun bot | Generate in Tarun's supplied creator reference | Existing Creator Reference lens, Hermes, stored evidence, and citations |
 
@@ -94,7 +94,7 @@ All visible totals are read from production APIs. The only fixed values are inte
 | `GET /api/ask/history` | Returns searchable successful Ask history |
 | `POST /api/studio/drafts` | Accepts optional `source_ids`, supports `x_post`, and requires periods for review formats |
 | `GET /api/timeline` | Returns source provenance, real reference counts, key source takeaways, and source context |
-| `POST /api/prep` | Returns a structured overview, supporting points, uncertainty, direct quotes, and exact sources |
+| `POST /api/prep/jobs`, `GET /api/prep/jobs/:id` | Find the claims for a question, look up outside facts, write a piece or change it, in the background (since 26 December 2026; replaces `POST /api/prep`) |
 | `POST /api/creator` | Returns validated Haseeb or Tarun outputs, evidence cards, and append-only revisions |
 
 Migration `007 ask_history` adds the successful Ask history table. It is forward only and runs against the existing single database.

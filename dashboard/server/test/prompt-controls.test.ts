@@ -37,7 +37,7 @@ afterAll(() => {
 describe('page prompt controls', () => {
   it('gives every page an instruction, and refuses a page it does not know', () => {
     const controls = listPromptControls();
-    expect(controls.map((control) => control.id)).toEqual(['topics', 'analysis', 'timeline', 'prep', 'haseeb', 'tarun']);
+    expect(controls.map((control) => control.id)).toEqual(['topics', 'analysis', 'timeline', 'prep', 'prep_tones', 'haseeb', 'tarun']);
     expect(controls.every((control) => control.default_instructions.length >= 80 && control.default_instructions.length <= 4_000)).toBe(true);
     expect(() => savePromptControl('quiz', 'x'.repeat(100), ACTOR)).toThrow(PromptControlError);
   });

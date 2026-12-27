@@ -115,13 +115,13 @@ describe('read routes', () => {
 
   it('exposes page instructions without weakening the evidence contract', async () => {
     const response = await json('/api/prompt-controls');
-    expect(response.controls.map((control: any) => control.id)).toEqual(['topics', 'analysis', 'timeline', 'prep', 'haseeb', 'tarun']);
+    expect(response.controls.map((control: any) => control.id)).toEqual(['topics', 'analysis', 'timeline', 'prep', 'prep_tones', 'haseeb', 'tarun']);
     expect(response.controls.every((control: any) => control.instructions.length >= 80)).toBe(true);
   });
 
   it('reports the AI connection without exposing a key, and refuses an unknown model', async () => {
     const connection = await json('/api/ai/connection');
-    expect(connection.jobs.map((job: any) => job.task)).toEqual(['crypto_claims', 'crypto_topics', 'crypto_analysis', 'crypto_timeline', 'crypto_dates', 'crypto_creators', 'crypto_ask']);
+    expect(connection.jobs.map((job: any) => job.task)).toEqual(['crypto_claims', 'crypto_topics', 'crypto_analysis', 'crypto_timeline', 'crypto_dates', 'crypto_creators', 'crypto_ask', 'crypto_prep', 'crypto_prep_research']);
     // Claim extraction stays on Hermes until it is switched.
     expect(connection.jobs[0].route).toEqual({ via: 'hermes', model: 'gpt-5.6-sol', reasoning: 'high' });
     // These checks run without an OpenAI key, so every job goes through Hermes.

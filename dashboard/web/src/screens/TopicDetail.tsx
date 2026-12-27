@@ -240,7 +240,7 @@ export function TopicDetail() {
         {category && !guest ? <ReadingBar tag={topic} reading={reading} setReading={setReading} onSaved={result.refetch} /> : null}
         {claims.length && !guest ? (
           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5" data-testid="topic-ask">
-            <Link to={prepHref(title)} data-testid="topic-prep" className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--brass)] bg-[color-mix(in_srgb,var(--brass)_14%,transparent)] px-3 py-1 font-mono text-[11.5px] text-foreground transition-colors hover:bg-[color-mix(in_srgb,var(--brass)_24%,transparent)]">Prep from this topic</Link>
+            <Link to={prepHref(title, topic)} data-testid="topic-prep" className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--brass)] bg-[color-mix(in_srgb,var(--brass)_14%,transparent)] px-3 py-1 font-mono text-[11.5px] text-foreground transition-colors hover:bg-[color-mix(in_srgb,var(--brass)_24%,transparent)]">Prep from this topic</Link>
             <TopicAsk tag={topic} title={title} scope={page} />
           </div>
         ) : null}

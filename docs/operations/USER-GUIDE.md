@@ -153,29 +153,38 @@ to read its useful extracted summary, retained text when available, provenance,
 events, and claims. The Ask this source panel limits the initial evidence scope
 to that source.
 
-### Quiz
+### Prep
 
-1. Choose a topic or date range.
-2. Generate a question set.
-3. Answer in your own words.
-4. Reveal a model answer when you want a comparison.
-5. Review the score, explanation, and supporting evidence.
-6. Use weak areas as follow-up questions in Ask.
+1. Pick what you are making: an X post, an X thread, a LinkedIn post, or talking
+   points for a meeting.
+2. Write your question, or start from a topic. When you leave the field, the site
+   looks through your research for the claims that fit and says what is missing.
+   That costs about 6 cents a question.
+3. Tick the claims to build on. "Search the web" looks up what is missing (about
+   10 cents). What it finds is marked "web" everywhere, because it is not in your
+   research.
+4. Pick who it is for, one or two tones and a goal. For a post, also pick two
+   openers and check the harder version of your question.
+5. Press Write. It takes about a minute (two for a thread), and you can leave the
+   page: the result is kept in Saved work.
 
-### Studio
+What you get:
 
-1. Choose the output: X post, X thread, LinkedIn post, review brief, or speaking prep.
-2. Choose **Mark** or **Creator Reference** as the writing lens.
-3. Enter a precise focus and optional date window.
-4. Search and select up to 12 evidence sources, or leave the selection empty
-   for bounded automatic selection.
-5. Generate the draft.
-6. Review every citation and factual claim.
-7. Edit and save; revisions are preserved instead of overwriting the original.
-8. Ask Satoshi to humanize the final draft only if desired.
+- **A post** comes as four versions of the hook and two test drafts, A and B. Post
+  them on different days and compare. "Draft this" writes a draft for one of the
+  other two hooks.
+- **Talking points** come with what backs each one up, answers to pushback,
+  questions to ask and a close. "Practice" hides the answers; "Print as a card"
+  and "Copy as notes" are for the meeting itself.
+- Numbers in the text lead to the claim they come from. An orange box above a
+  draft lists what the site could not find in your sources. Check that before you
+  post.
+- "Ask for a change" rewrites it in your words. "Edit" lets you change the text
+  yourself; the site then checks the figures and names again.
 
-Creator Reference changes expression, not evidence. If the reference corpus is
-not available, the system should refuse to invent the creator's style.
+Your voice and the rules are in Control center under Prep. What each tone and goal
+asks for is under "Prep tones and goals". The models are in Control center, AI
+connection.
 
 ### ForkedBrain memory graph
 
@@ -190,9 +199,8 @@ chat message.
 2. Forward or Capture important new sources.
 3. Ask Satoshi what changed and why it matters.
 4. Save durable conclusions, not casual chat.
-5. Use Quiz to test weak areas.
-6. Use Speaking Preparation or Studio when an output is needed.
-7. Review citations before publishing or presenting.
+5. Use Prep when you need a post or talking points.
+6. Review citations before publishing or presenting.
 
 ## 6. Troubleshooting
 

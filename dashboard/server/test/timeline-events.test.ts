@@ -702,7 +702,7 @@ describe('once the sources are read', () => {
     oneEvent = [HACK, /^Vantage/];
     jobs.queueTimelineRead('mark', 'list', [SHOW, ARTICLE, LATER, UNKNOWN]);
     const status = await finish();
-    expect(asked('join').map((row) => row.title)).toContain('Quarry buys a payments company');
+    expect(asked('join').map((row) => row.title)).toContain('Vantage exchange collapses');
     // Named after the entry the AI put first, though the article says more and has the firmer date.
     expect(titles().filter(([title]) => /Harbor h|Harbor l|Harbor v|Vantage/.test(String(title)))).toEqual([['Harbor vaults hacked for $93 million', '2026-10-01', 'said', 3], ['Vantage exchange files for bankruptcy', '2022-11-11', 'known', 2]]);
     const others = ['Harbor hacked for $93 million through a stolen key', 'Harbor loses $93 million from its vaults'];
@@ -723,7 +723,31 @@ describe('once the sources are read', () => {
     await finish();
     expect(harbors().map((view) => view.findings.length)).toEqual([4]);
     expect(asked('join').map((row) => row.title)).toEqual(expect.arrayContaining(['Harbor hack takes $93 million', 'Harbor vaults hacked for $93 million']));
-    expect(asked('join').map((row) => row.title)).not.toContain('Quarry buys a payments company');
+    expect(asked('join').map((row) => row.title)).not.toContain('Vantage exchange files for bankruptcy');
+  });
+
+  it('keeps apart what one source lists as two events, whatever the AI makes of them', async () => {
+    const [hack] = FOUND()['A look back'] as Row[];
+    // The closing, the article's account of the hack, and the hack itself: in that order, the outer two from one episode.
+    const told = { 'A look back': [{ ...hack, title: 'Harbor closes its vaults', known: '2026-09-29' }, hack], 'The Harbor article': [(FOUND()['The Harbor article'] as Row[])[0]] };
+    const parts = () => timeline.eventViews().map((view) => view.accounts.map((account) => account.source.source_id).sort()).sort((a, b) => b.length - a.length);
+    // When they are filed, and when the events are compared with each other, the third brings both together.
+    for (const step of ['file', 'join'] as const) {
+      reset();
+      events = { ...told };
+      sameAs = step === 'file' ? [[/^Harbor/, /^Harbor/]] : [];
+      oneEvent = step === 'join' ? [/^Harbor/] : [];
+      await readAll('list');
+      expect(requests.filter(({ kind }) => kind === step).length).toBeGreaterThan(0);
+      expect(parts()).toEqual([[ARTICLE, LATER], [LATER]]);
+    }
+    // Alone they are not even asked about.
+    reset();
+    events = { ...told, 'The Harbor article': [] };
+    oneEvent = [/^Harbor/];
+    await readAll('list');
+    expect(parts()).toEqual([[LATER], [LATER]]);
+    expect(requests.filter(({ kind }) => kind === 'file' || kind === 'join')).toEqual([]);
   });
 
   it('joins only what was alike to begin with, and never two certain days far apart', async () => {
@@ -733,8 +757,9 @@ describe('once the sources are read', () => {
     // Two months after the hack of the article, by a day the AI knows; the episode's "late last week" could be either.
     events['A look back'] = [{ ...(FOUND()['A look back'] as Row[])[0], known: '2026-12-01' }];
     await readAll('list');
+    // The note's other event went with the hack, so what the note says of the hack itself stays alone.
     expect(titles().filter(([title]) => HACK.test(String(title)) || /one night/.test(String(title)))).toEqual([
-      ['Harbor hacked for $93 million through a stolen key', '2026-10-01', 'said', 3], ['Harbor vaults hacked for $93 million', '2026-12-01', 'known', 1], ['Leveraged bets are wiped out in one night', '2025-10-10', 'said', 1],
+      ['Harbor hack takes $93 million', '2026-10-01', 'said', 1], ['Harbor hacked for $93 million through a stolen key', '2026-10-01', 'said', 3], ['Harbor vaults hacked for $93 million', '2026-12-01', 'known', 1], ['Leveraged bets are wiped out in one night', '2025-10-10', 'said', 1],
     ]);
   });
 

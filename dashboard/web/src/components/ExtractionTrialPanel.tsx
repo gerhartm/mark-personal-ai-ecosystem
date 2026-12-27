@@ -89,7 +89,7 @@ export function ExtractionTrialPanel() {
       </p>
       {!data.key ? <p className="mb-3 font-mono text-[11.5px] text-[var(--accent-text)]">OpenAI key: not set on the server, so trials can't run.</p> : null}
       <div className="flex flex-wrap items-center gap-2">
-        <select aria-label="Source to try" className={`${selectClass} max-w-[420px]`} value={sourceId} onChange={(event) => setSourceId(event.target.value)}>
+        <select aria-label="Source to try" className={`${selectClass} max-w-full sm:max-w-[420px]`} value={sourceId} onChange={(event) => setSourceId(event.target.value)}>
           <option value="">Choose a source</option>
           {choices.map((source) => <option key={source.source_id} value={source.source_id}>{excerpt(source.title, 70)} ({plural(Number(source.insight_count), 'claim')})</option>)}
         </select>

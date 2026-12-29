@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { all, audit, db, one } from './db.js';
 import { DEFAULT_PREP_INSTRUCTION, DEFAULT_PREP_TONES, missingEntries } from './prep-settings.js';
 import { DEFAULT_TIMELINE_INSTRUCTION } from './timeline-events.js';
@@ -40,8 +41,8 @@ const DEFINITIONS: PromptDefinition[] = [
   {
     id: 'prep',
     label: 'Prep',
-    purpose: 'Your voice, the four hook versions, and the rules for every draft, blog post and set of talking points on the Prep page.',
-    application: 'Saved changes apply to the next draft, blog post or set of talking points. The site always checks lengths, openers, figures and names against the evidence, whatever is written here.',
+    purpose: 'Your voice, how your question is answered, what makes a post and a first line good, and the rules for blog posts and talking points on the Prep page.',
+    application: 'Saved changes apply to the next post, blog post or set of talking points. The site always checks lengths, figures and names against the evidence, whatever is written here.',
     instructions: DEFAULT_PREP_INSTRUCTION,
   },
   {
@@ -66,6 +67,21 @@ const DEFINITIONS: PromptDefinition[] = [
     instructions: 'Write with a calm, first-principles lens. Make incentives, power, legitimacy, constraints, and value capture explicit. Make each output feel native to its selected format and stop when the argument is complete. Use creator reference material for supported expression and framing, never for invented opinions or personal details.',
   },
 ];
+
+/**
+ * What a page's default was before, as the SHA-256 of the text. "Restore
+ * default" keeps a copy of the default of that day. A copy that nobody changed
+ * since is no choice of Mark's, so it follows the default of today instead of
+ * holding on to rules the page no longer works by.
+ */
+const EARLIER_DEFAULTS: Partial<Record<PromptPageId, readonly string[]>> = {
+  prep: [
+    '4295c7c6c0ed5192f5d0cfb182a731bc6c4b9bc26052f8bb52fee1f8f939df8b', // 26 December 2026
+    'cb3a8455a47c1c861f4fafb25e8dd45cdafb0d171be005bb78e9295c0839d38d', // 27 December 2026
+    '9adcd911154dc0b750eb8a88179469d03c4661ca46ec13892ce7b0691df2ee67', // 28 December 2026
+  ],
+};
+const isEarlierDefault = (id: PromptPageId, instructions: string) => EARLIER_DEFAULTS[id]?.includes(createHash('sha256').update(instructions).digest('hex')) === true;
 
 const MIN_LENGTH = 80;
 const MAX_LENGTH = 4_000;
@@ -96,14 +112,15 @@ function setting(pageId: string) {
 
 function publicControl(item: PromptDefinition) {
   const saved = setting(item.id);
+  const instructions = !saved || isEarlierDefault(item.id, saved.instructions) ? item.instructions : saved.instructions;
   return {
     id: item.id,
     label: item.label,
     purpose: item.purpose,
     application: item.application,
-    instructions: saved?.instructions ?? item.instructions,
+    instructions,
     default_instructions: item.instructions,
-    customized: Boolean(saved && saved.instructions !== item.instructions),
+    customized: instructions !== item.instructions,
     revision: saved?.revision ?? 0,
     updated_at: saved?.updated_at ?? null,
     updated_by: saved?.updated_by ?? null,

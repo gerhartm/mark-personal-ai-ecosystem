@@ -8,23 +8,20 @@ import { formatDate, plainTitle } from './desk';
 
 export type Tone = 'spicy' | 'sharp' | 'neutral' | 'serious' | 'wry' | 'playful' | 'story' | 'teacher';
 export type Format = 'x' | 'thread' | 'linkedin' | 'points' | 'blog';
-export type HookId = 'plain' | 'number' | 'flip' | 'hard';
 export type Settings = {
   question: string; topic: string | null; format: Format; audience: string | null; audience_note: string;
-  tones: Tone[]; goal: string; harder: string; openers: string[]; length?: string;
+  tones: Tone[]; goal: string; length?: string;
 };
-export type Preset = { id: string; name: string; settings: Omit<Settings, 'question' | 'topic' | 'harder'> };
+export type Preset = { id: string; name: string; settings: Omit<Settings, 'question' | 'topic'> };
 export type Setup = {
   formats: Array<{ id: Format; label: string; note: string; takes: string }>;
   audiences: Array<{ id: string; label: string }>;
   tones: Array<{ id: Tone; label: string; how: string }>;
   clash: Partial<Record<Tone, Tone>>;
   goals: Array<{ id: string; label: string }>;
-  openers: Array<{ id: string; label: string; when_true: boolean }>;
-  hooks: Array<{ id: HookId; label: string; about: string; short: string; test: string }>;
   lengths: Array<{ id: string; label: string; words: number }>;
   titles: Array<{ id: string; label: string }>;
-  limits: { question: number; note: number; harder: number; tones: number; openers: number; post: number; linkedin: number };
+  limits: { question: number; note: number; tones: number; post: number; linkedin: number; drafts: number };
   presets: Preset[];
   voice: string;
   topics: Array<{ key: string; title: string }>;
@@ -37,11 +34,14 @@ export type Coverage = { text: string; missing: string | null; names: NameCount[
 export type Claim = { ref: string; text: string; source_id: string; source: string; said: string | null; url: string | null };
 export type Connection = Claim & { why: string; picked: boolean };
 export type Outside = { fact: string; date: string | null; url: string; title: string; picked: boolean };
-export type Research = { coverage: Coverage; connections: Connection[]; harder: string; model: string };
+export type Research = { coverage: Coverage; connections: Connection[]; model: string };
 
 export type Marked = { text: string; cites: Array<{ at: number; ids: string[] }>; marks: Array<{ start: number; end: number; tone: Tone }> };
 export type ToneNote = { tone: Tone; how: string };
-export type Draft = { hook: HookId; opener: string | null; opener_end: number; pays_off: string; posts: Marked[]; tones: ToneNote[]; edited?: boolean };
+/** The answer to the question, which the posts are built on. */
+export type Answer = { short: Marked; parts: Array<{ head: string; text: Marked }>; open: string | null };
+/** One draft; `hook` says which of the piece it is. Its first text starts with the first line, and `openings` are others that fit there. */
+export type Draft = { hook: string; about?: string; opener_end: number; posts: Marked[]; openings?: Marked[]; tones: ToneNote[]; edited?: boolean };
 export type Points = {
   title: string; open: Marked; points: Array<{ say: Marked; back: Marked; why: Marked }>; pushback: Array<{ they: string; you: Marked }>;
   ask: Marked[]; close: Marked; line: string; careful: Marked[]; tones: ToneNote[]; seconds: number;
@@ -55,8 +55,12 @@ export type Blog = {
 };
 export type PackItem = { id: string; picked: boolean } & ({ kind: 'claim'; claim: Claim } | { kind: 'web'; fact: Outside });
 export type Piece = {
-  version: 2; id: string; revision: number; format: Format; settings: Settings; model: string; harder: string;
-  hooks: Array<{ id: HookId } & Marked>; drafts: Draft[]; spicier: Marked | null; could_name: string | null; points: Points | null; blog?: Blog | null;
+  version: 2; id: string; revision: number; format: Format; settings: Settings; model: string;
+  answer?: Answer | null; drafts: Draft[]; points: Points | null; blog?: Blog | null;
+  /** Harder versions of the question, and a format that would hold the answer better. */
+  deeper?: string[]; better?: { format: Format; why: string } | null;
+  /** What a post came with before 29 December 2026. */
+  hooks?: Array<{ id: string } & Marked>;
   careful: string[]; warnings: string[]; compared?: boolean; fixed?: string[]; pack: { items: PackItem[] }; coverage: Coverage | null; connections: Connection[]; outside: Outside[];
   from?: { id: string; format: Format };
 };
@@ -95,12 +99,16 @@ export function stretches(marked: Marked, bold = 0): Stretch[] {
   return out;
 }
 
+/** What a draft is called, as in the warnings the site writes about it (draftName in prep-piece.ts there). */
+const EARLIER_DRAFTS: Record<string, string> = { hard: 'Test A', flip: 'Test B', number: 'Test C', plain: 'Test D' };
+export const draftName = (piece: Piece, hook: string) => { const noun = piece.format === 'thread' ? 'thread' : 'post'; return piece.drafts.length < 2 ? `The ${noun}` : EARLIER_DRAFTS[hook] ?? `${noun === 'post' ? 'Post' : 'Thread'} ${hook.slice(1)}`; };
+
 /** Every text of a piece, in the order it is read. */
 export function textsOf(piece: Piece): Marked[] {
   const { points, blog } = piece;
   if (blog) return blog.sections.flatMap((section) => section.body ?? []);
   if (points) return [points.open, ...points.points.flatMap((point) => [point.say, point.back, point.why]), ...points.pushback.map((item) => item.you), ...points.ask, points.close, ...points.careful];
-  return [...piece.drafts.flatMap((draft) => draft.posts), ...(piece.spicier ? [piece.spicier] : []), ...piece.hooks];
+  return [...(piece.answer ? [piece.answer.short, ...piece.answer.parts.map((part) => part.text)] : []), ...piece.drafts.flatMap((draft) => draft.posts), ...(piece.hooks ?? [])];
 }
 
 export type Cited = { id: string; mark: string; item: PackItem };
@@ -116,6 +124,9 @@ export function citedIn(piece: Piece): Cited[] {
 
 /** Where a claim is from and when it was said. */
 export const claimSource = (claim: Claim) => [plainTitle(claim.source), claim.said ? formatDate(claim.said) : ''].filter(Boolean).join(' · ');
+
+/** The answer as plain text to paste into notes. */
+export const answerText = (question: string, { short, parts, open }: Answer) => [question, short.text, parts.map((part) => `${part.head}: ${part.text.text}`).join('\n'), open ?? ''].filter(Boolean).join('\n\n');
 
 /** Talking points as plain text to paste into notes. */
 export function asNotes(points: Points) {
@@ -142,12 +153,14 @@ export const wordsIn = (text: string) => text.match(/\S+/g)?.length ?? 0;
 
 export type PlanStatus = 'idea' | 'draft' | 'ready' | 'posted';
 export type PlanCard = {
-  id: string | null; day: string | null; time: string | null; status: PlanStatus; piece: string | null; hook: HookId | null; format: Format; test: string | null; text: string; detail: string;
+  id: string | null; day: string | null; time: string | null; status: PlanStatus; piece: string | null; hook: string | null; format: Format; name: string | null; text: string; detail: string;
   unfinished: boolean; warnings: number; saved: string | null; news: { text: string; source_id: string; said: string | null } | null; problem: string | null; writing: boolean;
+  /** The tones an idea is to be written in. */
+  tones?: Tone[];
 };
 export type PlanView = { cards: PlanCard[]; loose: PlanCard[]; drafts: PlanCard[]; missed: { count: number; day: string } | null };
 /** A draft's place in the plan, as its own page shows it. */
-export type Place = { id: string; day: string | null; time: string | null; status: PlanStatus; hook: HookId | null; aside: boolean };
+export type Place = { id: string; day: string | null; time: string | null; status: PlanStatus; hook: string | null; aside: boolean };
 export type Suggestion = { key: string; title: string; category: string; claims: number; newest: string };
 export type BatchRow = { format: Format; tone: Tone };
 

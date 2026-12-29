@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { asNotes, citedIn, labelOf, lowerFirst, type Marked } from '../lib/prep';
 import { DayControl, usePlaces } from './PrepDay';
-import { Card, ChangeBox, CopyButton, FactCheck, MarkedText, PieceHead, Sources, toneChanges, type PieceProps } from './PrepParts';
+import { Card, ChangeBox, CopyButton, Deeper, FactCheck, MarkedText, PieceHead, Sources, toneChanges, type PieceProps } from './PrepParts';
 
 const COUNT = ['No points', 'One point', 'Two points', 'Three points', 'Four points', 'Five points'];
 
@@ -58,6 +58,7 @@ export function PrepPoints(props: PieceProps) {
             <CopyButton plain text={asNotes(points)} label="Copy as notes" />
             <DayControl piece={piece.id} format="points" places={places} />
           </div>
+          <Deeper {...props} />
           <ChangeBox quick={quick} placeholder="e.g. they run compliance, so lead with the bank's checks" job={job} failure={failure} act={act} />
         </div>
         <aside className="prep-aside">

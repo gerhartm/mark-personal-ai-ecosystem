@@ -13,8 +13,8 @@ import { classifyHermesFailure, effectiveRoute, failureText, generate, routeLabe
 import { db, one, run } from './db.js';
 import { getPageInstructions } from './prompt-controls.js';
 import {
-  audienceText, DEFAULT_PREP_INSTRUCTION, entryFor, PREP_GOALS, PREP_HOOKS, PREP_OPENERS, PREP_TONES, PrepError, prepSettings,
-  type BlogTitle, type PrepFormat, type PrepHook, type PrepOpener, type PrepSettings, type PrepTone,
+  audienceText, DEFAULT_PREP_INSTRUCTION, EARLIER_DRAFTS, entryFor, PREP_GOALS, PREP_LIMITS, PREP_TONES, PrepError, prepSettings,
+  type BlogTitle, type PrepFormat, type PrepSettings, type PrepTone,
 } from './prep-settings.js';
 import { buildPack, describeClaims, isKnownName, missingFigures, packText, questionWords, wordsBehind, type Connection, type OutsideFact, type Pack } from './prep-evidence.js';
 import type { Mismatch } from './prep-check.js';
@@ -35,15 +35,26 @@ const CALL = { maxTokens: 20_000, timeoutMs: 480_000 };
 
 /** How a tone shows up in a draft, in one line. */
 export type ToneNote = { tone: PrepTone; how: string };
-export type HookVersion = { id: PrepHook } & Marked;
-/** One test draft. An X or LinkedIn post has one text, a thread five to seven. */
+/** The answer to Mark's question in plain words, before any post is written. */
+export type Answer = {
+  /** The answer itself, in a sentence or two. */
+  short: Marked;
+  /** What it rests on: one of the people, companies or choices he asked about, or one part of the question. */
+  parts: Array<{ head: string; text: Marked }>;
+  /** What he asked that the evidence does not say. */
+  open: string | null;
+};
+/** One draft. An X or LinkedIn post has one text, a thread five to seven. */
 export type PrepDraft = {
-  hook: PrepHook;
-  opener: PrepOpener | null;
-  /** The opener takes up this many characters of the first text; 0 when the draft does not start with one. */
+  /** Which draft of the piece it is: p1, p2 ... Before 29 December 2026 it was the hook version it was built on, hence the name. */
+  hook: string;
+  /** What it says, in a few words; older drafts have none. */
+  about?: string;
+  /** The first line takes up this many characters of the first text; on older drafts the opener picked for it. */
   opener_end: number;
-  pays_off: string;
   posts: Marked[];
+  /** Other first lines that fit what follows, to swap in. */
+  openings?: Marked[];
   tones: ToneNote[];
   /** Mark changed the text by hand. */
   edited?: boolean;
@@ -99,16 +110,15 @@ export type PrepPiece = {
   format: PrepFormat;
   settings: PrepSettings;
   model: string;
-  /** The toughest version of the situation the hard question was asked about. */
-  harder: string;
-  hooks: HookVersion[];
+  /** Posts are built on it. In talking points the points say it, in a blog post the argument and its sections. */
+  answer?: Answer | null;
   drafts: PrepDraft[];
-  /** One more line, sharper than the drafts, when Spicy was picked and the evidence allows it. */
-  spicier: Marked | null;
-  /** A company or person in the evidence that the drafts leave out. */
-  could_name: string | null;
   points: TalkingPoints | null;
   blog?: Blog | null;
+  /** Harder versions of the question, to go on with. */
+  deeper?: string[];
+  /** A format that would hold the answer better than the one picked. */
+  better?: { format: PrepFormat; why: string } | null;
   /** Wording that has to stay because of what the evidence says. */
   careful: string[];
   /** What did not pass a check, in words for Mark. */
@@ -119,8 +129,8 @@ export type PrepPiece = {
   mismatches?: Mismatch[];
   /** What did not pass at first and was put right before the piece was saved, in words for Mark. */
   fixed?: string[];
-  /** The angles that were weighed before writing, each with the evidence it rests on. */
-  angles?: Array<{ id: string; text: string }>;
+  /** The four versions of its hook that a post came with before 29 December 2026. */
+  hooks?: Array<{ id: string } & Marked>;
   pack: Pack;
   coverage: Coverage | null;
   connections: Connection[];
@@ -132,7 +142,6 @@ export type Written = Omit<PrepPiece, 'id' | 'revision'>;
 
 const TEMPLATE: Record<PrepFormat, StudioTemplate | 'blog_post'> = { x: 'x_post', thread: 'twitter_thread', linkedin: 'linkedin_post', points: 'speaking_prep', blog: 'blog_post' };
 export const labelOf = (list: ReadonlyArray<{ id: string; label: string }>, id: string | null) => list.find((item) => item.id === id)?.label ?? '';
-export const hookOf = (id: PrepHook) => PREP_HOOKS.find((hook) => hook.id === id)!;
 export const oneLine = (value: unknown, limit: number) => readMarked(String(value ?? '').replace(/\s+/g, ' '), new Set()).text.slice(0, limit).trim();
 
 /* ------------------------------------------------------------------ *
@@ -152,15 +161,17 @@ export const evidenceRules = () => [
 ];
 
 /** The parts of Mark's instruction that are about one kind of piece, by the names they start with. */
-const PARTS = { posts: /^\s*(?:hook versions|test drafts)\s*:/i, points: /^\s*talking points\s*:/i, blog: /^\s*blog posts?\s*:/i };
+const PARTS = { posts: /^\s*(?:answers?|posts?|openings?)\s*:/i, points: /^\s*talking points\s*:/i, blog: /^\s*blog posts?\s*:/i };
+/** What it said about posts while they came as hook versions and test drafts; that is no longer how they are written. */
+const EARLIER_PARTS = /^\s*(?:hook versions|test drafts)\s*:/i;
 const partsOf = (instruction: string) => instruction.split(/\n{2,}/);
 /** Mark's instruction without the parts that are about the other kinds of piece. */
 export function pageText(instruction: string, format: PrepFormat) {
   const kind = format === 'points' || format === 'blog' ? format : 'posts';
-  const others = (Object.keys(PARTS) as Array<keyof typeof PARTS>).filter((name) => name !== kind).map((name) => PARTS[name]);
+  const others = [EARLIER_PARTS, ...(Object.keys(PARTS) as Array<keyof typeof PARTS>).filter((name) => name !== kind).map((name) => PARTS[name])];
   const parts = partsOf(instruction).filter((part) => !others.some((start) => start.test(part)));
-  // A text of his own from before there were blog posts says nothing about them.
-  if (kind === 'blog' && !parts.some((part) => PARTS.blog.test(part))) parts.push(...partsOf(DEFAULT_PREP_INSTRUCTION).filter((part) => PARTS.blog.test(part)));
+  // A text of his own from before there was such a kind of piece says nothing about it.
+  if (!parts.some((part) => PARTS[kind].test(part))) parts.push(...partsOf(DEFAULT_PREP_INSTRUCTION).filter((part) => PARTS[kind].test(part)));
   return parts.join('\n\n');
 }
 
@@ -187,6 +198,8 @@ export const requestFor = (settings: PrepSettings, pack: Pack, extra: string[]) 
   `TODAY\n${todayUtc()}`, `QUESTION\n${settings.question}`, `AUDIENCE\n${audienceText(settings)}`,
   ...extra, packText(pack, settings.format),
 ].join('\n\n');
+/** Harder versions of the question for Mark to pick from, so that he never has to think one up before anything is written. */
+export const DEEPER = `deeper: three to ${PREP_LIMITS.deeper} harder versions of QUESTION for Mark to go on with, each a whole question of at most 18 words that stands on its own: who loses, what it costs and whom, where the answer breaks, what happens next, what someone should do about it. The same subject, never QUESTION in other words. The evidence can at least begin to answer each. The hardest last.`;
 export const KEEP = 'Change only what CHANGE asks for and what has to change with it. Keep every other word, id and tag exactly as it is. The rules above still hold.';
 
 /* ------------------------------------------------------------------ *
@@ -201,7 +214,9 @@ export const both = (text: string, serious = true): Issue => ({ ai: text, mark: 
 const GENERAL = new Set(('I AI AIs API APIs APR APY AML ATH AMM AMMs AUM ACH AE AEs AM AMs APAC B2B B2C BIN BINs BTC CBDC CBDCs CEO CEOs CEX CEXs CFO CFOs COO CRO CTO CTOs CMO DAO DAOs DEX DEXs DeFi CeFi TradFi EMEA EOD ETF ETFs ETH EU EVM FAQ '
   + 'FBO FX GC GDP GTM HR IP IPO IPOs IT KPI KPIs KYC KYB LATAM LP LPs LLM LLMs M&A MBA MEV MM MMs MMF MMFs MSB NAV NFT NFTs OI OTC P&L PDF PM PMs PnL POS PR PSP PSPs PvP Q&A R&D RFP RFPs RFQ ROI RTP RWA RWAs SaaS SDK SDKs SEPA SLA SLAs SMB SMBs SOC '
   + 'SVP SWIFT TAM T-bill T-bills TGE TPS TVL UK UI URL US USA USD UTC UX VC VCs VP Web America Americans American Europe European Europeans Asia Asian Africa African Latin Western East West North South Internet English London New York '
-  + 'Wall Street Main Christmas Mark Bitcoin Ethereum Crypto Stablecoin Stablecoins').split(' '));
+  + 'Wall Street Main Christmas Mark Bitcoin Ethereum Crypto Stablecoin Stablecoins '
+  // Offices and bodies: a title in front of a name is no name of its own.
+  + 'Secretary Senator Senators Representative Representatives President Governor Chair Chairman Chairwoman Comptroller Commissioner Minister Congress Senate House Treasury Federal Reserve Fed Committee Subcommittee Commission Administration White Capitol Act Bill Law State States').split(' '));
 
 /** Wording about the request instead of the subject. "My reading is ..." stays: these are posts of his own. */
 const REQUEST_NAMES = /\b(?:CLAIMS|OUTSIDE FACTS?|OBJECTIONS)\b/;
@@ -257,7 +272,7 @@ export type Context = {
 export function contextFor(settings: PrepSettings, pack: Pack): Context {
   const words = new Map(pack.items.map((item) => [item.id, wordsBehind(item)]));
   const question = questionWords(settings);
-  const everything = [...words.values(), ...pack.counterpoints.map((point) => point.text), question, ...PREP_OPENERS.map((opener) => opener.label)].join('\n');
+  const everything = [...words.values(), ...pack.counterpoints.map((point) => point.text), question].join('\n');
   const known = everything.toLowerCase();
   const claims = loadClaims();
   const seen = new Map<string, boolean>();
@@ -275,20 +290,28 @@ export const notesFor = (settings: PrepSettings, raw: unknown): ToneNote[] => se
 }));
 export type Read<T> = { value: T | null; issues: Issue[] };
 export const list = (value: unknown): any[] => (Array.isArray(value) ? value : []);
-/** The angles weighed before writing, those that rest on evidence. */
-export const anglesIn = (raw: any, ids: ReadonlySet<string>) => list(raw?.angles).flatMap((item) => {
-  const id = String(item?.id ?? '').replace(/[[\]\s]/g, '').toLowerCase();
-  const text = oneLine(item?.angle, 400);
-  return ids.has(id) && text.length > 19 ? [{ id, text }] : [];
-}).slice(0, 5);
 export const notes = (raw: unknown, most = 3) => list(raw).map((note) => oneLine(note, 240)).filter((note) => note.length > 9).slice(0, most);
+/** The harder questions in an answer: whole questions that are not the one asked, with no name or figure nobody gave. */
+export function deeperIn(raw: any, context: Context): string[] {
+  const seen = new Set([flat(context.settings.question)]);
+  return list(raw?.deeper).map((item) => oneLine(item, 200)).filter((question) => {
+    const words = flat(question);
+    if (!question.endsWith('?') || words.split(' ').length < 4 || seen.has(words) || factIssues('', question, context.ids, context).length) return false;
+    seen.add(words);
+    return true;
+  }).slice(0, PREP_LIMITS.deeper);
+}
 
 /* ------------------------------------------------------------------ *
  * Writing it
  * ------------------------------------------------------------------ */
 
 export type Stage = (text: string) => void;
-export const mismatchIssue = ({ where, says, source }: Mismatch): Issue => ({
+export const mismatchIssue = ({ where, says, source, missed }: Mismatch): Issue => (missed ? {
+  serious: true,
+  ai: `The answer does not say ${says}. QUESTION asks for it and the evidence has it: answer it too.`,
+  mark: `The answer does not say ${says}, although your sources do.`,
+} : {
   serious: true,
   ai: `${where} says "${says}". The evidence does not: ${source} Say only what the evidence says, or leave it out.`,
   mark: `${where} says "${says}". Its source says something else: ${source}`,
@@ -356,8 +379,11 @@ export async function writeChecked<T>({ request, rules, read, compare, stage, fi
  * Keeping it
  * ------------------------------------------------------------------ */
 
-/** Test A, B, C and D when there are several; a single draft is just the draft. */
-export const draftLabel = (hook: PrepHook, single: boolean) => (single ? 'The draft' : `Test ${hookOf(hook).test}`);
+/** What a draft is called: by its number, or just the post when there is one. Drafts from before 29 December 2026 keep their name. */
+export function draftName(hook: string, single: boolean, format: PrepFormat) {
+  const thread = format === 'thread';
+  return single ? `The ${thread ? 'thread' : 'post'}` : EARLIER_DRAFTS[hook] ?? `${thread ? 'Thread' : 'Post'} ${hook.slice(1)}`;
+}
 
 /** A piece as plain text with the ids of its evidence, for Saved work's search and older screens. */
 function bodyOf(piece: Written) {
@@ -381,9 +407,10 @@ function bodyOf(piece: Written) {
       ...(points.careful.length ? ['## Be careful with', ...points.careful.map(text)] : []),
     ].filter(Boolean).join('\n\n');
   }
+  const { answer, drafts } = piece;
   return [
-    ...piece.drafts.flatMap((draft) => [`## ${draftLabel(draft.hook, piece.drafts.length === 1)}: ${hookOf(draft.hook).short}`, ...draft.posts.map(text)]),
-    ...(piece.hooks.length ? ['## Hook versions', ...piece.hooks.map(text)] : []),
+    ...(answer ? ['## The answer', text(answer.short), ...answer.parts.map((part) => `${part.head}: ${text(part.text)}`), ...(answer.open ? [answer.open] : [])] : []),
+    ...drafts.flatMap((draft) => [`## ${draftName(draft.hook, drafts.length === 1, piece.format)}${draft.about ? `: ${draft.about}` : ''}`, ...draft.posts.map(text)]),
   ].join('\n\n');
 }
 
@@ -454,8 +481,7 @@ export function givenEvidence(body: any): Evidence | null {
 /** The same when Write was pressed before the claims were there, or for a piece nobody chose claims for: then it looks first. */
 export async function foundEvidence(body: any, stage: Stage): Promise<Evidence> {
   const settings = prepSettings(body?.settings);
-  const { connections, coverage, harder } = await findConnections(settings, [], stage);
-  if (!settings.harder) settings.harder = harder;
+  const { connections, coverage } = await findConnections(settings, [], stage);
   return evidenceOf(settings, connections, coverage, outsideFrom(body?.outside));
 }
 

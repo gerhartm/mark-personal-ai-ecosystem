@@ -3,10 +3,15 @@
  * choice (design and wording agreed with Mark on 16 December 2026, built on
  * 26 December 2026).
  *
- * The page gets its choices from here, so a tone or an opener is named in one
- * place. The instructions themselves are only the defaults: the voice and the
- * hook versions are the Prep page's instruction in Control center, the tones
+ * The page gets its choices from here, so a tone or a format is named in one
+ * place. The instructions themselves are only the defaults: the voice and how a
+ * piece is written are the Prep page's instruction in Control center, the tones
  * and goals are the page next to it, and Mark can change both without a release.
+ *
+ * Since 29 December 2026 a post starts with the answer to Mark's question. Until
+ * then he picked openers and a harder version of the question before anything was
+ * written, and got four hook versions with two test drafts: the drafts followed
+ * the harder question and left his own one unanswered.
  */
 import { randomUUID } from 'node:crypto';
 import { audit, one, run } from './db.js';
@@ -17,15 +22,18 @@ export class PrepError extends Error {
   }
 }
 
-/** `drafts`: how many test drafts come with the four hook versions; talking points have neither. */
 export const PREP_FORMATS = [
-  { id: 'x', label: 'X post', note: 'Four hook versions, then two test drafts built on the strongest two, each under 280 characters with a different opener.', takes: 'about half a minute' },
-  { id: 'thread', label: 'X thread', note: 'Four hook versions, then two test threads of 5 to 7 posts. The first post opens with the hard question or the flipped view; then the mechanism, the evidence, the turn and the ask.', takes: 'about half a minute' },
-  { id: 'linkedin', label: 'LinkedIn post', note: 'Four hook versions, then two test drafts of up to 1,300 characters. The first line is the hard question or the flipped view; short paragraphs; one question to close.', takes: 'about half a minute' },
+  { id: 'x', label: 'X post', note: 'First the answer to your question, then two posts built on it. Each stays under 280 characters and comes with other first lines to choose from.', takes: 'under a minute' },
+  { id: 'thread', label: 'X thread', note: 'First the answer to your question, then one thread of 5 to 7 posts that carries it, with other first lines to choose from.', takes: 'under a minute' },
+  { id: 'linkedin', label: 'LinkedIn post', note: 'First the answer to your question, then two posts built on it. Each has up to 1,300 characters and comes with other first lines to choose from.', takes: 'under a minute' },
   { id: 'points', label: 'Talking points', note: 'An opener, 3 to 5 points with evidence, answers to pushback, questions to ask, and a close.', takes: 'under a minute' },
-  { id: 'blog', label: 'Blog post', note: 'Three titles and an outline first. Then the sections, one at a time or all at once, each built on its own evidence.', takes: 'about half a minute' },
+  { id: 'blog', label: 'Blog post', note: 'Three titles and an outline first. Then the sections, one at a time or all at once, each built on its own evidence.', takes: 'under a minute' },
 ] as const;
 export type PrepFormat = (typeof PREP_FORMATS)[number]['id'];
+/** The formats that are posts: an answer, and drafts built on it. */
+export type PostFormat = Exclude<PrepFormat, 'points' | 'blog'>;
+/** How many drafts come with the answer. */
+export const PREP_DRAFTS: Record<PostFormat, number> = { x: 2, thread: 1, linkedin: 2 };
 
 /** How long a blog post gets, and in how many sections. */
 export const PREP_LENGTHS = [
@@ -73,52 +81,34 @@ export const PREP_GOALS = [
 ] as const;
 export type PrepGoal = (typeof PREP_GOALS)[number]['id'];
 
-/** when_true: only for a draft where it is so, which Mark confirms by ticking it. */
-export const PREP_OPENERS = [
-  { id: 'question', label: 'I have a question', when_true: false },
-  { id: 'nobody', label: 'Nobody tells you this', when_true: false },
-  { id: 'bet', label: "I bet you didn't know this", when_true: false },
-  { id: 'cost', label: 'This will cost you money', when_true: false },
-  { id: 'whatif', label: 'What would happen if', when_true: false },
-  { id: 'almost', label: "I almost didn't post this", when_true: true },
-  { id: 'found', label: "You won't believe what I just found out", when_true: true },
-] as const;
-export type PrepOpener = (typeof PREP_OPENERS)[number]['id'];
+/** The names of the drafts from before 29 December 2026, by the hook version each was built on; newer ones are p1, p2 ... in the order they were written. */
+export const EARLIER_DRAFTS: Readonly<Record<string, string>> = { hard: 'Test A', flip: 'Test B', number: 'Test C', plain: 'Test D' };
 
-/** The four hook versions, each sharper than the last. The first test draft is built on the hard question, the second on the flipped view. */
-export const PREP_HOOKS = [
-  { id: 'plain', label: 'Plain topic', about: "what it's about", short: 'the plain topic', test: 'D' },
-  { id: 'number', label: 'Add a number', about: 'makes it specific', short: 'the number', test: 'C' },
-  { id: 'flip', label: 'Flip the usual view', about: "what most people think vs. what's true", short: 'the flipped view', test: 'B' },
-  { id: 'hard', label: 'Ask the hard question', about: 'the toughest version of the situation', short: 'the hard question', test: 'A' },
-] as const;
-export type PrepHook = (typeof PREP_HOOKS)[number]['id'];
-export const TEST_HOOKS: PrepHook[] = ['hard', 'flip'];
-
-export const PREP_LIMITS = { question: 500, note: 200, harder: 160, tones: 2, openers: 2, post: 280, linkedin: 1_300, thread: [5, 7] as const, points: [3, 5] as const, presets: 12, presetName: 40 };
+export const PREP_LIMITS = { question: 500, note: 200, tones: 2, post: 280, linkedin: 1_300, thread: [5, 7] as const, points: [3, 5] as const, parts: [2, 8] as const, openings: 3, deeper: 5, drafts: 5, presets: 12, presetName: 40 };
 
 /* ------------------------------------------------------------------ *
  * The instructions behind them
  * ------------------------------------------------------------------ */
 
-/** The hook versions and test drafts were written again on 27 December 2026, after the first real posts came out too dense: compared on the live site, these gave the better ones. Blog posts came on 28 December 2026. */
+/** What makes a post good was worked out on 27 December 2026 against the live site; the answer and the openings came on 29 December, when Mark's hook ladder moved from a table on the page into the first lines he can pick from. */
 export const DEFAULT_PREP_INSTRUCTION = [
   'Voice: Sophisticated but conversational; well read, never stiff or MBA-speak.',
   "Facts: Only from the claims. What comes from outside Mark's research is marked as outside. Never stretch a claim, and never make up a quote.",
   'Two tones: The first sets the structure, the second the texture.',
+  'Answer: Comes before any post. After reading it Mark knows what he asked, without opening a source. Everyday words, whole sentences, and for each person or company who that is.',
+  'Posts: One post makes one argument from the answer, the way Mark would tell a smart friend over coffee what he just worked out. A short post has room for one fact, two at most, and the fact is a number, a date or something a named company or person did. Leave out the rest, however good, and every caveat the argument does not need. Each sentence follows from the one before, so that in a row they tell one small story: the tension, the answer, the proof, what it means for the reader, the close. Nothing that only makes sense with the source open. Say who a person is and what a product is the first time ("Ada Cole, who runs payments at Orlo", "USDH, Hyperliquid\'s own dollar"), or leave the name out.',
   [
-    'Hook versions: Four, each sharper than the last. A stranger scrolling past gets each one in a single reading.',
-    '1 Plain topic: what it is about.',
-    '2 Add a number: the figure from the evidence that shows how big this is or what it costs, never a minor detail.',
-    '3 Flip the usual view: first what most people in this audience really think, said outright ("Most people read this as a trading deal."), then what is true, with the fact that shows it.',
-    '4 Ask the hard question: the toughest version of the situation, asked as "Is it possible...?", in at most 20 words, with the one or two conditions that make it hard.',
+    'Openings: The first line earns the second. What works, each sharper than the one before:',
+    '1 The number that shows how big this is or what it costs, never a minor detail.',
+    '2 The usual view turned around: what most people in this audience really think, said outright, then what is true.',
+    '3 The hard question: the toughest version of the situation, asked as "Is it possible...?" in at most 20 words, and answered outright in the next line.',
+    '4 A promise that the very next line keeps: "Nobody tells you this", "I bet you didn\'t know this", "This will cost you money".',
+    'Never write "I shouldn\'t be saying this", and never add a line about Mark\'s credentials.',
   ].join('\n'),
-  'Test drafts: The first is built on the hard question, the second on the flipped view. Each starts with its opener, and the hook fits it. After "I have a question" comes the question, and the next line answers it outright. After an opener that promises something, such as "I bet you didn\'t know this" or "This will cost you money", comes what it promises, told as a statement. Never write "I shouldn\'t be saying this", and never add a line about Mark\'s credentials.',
-  'Test drafts: One draft makes one argument, the way Mark would tell a smart friend over coffee what he just worked out. A short post has room for one fact, two at most, and the fact is a number, a date or something a named company did. Leave out the rest, however good, and every caveat the argument does not need. Each sentence follows from the one before, so that in a row they tell one small story: the tension, the answer, the proof, what it means for the reader, the close. Nothing that only makes sense with the source open. Say who a person is and what a product is the first time ("Ada Cole, who runs payments at Orlo", "USDH, Hyperliquid\'s own dollar"), or leave the name out.',
   [
-    'Test drafts: Two examples of the form, invented and about something else. / is a new line, // a blank line.',
-    'I have a question: / is it possible to pay a driver in Lagos on a Sunday night? // By bank, no. The transfer sits until Monday, and so does the driver. // Orlo already pays 4,000 drivers every Sunday in stablecoins. The rail stopped being the hard part. // Who at your company is allowed to say yes to it?',
-    'Nobody tells you this: / most people think airlines sell seats. They sell points. // Banks paid Meridian $5.6 billion for miles last year, more than it earned from flying. The planes are the marketing. // What is your company really selling?',
+    'Posts: Two examples of the form, invented and about something else. / is a new line, // a blank line.',
+    'Is it possible to pay a driver in Lagos on a Sunday night? // By bank, no. The transfer sits until Monday, and so does the driver. // Orlo already pays 4,000 drivers every Sunday in stablecoins. The rail stopped being the hard part. // Who at your company is allowed to say yes to it?',
+    'Most people think airlines sell seats. They sell points. // Banks paid Meridian $5.6 billion for miles last year, more than it earned from flying. The planes are the marketing. // What is your company really selling?',
   ].join('\n'),
   'Talking points: Made to be said out loud to one person. Open with the news and what is interesting about it for them, in about 15 seconds. Each point is one sentence to say, then what backs it up, then why it matters to them. Take the pushback they are most likely to raise, and answer it by first granting what is true.',
   'Blog post: One story for one reader. Open on a moment, a figure or a choice the reader can see, never on a definition or a look back. Each section answers the question the one before it left open: what happened, why it matters, how it works, who already does something about it, what could go wrong, what to watch. Leave out what this story does not need.',
@@ -190,10 +180,10 @@ export type PrepSettings = {
   /** In the order picked: the first sets the structure, the second the texture. */
   tones: PrepTone[];
   goal: PrepGoal;
-  harder: string;
-  openers: PrepOpener[];
   /** Only a blog post has one. */
   length?: PrepLength;
+  /** A harder version of the question, on pieces from before 29 December 2026. */
+  harder?: string;
 };
 
 const text = (value: unknown, limit: number) => String(value ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim().slice(0, limit);
@@ -212,11 +202,9 @@ function choices(value: any): Omit<PrepSettings, 'question' | 'topic' | 'harder'
   if (tones.length === 2 && TONE_CLASH[tones[0]] === tones[1]) {
     throw new PrepError('tones_clash', `${tones.map((id) => known(PREP_TONES, id)!.label).join(' and ')} don't mix. Pick another pair.`);
   }
-  const openers = picks(PREP_OPENERS, value?.openers);
-  if (openers.length > PREP_LIMITS.openers) throw new PrepError('too_many_openers', 'Pick up to two openers.');
   return {
     format: format.id, audience: known(PREP_AUDIENCES, value?.audience)?.id ?? null, audience_note: text(value?.audience_note, PREP_LIMITS.note),
-    tones, goal: goal.id, openers: format.id === 'points' || format.id === 'blog' ? [] : openers,
+    tones, goal: goal.id,
     ...(format.id === 'blog' ? { length: known(PREP_LENGTHS, value?.length)?.id ?? 'medium' } : {}),
   };
 }
@@ -225,7 +213,7 @@ function choices(value: any): Omit<PrepSettings, 'question' | 'topic' | 'harder'
 export function prepSettings(value: any): PrepSettings {
   const question = text(value?.question, PREP_LIMITS.question);
   if (question.length < 3) throw new PrepError('no_question', 'Write a question or a topic first.');
-  return { question, topic: text(value?.topic, 120) || null, harder: text(value?.harder, PREP_LIMITS.harder), ...choices(value) };
+  return { question, topic: text(value?.topic, 120) || null, ...choices(value) };
 }
 
 /** Who it is for, in words: the group, Mark's own description, or both. */

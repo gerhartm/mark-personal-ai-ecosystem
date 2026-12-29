@@ -158,3 +158,16 @@ export function moveMarks(before: Marked, edited: string): Marked {
   }
   return { text, cites: cites.sort((a, b) => a.at - b.at), marks };
 }
+
+/** A text in two, each citation and mark on its side; a mark that runs across the cut ends there and goes on behind it. */
+export function splitMarked({ text, cites, marks }: Marked, at: number): [Marked, Marked] {
+  return [
+    { text: text.slice(0, at), cites: cites.filter((cite) => cite.at <= at), marks: marks.filter((mark) => mark.start < at).map((mark) => ({ ...mark, end: Math.min(mark.end, at) })) },
+    { text: text.slice(at), cites: cites.filter((cite) => cite.at > at).map((cite) => ({ ...cite, at: cite.at - at })), marks: marks.filter((mark) => mark.end > at).map((mark) => ({ ...mark, start: Math.max(mark.start - at, 0), end: mark.end - at })) },
+  ];
+}
+/** Two texts as one, with the second right behind the first. */
+export const joinMarked = (first: Marked, second: Marked): Marked => {
+  const by = first.text.length;
+  return { text: first.text + second.text, cites: [...first.cites, ...second.cites.map((cite) => ({ ...cite, at: cite.at + by }))], marks: [...first.marks, ...second.marks.map((mark) => ({ ...mark, start: mark.start + by, end: mark.end + by }))] };
+};

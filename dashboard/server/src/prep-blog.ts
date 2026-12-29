@@ -13,7 +13,7 @@ import { BLOG_TITLES, PREP_LENGTHS, PrepError, type PrepSettings } from './prep-
 import type { Pack, PackItem } from './prep-evidence.js';
 import { compareWithSources, stillThere, type Mismatch, type NamedText } from './prep-check.js';
 import {
-  anglesIn, both, contextFor, currentModel, factIssues, fixedRules, flat, foundEvidence, givenEvidence, instructionsFor, KEEP, list, loadPiece, mismatchIssue, notes, notesFor, oneLine, outcome,
+  both, contextFor, currentModel, DEEPER, deeperIn, factIssues, fixedRules, flat, foundEvidence, givenEvidence, instructionsFor, KEEP, list, loadPiece, mismatchIssue, notes, notesFor, oneLine, outcome,
   postIssues, requestFor, save, toneMarks, unknownIssue, updatePiece, warningsFrom, writeChecked,
   type Blog, type BlogSection, type Context, type Issue, type PrepPiece, type Read, type Stage, type ToneNote,
 } from './prep-piece.js';
@@ -40,18 +40,18 @@ function blogOf(id: unknown, revision?: unknown): PrepPiece & { blog: Blog } {
  * The outline
  * ------------------------------------------------------------------ */
 
-const OUTLINE_SHAPE = '{"angles":[{"id":"c4","angle":"..."}],"argument":"...","titles":[{"id":"flip","text":"..."},{"id":"hard","text":"..."},{"id":"number","text":"..."}],"sections":[{"title":"...","about":"...","words":150,"ids":["c1","w1"]}],"add":[{"id":"c9","section":2,"why":"..."}],"checks":["..."]}';
+const OUTLINE_SHAPE = '{"argument":"...","titles":[{"id":"flip","text":"..."},{"id":"hard","text":"..."},{"id":"number","text":"..."}],"sections":[{"title":"...","about":"...","words":150,"ids":["c1","w1"]}],"add":[{"id":"c9","section":2,"why":"..."}],"checks":["..."],"deeper":["..."]}';
 function outlineRules(settings: PrepSettings, changing: boolean) {
   const { words, sections: [fewest, most] } = lengthOf(settings);
   return [
     `You plan a blog post of about ${words.toLocaleString('en-US')} words for AUDIENCE: its titles and its outline. The sections are written later, one at a time, from what the outline says, so the outline has to hold the whole story.`,
-    'angles: before anything else, four different ones, each resting on a different piece of the evidence, whether Mark ticked it or not. An angle says in one sentence what this reader believes now, what that piece shows instead, and what it changes for them.',
-    'argument: the angle with the most in it, as the one thing this post argues, in a sentence of at most 40 words that Mark could say out loud. Every section moves it along; what does not is left out.',
+    'argument: before anything else, the answer to QUESTION as the one thing this post argues, in a sentence of at most 40 words that Mark could say out loud. Every section moves it along; what does not is left out. Together the sections answer everything QUESTION asks, as far as the evidence does.',
     'titles: three, each at most 75 characters, true to the evidence, and none with a colon and a subtitle. flip: a contrast, what seems true against what is. hard: the problem QUESTION turns on, then the answer, in one or two short sentences. number: opens with the figure from the evidence that matters most.',
     `sections: ${fewest} to ${most}, in the order they are read. title: the heading, at most 8 words. about: what the section says, in one sentence of at most 25 words, as a note to the writer. words: how long it should be; together about ${words.toLocaleString('en-US')}. ids: the one to four pieces of evidence it is built on, the most important first. Only an opening scene can do without.`,
     'Each piece of evidence carries one section; name it in a second one only when that section cannot do without it. One section takes the strongest objection or risk in the evidence seriously.',
     'add: up to three pieces of evidence that no section uses and that would make one better: id, section (its number), and why, one sentence on what it would add there. [] when there is none.',
     'checks: three or four things Mark should look at before he publishes this piece, each in one short sentence: wording that has to stay because of what the evidence says (It says "plans", not "launches": approval is pending.), the section that answers the main objection, what comes from outside his research, a made-up scene that has to read as one. Call a section by its heading, never by its number, because Mark may move it. Nothing that would be true of any blog post.',
+    ...(changing ? [] : [DEEPER]),
     ...(changing ? ['CURRENT is the outline there is, with its argument. A section that stays keeps its id, also when it moves or gets another heading; a new one has none. Leave a section that is written as it is unless CHANGE is about it.'] : []),
     "Say nothing the evidence does not have: every figure, name and date is in a claim (c1, c2 ...) or an outside fact (w1 ...). An estimate stays an estimate, a plan stays planned, and one person's view stays theirs. Write a figure the way the evidence has it. Ids stand only in the ids fields, never in a title, a heading or a note.",
     `Dates: today is ${todayUtc()}. ${DATE_FIELDS} Nothing older than about three months is new.`,
@@ -141,18 +141,17 @@ function sorted(blog: Blog, all: { warnings: string[]; mismatches?: Mismatch[]; 
   };
 }
 
-const outlineRequest = (settings: PrepSettings, pack: Pack, extra: string[]) => requestFor(settings, pack, [...(settings.harder ? [`HARDER\n${settings.harder}`] : []), ...extra]);
-const outlineInstructions = (settings: PrepSettings, changing: boolean) => [...instructionsFor(settings), `FIXED RULES\n${outlineRules(settings, changing).map((rule) => `- ${rule}`).join('\n')}`, `Return JSON only: ${changing ? OUTLINE_SHAPE.replace('{"title":"..."', '{"id":"s1","title":"..."') : OUTLINE_SHAPE}`];
+const outlineInstructions = (settings: PrepSettings, changing: boolean) => [...instructionsFor(settings), `FIXED RULES\n${outlineRules(settings, changing).map((rule) => `- ${rule}`).join('\n')}`, `Return JSON only: ${changing ? OUTLINE_SHAPE.replace('{"title":"..."', '{"id":"s1","title":"..."').replace(',"deeper":["..."]', '') : OUTLINE_SHAPE}`];
 
 /** Plans a new blog post: three titles and an outline. Nothing of it is written yet. */
 export async function writeOutline(actor: string, body: any, stage: Stage = () => undefined): Promise<PrepPiece> {
   const { settings, pack, connections, coverage, outside } = givenEvidence(body) ?? await foundEvidence(body, stage);
   const context = contextFor(settings, pack);
   stage('Planning the titles and the outline');
-  let angles: PrepPiece['angles'];
-  const checked = await writeChecked({ request: outlineRequest(settings, pack, []), rules: outlineInstructions(settings, false), read: (raw) => { angles = anglesIn(raw, context.ids); return readOutline(raw, context); }, compare: compareOutline(pack), stage });
+  let deeper: string[] = [];
+  const checked = await writeChecked({ request: requestFor(settings, pack, []), rules: outlineInstructions(settings, false), read: (raw) => { deeper = deeperIn(raw, context); return readOutline(raw, context); }, compare: compareOutline(pack), stage });
   return save(actor, {
-    version: 2, format: 'blog', settings, model: currentModel(), harder: settings.harder, hooks: [], drafts: [], spicier: null, could_name: null, points: null, careful: [], ...(angles?.length ? { angles } : {}), pack, coverage, connections, outside,
+    version: 2, format: 'blog', settings, model: currentModel(), drafts: [], points: null, deeper, careful: [], pack, coverage, connections, outside,
     ...outcome(checked), ...sorted(checked.value, outcome(checked)),
   }, { action: 'write', settings });
 }
@@ -167,7 +166,7 @@ export async function changeOutline(actor: string, body: any, stage: Stage = () 
   stage('Changing the outline');
   const current = { argument: blog.argument, titles: blog.titles, sections: blog.sections.map(({ id, title, about, words, ids: from, body: text }) => ({ id, title, about, words, ids: from, written: Boolean(text) })), add: blog.add.map(({ id, section, why }) => ({ id, section: blog.sections.findIndex((item) => item.id === section) + 1, why })), checks: blog.checks.map((check) => check.text) };
   const checked = await writeChecked({
-    request: outlineRequest(settings, pack, [`CURRENT\n${JSON.stringify(current)}`, `CHANGE\n${note}\nChange only what CHANGE asks for and what has to change with it. Keep everything else word for word. The rules above still hold.`]),
+    request: requestFor(settings, pack, [`CURRENT\n${JSON.stringify(current)}`, `CHANGE\n${note}\nChange only what CHANGE asks for and what has to change with it. Keep everything else word for word. The rules above still hold.`]),
     rules: outlineInstructions(settings, true), read: (raw) => readOutline(raw, context, blog), compare: compareOutline(pack), stage,
   });
   return save(actor, { ...piece, model: currentModel(), ...outcome(checked), ...sorted(checked.value, outcome(checked)) }, { action: 'outline', note, of: piece.revision }, piece.id);

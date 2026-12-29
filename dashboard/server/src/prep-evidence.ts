@@ -209,7 +209,7 @@ export type PackItem = { id: string; picked: boolean; why?: string } & (
   | { kind: 'web'; fact: OutsideFact });
 export type Pack = { items: PackItem[]; counterpoints: Array<{ text: string; ids: string[] }> };
 
-export const PACK = { posts: 16, points: 24, blog: 26, passage: 600, otherPassage: 320, counterpoints: 5 };
+export const PACK = { posts: 20, points: 24, blog: 26, passage: 600, otherPassage: 320, counterpoints: 5 };
 
 /** Objections written on the pages of the topics these claims belong to, with the claims they rest on. */
 function counterpointsFor(refs: string[], live: Set<string>) {
@@ -236,7 +236,7 @@ export function buildPack(settings: PrepSettings, connections: Array<{ ref: stri
   const objections = counterpointsFor((picked.length ? picked : known).map((item) => item.ref), live);
   const room = settings.format === 'points' || settings.format === 'blog' ? PACK[settings.format] : PACK.posts;
   const refs = [...new Set([...picked, ...known].map((item) => item.ref)), ...objections.flatMap((point) => point.refs)];
-  for (const claim of rankClaims(claims, `${settings.question} ${settings.harder}`)) {
+  for (const claim of rankClaims(claims, `${settings.question} ${settings.harder ?? ''}`)) {
     if (new Set(refs).size >= room) break;
     refs.push(claim.ref);
   }
@@ -274,7 +274,7 @@ export function packText(pack: Pack, format: PrepSettings['format']) {
   const section = (title: string, items: PackItem[]) => (items.length ? [`${title}\n${items.map(line).join('\n')}`] : []);
   return [
     ...section('BUILD ON THESE (Mark ticked them)', claims.filter((item) => item.picked)),
-    ...section(!claims.some((item) => item.picked) ? 'CLAIMS' : format === 'points' ? 'MORE CLAIMS (for the other points, the answers and the questions)' : format === 'blog' ? 'MORE CLAIMS (for the other sections, the examples and the objections)' : 'MORE CLAIMS (use one only where it does the job better, or as an objection)', claims.filter((item) => !item.picked)),
+    ...section(!claims.some((item) => item.picked) ? 'CLAIMS' : format === 'points' ? 'MORE CLAIMS (for the other points, the answers and the questions)' : format === 'blog' ? 'MORE CLAIMS (for the other sections, the examples and the objections)' : 'MORE CLAIMS (for the answer, and in a post where one does the job better)', claims.filter((item) => !item.picked)),
     ...section('OUTSIDE FACTS (from the web, not from the research)', pack.items.filter((item) => item.kind === 'web')),
     ...(pack.counterpoints.length ? [`OBJECTIONS FROM THE TOPIC PAGES\n${pack.counterpoints.map((point) => JSON.stringify({ text: point.text, claims: point.ids })).join('\n')}`] : []),
   ].join('\n\n');
@@ -284,4 +284,4 @@ export function packText(pack: Pack, format: PrepSettings['format']) {
 export const missingFigures = (text: string, support: string) => ungroundedNumbers(text.replace(/\b24\/7\b|\b\d{1,2}(?::\d{2})? ?[ap]\.?m\b\.?|\b\d{1,2}:\d{2}\b/gi, ''), support).filter((item) => /\d/.test(item));
 
 /** Everything the question itself brings in: its names and figures may be used without a source. */
-export const questionWords = (settings: PrepSettings) => [settings.question, settings.harder, audienceText(settings)].join('\n');
+export const questionWords = (settings: Pick<PrepSettings, 'question' | 'harder' | 'audience' | 'audience_note'>) => [settings.question, settings.harder ?? '', audienceText(settings)].join('\n');

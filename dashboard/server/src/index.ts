@@ -91,9 +91,9 @@ import { prepJob, startPrepJob } from './prep-jobs.js';
 import { BATCH, dropEntry, keepIdea, openCount, planPiece, planView, suggestTopics } from './prep-plan.js';
 import { coverageLine, RESEARCH_TASK } from './prep-research.js';
 import {
-  BLOG_TITLES, deletePreset, PREP_AUDIENCES, PREP_FORMATS, PREP_GOALS, PREP_HOOKS, PREP_LENGTHS, PREP_LIMITS, PREP_OPENERS, PREP_TONES, PrepError, prepPresets, savePreset, TONE_CLASH, voiceLine,
+  BLOG_TITLES, deletePreset, PREP_AUDIENCES, PREP_FORMATS, PREP_GOALS, PREP_LENGTHS, PREP_LIMITS, PREP_TONES, PrepError, prepPresets, savePreset, TONE_CLASH, voiceLine,
 } from './prep-settings.js';
-import { editDraft, PREP_TASK } from './prep-write.js';
+import { editDraft, PREP_TASK, useOpening } from './prep-write.js';
 import { TopicOrganizationError, activeOrganizationV2, classifyHermesFailure, failureText, canUndoRebuild, estimateRebuildCalls, listRounds, liveClaimRefs, tidySummary, tidyTopics, undoTidy, undoTopicRebuild } from './topic-organization.js';
 import { TopicReadingError, updateReading } from './topic-reading.js';
 import { RESEARCH_EVENT } from './editorial-store.js';
@@ -1191,7 +1191,7 @@ app.get('/api/prep/setup', async () => {
     .sort((a, b) => Number(Boolean(b.reading?.bookmarked)) - Number(Boolean(a.reading?.bookmarked)) || String(b.latest_added_at ?? '').localeCompare(String(a.latest_added_at ?? '')) || b.claim_count - a.claim_count)
     .slice(0, 3).map((topic) => ({ key: topic.tag, title: topic.title }));
   return {
-    formats: PREP_FORMATS, audiences: PREP_AUDIENCES, tones: PREP_TONES, clash: TONE_CLASH, goals: PREP_GOALS, openers: PREP_OPENERS, hooks: PREP_HOOKS, lengths: PREP_LENGTHS, titles: BLOG_TITLES, limits: PREP_LIMITS,
+    formats: PREP_FORMATS, audiences: PREP_AUDIENCES, tones: PREP_TONES, clash: TONE_CLASH, goals: PREP_GOALS, lengths: PREP_LENGTHS, titles: BLOG_TITLES, limits: PREP_LIMITS,
     presets: prepPresets(), voice: voiceLine(getPromptControl('prep').instructions), topics,
     models: { write: routeLabel(effectiveRoute(PREP_TASK)), research: routeLabel(effectiveRoute(RESEARCH_TASK)) }, web: effectiveRoute(RESEARCH_TASK).via === 'openai',
   };
@@ -1208,6 +1208,7 @@ app.post('/api/prep/jobs', prepStep((actor, req) => {
 }));
 app.get('/api/prep/jobs/:id', prepStep((_actor, req) => prepJob(String(req.params.id))));
 app.put('/api/prep/text', prepStep((actor, req) => editDraft(actor, req.body ?? {})));
+app.put('/api/prep/opening', prepStep((actor, req) => useOpening(actor, req.body ?? {})));
 app.put('/api/prep/outline', prepStep((actor, req) => arrangeBlog(actor, req.body ?? {})));
 app.put('/api/prep/section', prepStep((actor, req) => editSection(actor, req.body ?? {})));
 app.get('/api/prep/blog/:id/copy', prepStep((_actor, req) => blogText(String(req.params.id), req.query?.revision)));
@@ -1216,7 +1217,7 @@ app.get('/api/prep/plan/open', prepStep((_actor, req) => openCount(req.query?.fr
 app.put('/api/prep/plan', prepStep((actor, req) => planPiece(actor, req.body ?? {})));
 app.post('/api/prep/plan/ideas', prepStep((actor, req) => keepIdea(actor, req.body ?? {})));
 app.delete('/api/prep/plan/:id', prepStep((actor, req) => dropEntry(actor, String(req.params.id))));
-/** What the morning batch could be about, and how its drafts differ. */
+/** What there could be a post on, the strongest first, and how the posts of one batch differ. */
 app.get('/api/prep/suggest', prepStep(() => ({ topics: suggestTopics(), batch: BATCH })));
 app.post('/api/prep/presets', prepStep((actor, req) => ({ presets: savePreset(actor, req.body ?? {}) })));
 app.delete('/api/prep/presets/:id', prepStep((actor, req) => ({ presets: deletePreset(actor, String(req.params.id)) })));

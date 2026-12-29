@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { useQuery } from '../lib/api';
 import { formatDate, plural } from '../lib/desk';
-import { claimSource, labelOf, lowerFirst, speakingTime, stretches, type Cited, type Job, type Marked, type Piece, type Setup, type Tone } from '../lib/prep';
+import { claimSource, labelOf, lowerFirst, speakingTime, stretches, type Cited, type Job, type Marked, type Piece, type Settings, type Setup, type Tone } from '../lib/prep';
 import type { Act } from './Prep';
 import { AddSource } from './PrepSetup';
 import { WorkflowHistory } from './SavedWork';
@@ -11,17 +11,20 @@ import { WorkflowHistory } from './SavedWork';
 export type PieceProps = {
   piece: Piece; setup: Setup; query: ReturnType<typeof useQuery<any>>; job: Job | null; failure: string;
   back: () => void; act: Act; saveText: (hook: string, post: number, text: string) => Promise<void>;
+  /** Goes on with a piece of its own: another question, or the same one in another format. */
+  next: (change: Partial<Settings>) => void;
+  nextFailure: string;
+  /** Puts another first line above a post. */
+  swap: (hook: string, opening: number) => Promise<void>;
 };
 
 /** The piece's question or title, the choices it was made with, and the way back to them. */
 export function PieceHead({ piece, setup, query, back, title, also = [] }: Pick<PieceProps, 'piece' | 'setup' | 'query' | 'back'> & { title?: ReactNode; also?: string[] }) {
   const { settings } = piece;
   const ticked = piece.connections.filter((item) => item.picked).length;
-  const openers = [...new Set(piece.drafts.map((draft) => draft.opener))].filter((opener): opener is string => Boolean(opener));
   const audience = [labelOf(setup.audiences, settings.audience), settings.audience_note].filter(Boolean).join(': ');
   const chips = [
     labelOf(setup.formats, piece.format), audience ? `For ${lowerFirst(audience)}` : '', settings.tones.map((tone) => labelOf(setup.tones, tone)).join(' + '), `Goal: ${lowerFirst(labelOf(setup.goals, settings.goal))}`,
-    openers.length ? `${openers.length > 1 ? 'Openers' : 'Opener'}: ${openers.map((opener) => labelOf(setup.openers, opener)).join(' · ')}` : '',
     ticked ? plural(ticked, 'connection') : '', piece.points ? speakingTime(piece.points.seconds) : '', ...also,
   ].filter(Boolean);
   return (
@@ -118,6 +121,22 @@ export function FactCheck({ piece, cited }: { piece: Piece; cited: Cited[] }) {
   );
 }
 
+/** Harder versions of the question. One click has it answered on a page of its own; this piece stays as it is. */
+export function Deeper({ piece, job, next, nextFailure }: Pick<PieceProps, 'piece' | 'job' | 'next' | 'nextFailure'>) {
+  if (!piece.deeper?.length) return null;
+  const running = Boolean(job && job.status === 'running');
+  const writing = running && job!.kind === 'write';
+  return (
+    <section className="prep-box prep-deeper prep-noprint" data-testid="prep-deeper">
+      <h2 className="prep-label">Make the question harder</h2>
+      <p className="prep-note">Pick one and Prep answers it the same way, on a page of its own. This one stays in Saved work.</p>
+      <ul>{piece.deeper.map((question) => <li key={question}><button type="button" disabled={running} onClick={() => next({ question, topic: piece.settings.topic })}>{question}</button></li>)}</ul>
+      {writing ? <p className="prep-mono" role="status"><span className="prep-pulse" aria-hidden="true" /> {job!.stage || 'Starting'}… {job!.seconds} s</p> : null}
+      {nextFailure && !running ? <p className="prep-alert" role="alert">{nextFailure}</p> : null}
+    </section>
+  );
+}
+
 /**
  * Asks for a change to the whole piece, in Mark's words or with one of the
  * ready ones. `kind`: what is changed, where that is not the text. `busy`:
@@ -139,7 +158,7 @@ export function ChangeBox({ quick, placeholder, job, failure, act, kind = 'chang
         <button type="submit" className="prep-button" disabled={running || !note.trim()}>Rewrite</button>
       </div>
       <div className="prep-quick">{quick.map((item) => <button key={item.label} type="button" className="prep-button is-plain" disabled={running} onClick={() => act(kind, item.body)}>{item.label}</button>)}</div>
-      {running && job ? <p className="prep-mono" role="status"><span className="prep-pulse" aria-hidden="true" /> {job.stage || 'Starting'}… {job.seconds} s</p> : null}
+      {running && job && job.kind !== 'write' ? <p className="prep-mono" role="status"><span className="prep-pulse" aria-hidden="true" /> {job.stage || 'Starting'}… {job.seconds} s</p> : null}
       {failure && !running ? <p className="prep-alert" role="alert">{failure}</p> : null}
     </form>
   );

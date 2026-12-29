@@ -491,6 +491,8 @@ describe('writing a post', () => {
     // The answer comes before any post, and no post leaves it.
     expect(request.instructions.indexOf('answer: before you think of a post')).toBeLessThan(request.instructions.indexOf('drafts: two, built on the answer.'));
     expect(request.instructions).toContain('Never write about something the answer does not say, however catchy it is.');
+    // A topic picked from the site is a title and asks nothing by itself.
+    expect(request.instructions).toContain('When it only names a subject, as a title does, answer what AUDIENCE would ask about it first');
     expect(request.instructions).toContain('Return JSON only: {"answer":{"short":"..."');
     expect(request.input).toContain(`QUESTION\n${QUESTION}`);
     expect(request.input).not.toMatch(/HARDER|OPENERS/);
@@ -1025,6 +1027,25 @@ describe('changing a piece', () => {
     // His own words are not measured against what an AI has to do.
     const his = writing.useOpening('mark', { id: roomy.id, revision: next.revision, hook: 'p1', opening: 0 });
     expect(his.warnings).toEqual([]);
+  });
+
+  it('keeps what was found about a first line with it while it stands with the others', async () => {
+    const issue = { where: 'Post 2', says: 'It is a payments story', source: 'Nobody in the evidence calls it that' };
+    const warning = 'Post 2 says "It is a payments story". Its source says something else: Nobody in the evidence calls it that.';
+    answers.write = [POSTS()];
+    answers.compare = [{ issues: [issue] }];
+    const piece = await writing.writePiece('mark', { settings: choices, connections: picked, outside });
+    expect(piece.warnings).toEqual([warning]);
+    const swap = (opening: number) => writing.useOpening('mark', { id: piece.id, hook: 'p2', opening });
+    // Aside it is no reason to warn, whatever else changes on the piece; back above the post it is one again.
+    expect(swap(0)).toMatchObject({ warnings: [], mismatches: [{ where: 'Post 2, first line put aside' }] });
+    expect(writing.useOpening('mark', { id: piece.id, hook: 'p1', opening: 2 }).warnings).toEqual([]);
+    expect(writing.editDraft('mark', { id: piece.id, hook: 'p1', post: 0, text: 'A line of his own.\n\nAnd the rest.' }).warnings).toEqual([]);
+    expect(swap(1)).toMatchObject({ warnings: [], mismatches: [{ where: 'Post 2, first line put aside' }] });
+    expect(swap(0)).toMatchObject({ warnings: [warning], mismatches: [{ where: 'Post 2', says: 'It is a payments story' }] });
+    // When no other line fits above what he wrote, the finding goes with the line it is about.
+    expect(swap(2).mismatches).toHaveLength(1);
+    expect(writing.editDraft('mark', { id: piece.id, hook: 'p2', post: 0, text: `Mine.\n\n${'More of it. '.repeat(24)}` })).toMatchObject({ mismatches: [] });
   });
 
   it('writes another post from the same answer, next to those there are', async () => {

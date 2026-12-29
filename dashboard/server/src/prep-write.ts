@@ -14,7 +14,7 @@
 import { audit } from './db.js';
 import { PREP_DRAFTS, PREP_FORMATS, PREP_LIMITS, PREP_TONES, PrepError, type PostFormat, type PrepFormat, type PrepSettings, type PrepTone } from './prep-settings.js';
 import type { Pack } from './prep-evidence.js';
-import { compareWithSources, cutToFit, partName, SHORT_ANSWER, stillThere, type NamedText } from './prep-check.js';
+import { compareWithSources, cutToFit, partName, SHORT_ANSWER, stillThere, type Mismatch, type NamedText } from './prep-check.js';
 import {
   both, contextFor, currentModel, DEEPER, deeperIn, draftName, factIssues, fixedRules, flat, foundEvidence, givenEvidence, instructionsFor, KEEP, labelOf, list, loadPiece, mismatchIssue, notes, notesFor, oneLine,
   outcome, postIssues, requestFor, save, toneMarks, unknownIssue, warningsFrom, writeChecked,
@@ -37,7 +37,7 @@ const POST_FORMAT: Record<PostFormat, string> = {
 /** What a request for posts wants back: how many drafts, and whether the answer and what goes on after it are written too. */
 type Wanted = { drafts: number; answer: boolean; onward: boolean };
 
-const ANSWER_RULE = `answer: before you think of a post, answer QUESTION the way you would tell Mark if he asked you over coffee. It is for him alone, so it is plain: TONE and GOAL are for the drafts. short: the answer itself in one or two sentences of at most 45 words, so that he could stop reading there. parts: what it rests on, two to eight of them, the most important first, each with a head of one to six words and one to three plain sentences, cited. When QUESTION asks who, which or what the choices are, each part is one of them, the head is its name, and the text says everything QUESTION asks about it that the evidence has. When it asks several things, all of them are answered. open: what QUESTION asks that the evidence does not say, in one plain sentence of at most 30 words, such as "Nothing here says how Ada Cole got involved."; null when it says all of it.`;
+const ANSWER_RULE = `answer: before you think of a post, answer QUESTION the way you would tell Mark if he asked you over coffee. It is for him alone, so it is plain: TONE and GOAL are for the drafts. short: the answer itself in one or two sentences of at most 45 words, so that he could stop reading there. parts: what it rests on, two to eight of them, the most important first, each with a head of one to six words and one to three plain sentences, cited. When QUESTION asks who, which or what the choices are, each part is one of them, the head is its name, and the text says everything QUESTION asks about it that the evidence has. When it asks several things, all of them are answered. When it only names a subject, as a title does, answer what AUDIENCE would ask about it first: what happened or what is true, and what that means for them. open: what QUESTION asks that the evidence does not say, in one plain sentence of at most 30 words, such as "Nothing here says how Ada Cole got involved."; null when it says all of it.`;
 const BETTER_RULE = 'better: when QUESTION asks for more than this format can hold, or is plainly meant for another use, the format that fits it: {"format":"points","why":"..."}, one of thread, linkedin, points and blog, with why in at most 15 words. null when this format is right, which is usual.';
 
 function postRules(settings: PrepSettings, { drafts, answer, onward }: Wanted) {
@@ -447,6 +447,19 @@ const draftOf = (piece: PrepPiece, hook: unknown) => {
   return draft;
 };
 
+/** Where what was found about a first line is kept while that line stands with the others. */
+const asideName = (name: string) => `${name}, first line put aside`;
+/** What was found before and still holds: the answer is as it was, and in the drafts the words it is about are still there. */
+function afterwards(piece: PrepPiece, drafts: PrepDraft[], found: Mismatch[]) {
+  const { settings, pack, format } = piece;
+  const name = (draft: PrepDraft) => draftName(draft.hook, drafts.length === 1, format);
+  const aside = drafts.map((draft) => ({ where: asideName(name(draft)), text: (draft.openings ?? []).map(bare).join('\n') }));
+  const mismatches = stillThere(found, [...postTexts({ ...piece, drafts }, format), ...aside]);
+  const shown = mismatches.filter((item) => !aboutAnswer(item.where) && !aside.some(({ where }) => where === item.where));
+  const issues = [...draftIssues(drafts, contextFor(settings, pack), { edited: drafts.some((draft) => draft.edited) }), ...shown.map(mismatchIssue)];
+  return { drafts, mismatches, warnings: [...piece.warnings.filter(aboutAnswer), ...warningsFrom(issues)] };
+}
+
 /** Puts another first line above a draft, word for word as it was proposed. The one it replaces is kept with the others, so that every swap can be undone. */
 export function useOpening(actor: string, body: any): PrepPiece {
   const piece = loadPiece(String(body?.id ?? ''), body?.revision);
@@ -457,11 +470,13 @@ export function useOpening(actor: string, body: any): PrepPiece {
   const [now, rest] = splitMarked(draft.posts[0], draft.opener_end);
   const next: PrepDraft = { ...draft, posts: [joinMarked(line, rest), ...draft.posts.slice(1)], opener_end: line.text.length, openings: draft.openings!.map((item, at) => (at === index ? now : item)) };
   const drafts = piece.drafts.map((item) => (item === draft ? next : item));
-  // The line was checked and compared with the others, so only what was found about words that are gone goes.
-  const mismatches = stillThere(piece.mismatches ?? [], postTexts({ ...piece, drafts }, piece.format));
-  const warnings = [...piece.warnings.filter(aboutAnswer), ...warningsFrom([...draftIssues(drafts, contextFor(piece.settings, piece.pack), { edited: drafts.some((item) => item.edited) }), ...mismatches.filter((item) => !aboutAnswer(item.where)).map(mismatchIssue)])];
+  // Every line offered was compared with its sources. What was found about one goes where it goes: aside with it, and back when it comes back.
+  const single = drafts.length === 1;
+  const [place, aside] = [placeOf(draft, 0, single, piece.format), asideName(draftName(draft.hook, single, piece.format))];
+  const has = (words: Marked, item: Mismatch) => flat(words.text).includes(flat(item.says));
+  const found = (piece.mismatches ?? []).map((item) => (item.where === place && has(now, item) ? { ...item, where: aside } : item.where === aside && has(line, item) ? { ...item, where: place } : item));
   audit(actor, 'prep.edit', piece.id, { hook: draft.hook, opening: index });
-  return save(actor, { ...piece, drafts, warnings, mismatches }, { action: 'opening', hook: draft.hook, of: piece.revision }, piece.id);
+  return save(actor, { ...piece, ...afterwards(piece, drafts, found) }, { action: 'opening', hook: draft.hook, of: piece.revision }, piece.id);
 }
 
 /** Saves a text Mark changed by hand, as a further revision; citations and marks stay where their words still are. His own words are not sent to be compared. */
@@ -478,9 +493,6 @@ export function editDraft(actor: string, body: any): PrepPiece {
   const posts = draft.posts.map((item, at) => (at === index ? moved : item));
   const changed: PrepDraft = { ...draft, posts, opener_end: openingEnd(posts[0].text, piece.format), edited: true };
   const drafts = piece.drafts.map((item) => (item === draft ? { ...changed, openings: stillFit(changed, piece.format) } : item));
-  // What was found before stays while its words are there; his own words are his.
-  const mismatches = stillThere(piece.mismatches ?? [], postTexts({ ...piece, drafts }, piece.format));
-  const warnings = [...piece.warnings.filter(aboutAnswer), ...warningsFrom([...draftIssues(drafts, contextFor(piece.settings, piece.pack), { edited: true }), ...mismatches.filter((item) => !aboutAnswer(item.where)).map(mismatchIssue)])];
   audit(actor, 'prep.edit', piece.id, { hook: draft.hook, post: index });
-  return save(actor, { ...piece, drafts, warnings, mismatches, compared: false }, { action: 'edit', hook: draft.hook, post: index, of: piece.revision }, piece.id);
+  return save(actor, { ...piece, ...afterwards(piece, drafts, piece.mismatches ?? []), compared: false }, { action: 'edit', hook: draft.hook, post: index, of: piece.revision }, piece.id);
 }

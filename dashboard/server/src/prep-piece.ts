@@ -151,7 +151,7 @@ export const oneLine = (value: unknown, limit: number) => readMarked(String(valu
 export const evidenceRules = () => [
   'Evidence: every fact, figure and name comes from a claim (c1, c2 ...) or an outside fact (w1 ...) and carries its id in square brackets right after the words it supports, such as "cards already run through weekends.[c1]". Two go together as [c1, c4]. The ids are taken out before anyone reads the text, and the site marks what comes from outside, so do not say it in the text. What QUESTION says happened may be mentioned, but nothing more about it than the evidence has.',
   'Write a figure the way the evidence has it, and cite the item that has it. Never round it into something stronger, add figures up or convert them.',
-  "A claim says what it says and no more: an estimate stays an estimate, a plan stays planned, and one person's view stays theirs. When a view belongs to someone, say whose it is.",
+  "A claim says what it says and no more: an estimate stays an estimate, a plan stays planned, and one person's view stays theirs. When a view belongs to someone, say whose it is. Many claims begin with who told something on a show: that person belongs in the text only when it is their own view.",
   `Dates: today is ${todayUtc()}. ${DATE_FIELDS} Never present something older than about three months as new; say when it was said where that matters.`,
   'Use quotation marks only around words that stand exactly like that in the passage of the claim cited. why_it_connects is a note for you, not a fact.',
   'Plain text: no Markdown, hashtags, emoji, links or dashes between clauses. Write about the subject, never about the research, the claims or the sources as such.',

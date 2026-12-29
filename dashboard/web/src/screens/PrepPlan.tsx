@@ -182,7 +182,7 @@ function Waiting({ cards, change, remove }: { cards: PlanCard[] } & Pick<Actions
 /** One line of the ideas: a topic of the site, an idea Mark kept, or a question he typed. */
 type Idea = { key: string; title: string; note: string; topic: string | null; card?: PlanCard; own?: boolean };
 /** The form a ticked idea is to be written in, and its day when Mark picked one himself; the others get the free days in the order they stand in. */
-type Form = { day: string | null; format: Format; tone: Tone };
+type Form = { day: string | null; format: Format; tone: Tone | '' };
 /** What Mark has ticked and passed on, kept for the day so that looking something up in between loses nothing. */
 type Round = { date: string; shown: string[]; passed: string[]; own: string[]; ticked: Record<string, Form> };
 const GOAL = 5;
@@ -248,7 +248,7 @@ function Ideas({ setup, kept, job, running, busy, done, now, seen, remove, start
   const formFor = (idea: Idea, ticked: Record<string, Form>): Form => {
     const forms = Object.values(ticked);
     const row = batch.find((item) => !forms.some((form) => form.format === item.format && form.tone === item.tone)) ?? batch[forms.length % Math.max(batch.length, 1)] ?? { format: 'x' as Format, tone: 'sharp' as Tone };
-    return { day: null, format: idea.card?.format ?? row.format, tone: idea.card?.tones?.[0] ?? row.tone };
+    return { day: null, format: idea.card?.format ?? row.format, tone: idea.card ? idea.card.tones?.[0] ?? '' : row.tone };
   };
   const tick = (idea: Idea) => setRound((current) => {
     const ticked = { ...current.ticked };
@@ -296,6 +296,9 @@ function Ideas({ setup, kept, job, running, busy, done, now, seen, remove, start
           {ideas.map((idea) => {
             const form = round.ticked[idea.key];
             const formats = idea.card && !POSTS.includes(idea.card.format) ? [idea.card.format, ...POSTS] : POSTS;
+            // An idea kept with two tones, or none, is written like that unless another one is picked here.
+            const own = idea.card?.tones ?? [];
+            const toneName = (id: Tone) => (own.length > 1 && id === own[0] ? own.map((tone) => labelOf(setup.tones, tone)).join(' + ') : labelOf(setup.tones, id));
             return (
               <li key={idea.key} className={form ? 'is-picked' : ''} data-testid="plan-idea">
                 <label className="prep-tick"><input type="checkbox" checked={Boolean(form)} disabled={!form && picked.length >= MOST} onChange={() => tick(idea)} /><span>{idea.title}<span className="prep-mono is-line">{idea.note}</span></span></label>
@@ -305,7 +308,7 @@ function Ideas({ setup, kept, job, running, busy, done, now, seen, remove, start
                   <div className="plan-form" data-testid="plan-form">
                     <DaySelect day={days[idea.key]} pick={(day) => { if (day) change(idea.key, { day }); }} empty="Pick a day" short label={`Day for ${idea.title}`} />
                     <select className="prep-select" aria-label={`Format for ${idea.title}`} value={form.format} onChange={(event) => change(idea.key, { format: event.target.value as Format })}>{formats.map((id) => <option key={id} value={id}>{SHORT_FORMAT[id]}</option>)}</select>
-                    <select className="prep-select" aria-label={`Tone for ${idea.title}`} value={form.tone} onChange={(event) => change(idea.key, { tone: event.target.value as Tone })}>{setup.tones.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
+                    <select className="prep-select" aria-label={`Tone for ${idea.title}`} value={form.tone} onChange={(event) => change(idea.key, { tone: event.target.value as Tone | '' })}>{idea.card && !own.length ? <option value="">No tone</option> : null}{setup.tones.map((item) => <option key={item.id} value={item.id}>{toneName(item.id)}</option>)}</select>
                   </div>
                 ) : null}
               </li>

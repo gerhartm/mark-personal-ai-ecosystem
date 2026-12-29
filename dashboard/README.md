@@ -17,9 +17,9 @@ primary screens are:
 - **Timeline:** what happened and when, in the uniform category and date view
   Mark designed: each event on the date its sources give (see "Timeline
   events").
-- **Prep:** posts and talking points from a question and the claims that bear on
-  it: four hook versions with two test drafts, or an opener, points, answers and
-  a close for a meeting, each fact with its source (see "Prep").
+- **Prep:** a question answered from the claims that bear on it, and what Mark
+  makes of the answer: posts, talking points for a meeting or a blog post, each
+  fact with its source, and a plan of what goes out when (see "Prep").
 - **Haseeb bot** and **Tarun bot:** Mark's own tweets and blog posts with
   Haseeb's or Tarun's lines, quirks, expertise and opinions from every episode
   he speaks on folded in, written by two models side by side, with marks
@@ -1077,28 +1077,31 @@ on the server. Calls on both models count toward the bots' usage in the panel.
 The Prep page (26 December 2026, from the design and the instructions Mark
 approved on 16 December) turns a question and the claims that bear on it into
 posts, talking points or, since 28 December 2026, a blog post, and keeps a plan
-of what is meant for which day. It replaces the five-point brief Hermes wrote.
-Briefs made before stay readable from Saved work and cannot be changed there.
+of what is meant for which day. Since 29 December 2026 a post starts with the
+answer to the question. It replaces the five-point brief Hermes wrote. Briefs
+made before stay readable from Saved work and cannot be changed there.
 
 **Set-up.** What he is making (X post, X thread, LinkedIn post, talking points
 or blog post), the question or a topic to start from, who it is for, one or two
-tones, a goal, for posts and blog posts a harder version of the question, for
-posts two openers, and for a blog post its length (about 600, 1,200 or 1,800
-words). The choices are listed in `prep-settings.ts`, so a tone or an opener is
-named in one place. A set of choices can be kept as a preset (`prep.presets` in
-`app_settings`, at most 12), and a question with its choices as an idea in the
-plan. What is on the page stays in that browser.
+tones, a goal, and for a blog post its length (about 600, 1,200 or 1,800 words).
+The choices are listed in `prep-settings.ts`, so a tone is named in one place. A
+set of choices can be kept as a preset (`prep.presets` in `app_settings`, at most
+12), and a question with its choices as an idea in the plan. What is on the page
+stays in that browser. Until 29 December 2026 he also had to pick two openers and
+a harder version of the question before anything was written. Mark found the
+first too restrictive and did not know what to put in the second, so both are
+proposed with the result now.
 
 **Connections.** The words of a question find few of the claims worth building
 on, so when he leaves the question the site looks for them with
 `crypto_prep_research`. A first request reads the titles of all topics and picks
 up to 14, and up to 10 phrases to look for. The strongest claims of those topics
 and the closest matches by word, at most 90, go into a second one, which chooses
-six (eight for talking points and blog posts) with a reason for each, says what
-the research lacks, and suggests the harder setting. The first three are ticked. A reason, a
-summary or a setting with a figure or a date no claim has is not shown, and the
-short ids the AI chooses by are taken out of all three. The answer is kept in
-memory for an hour, so the same question is not paid for twice. How often the
+eight with a reason for each, those that answer the question first, and says what
+the research lacks. The first three are ticked. A reason or a summary with a
+figure or a date no claim has is not shown, and the short ids the AI chooses by
+are taken out of both. The answer is kept in memory for an hour, for every
+format, so the same question is not paid for twice. How often the
 research mentions the names in the question is counted without an AI; a company
 called like a thing, such as Bridge, counts only where it is written as a name.
 
@@ -1113,25 +1116,44 @@ from each tone and goal he picked (the Control center page "Prep tones and
 goals"), and a pack of evidence: the ticked claims first, then the others, the
 closest matches, objections from the topic pages and the outside facts he ticked,
 each with a short id and the words it rests on. The pack is saved with the piece,
-so every later change works from the same evidence. For a post the AI first
-weighs five angles, each on a different piece of evidence (saved as `angles`),
-and writes from the two this reader would most likely repeat: four versions of
-the hook, each sharper than the last, and two test drafts built on the strongest
-two. An opener that asks goes to the draft that asks, one that promises something
-to the other. Talking points come as an opener, three to five points with what
-backs them up, answers to pushback, questions to ask, a close and what to be
-careful with.
+so every later change works from the same evidence.
+
+A post starts with **the answer** (`answer`): what Mark asked in one or two plain
+sentences, two to eight parts it rests on, each cited, and what the evidence
+leaves open. A question about who or which gets one part for each of them. When
+the question is only the title of a topic, the answer is what its reader would
+ask about it first. The posts follow from it: two drafts, or one thread, each
+making one thing the answer says its point, and none about something the answer
+does not say. Each comes with three other first lines of different kinds
+(`openings`). Under them stand three to five harder versions of the question
+(`deeper`), and above them another format when the question asks for more than
+this one holds (`better`). Talking points come as an opener, three to five points
+with what backs them up, answers to pushback, questions to ask, a close, what to
+be careful with, and harder questions as well.
+
+The reason for this order: on 28 December 2026 a question about who shaped the
+stablecoin laws came back as two posts about filing dates. Prep had made the
+question harder by itself, then weighed five angles and wrote from the catchiest
+two, so what Mark had asked was not answered anywhere. Now nothing changes his
+question, no angle is weighed, and the answer comes first.
 
 The default instruction for posts was written again on 27 December 2026, after
 the first real X posts came out too dense. On the same questions and claims the
 new one gave clearer posts at the same cost: one argument a post, one or two
 facts, people and products introduced, and two examples of the form. High
 reasoning did not help: the posts were no better, and one took 109 seconds and 36
-cents, with a correction, instead of about 20 seconds and 8 cents.
+cents, with a correction, instead of about 20 seconds and 8 cents. On 29 December
+2026 the answer and what makes a first line work took the place of the hook
+versions and test drafts. "Restore default" keeps a copy of the default of that
+day; a copy nobody changed since follows today's default by itself
+(`EARLIER_DEFAULTS` in `prompt-controls.ts`). An instruction Mark wrote himself
+stays his: only its parts about hook versions and test drafts are left out, and
+the default's parts are used for a kind of piece it says nothing about.
 
 **A blog post** (`prep-blog.ts`) is planned before it is written. The first
-answer has four angles, the one thing the post argues, three titles (a contrast;
-the problem, then the answer; a number first), and an outline whose sections each
+answer has the one thing the post argues, which is the answer to the question,
+three titles (a contrast; the problem, then the answer; a number first), harder
+questions to go on with, and an outline whose sections each
 say what they are about, how long they should be and which evidence they are built
 on, with evidence no section uses yet and what to look at before publishing. Mark
 picks a title or writes his own, changes the argument, and moves, renames, adds
@@ -1148,8 +1170,9 @@ as the link to its source; a claim without a public address gets no link.
 
 **Checks.** Every citation has to name an item of the pack. A figure has to be in
 an item cited there, a name or a date in the pack or the question, and words in
-quotation marks in a passage exactly like that. Length (as X counts it), openers,
-the number of posts in a thread, emoji, hashtags and links are checked as well.
+quotation marks in a passage exactly like that. Length (as X counts it), the
+number of posts in a thread, emoji, hashtags and links are checked as well. An
+office or a body, such as Secretary or Senate, is not taken for an unknown name.
 Then a second model (`crypto_prep_research`, `prep-check.ts`) reads every text
 next to the evidence and lists what a source does not say: someone else did it,
 a plan told as done, another amount or product, a cause nobody gave. It has to
@@ -1157,10 +1180,13 @@ quote words that are in the text, or the finding is ignored. On the live site
 three posts out of three were written a second time, partly over sentences that
 were right, so since 28 December 2026 the same model looks at each of its
 findings again, with the whole passage, and only what it still finds wrong
-counts; a finding it says nothing about counts too. A sharper line that
-does not hold up is left out. A post or a thread post that is too long is cut to
+counts; a finding it says nothing about counts too. It is also told what Mark
+asked, and says what the answer leaves out although the evidence has it
+(`missed`, at most three). Another first line that is too long for its post or
+does not hold up is left out, not written again, and so is a harder question with
+a name or a figure nobody gave. A post or a thread post that is too long is cut to
 its limit by that model before anything is written again. The cut is used only
-when hardly a new word and no new figure came in, the opening is the same and a
+when hardly a new word and no new figure came in, the first line is the same and a
 citation is left; otherwise the length is one more thing to fix. Everything else
 that fails goes back to the AI once, and what still fails is saved with a warning
 above the draft, because Mark reads and edits every draft before he uses it. What
@@ -1168,40 +1194,54 @@ was put right is listed there as well, folded away (`fixed`). When the second
 model does not answer, the piece is saved and its page says it was not compared
 (`compared`, `mismatches`). It is a model as well, so it can miss something.
 
-**Afterwards** he can ask for a change, have another hook version drafted, turn a
-draft into another format (a piece of its own), or edit the text himself, after
+**Afterwards** he can ask for a change, to the answer as well; put another first
+line above a post, word for word and without an AI, while the old one stays in the
+list with whatever was found about it; have another post written from the same
+answer, up to five; turn a post into another format; go on with a harder question
+or the better format, each a piece of its own; or edit the text himself, after
 which its figures and names are checked again; his own words are not sent to be
-compared. Each is a further revision in Saved work. Talking points can be
-practised with the answers hidden, printed as a card, or copied as notes.
+compared. Each change is a further revision in Saved work. Talking points can be
+practised with the answers hidden, printed as a card, or copied as notes. Pieces
+from before 29 December 2026 keep their hook versions and the names Test A and
+Test B, and can be changed and continued like the others.
 
 **Drafts and planning** (`/prep/plan`, `prep-plan.ts`, 28 December 2026) shows a
-week with what is meant for each day: test drafts, each on a day of its own,
-talking points with the time of the meeting, blog posts, and ideas nothing has
-been written for yet. The site never posts anything; "posted" is a mark Mark sets
+week with what is meant for each day: posts, each on a day of its own, talking
+points with the time of the meeting, blog posts, and ideas nothing has been
+written for yet. The site never posts anything; "posted" is a mark Mark sets
 himself. An entry is a row of its own in `generation_meta` (`prep.plan.<id>`) that
-points to the piece and the test draft, so a text changed in Prep shows here as
-well. What he wrote in the last 30 days and has not put on a day waits below the
-week until it gets one or he puts it aside. A card says when a claim about the
-same thing came in after the draft was written. The menu counts what is still to
-go out from today on.
+points to the piece and the post, so a text changed in Prep shows here as well. A
+card says when a claim about the same thing came in after the draft was written.
+The menu counts what is still to go out from today on. Below the week stand two
+lists, which Mark could not tell apart while they were called drafts and morning
+batch:
 
-The **morning batch** suggests eight topics: what was said lately, what matters
-most and what several sources touch on, no more than two from one section of the
-site and none that is in the plan already. Mark ticks up to seven or adds a
-question of his own, changes the day, the format or the tone of any row, and
-starts it. Each row becomes an idea on its day first, then a post with one test
-draft, two at a time in the background, with another format, tone, hook and opener
-from row to row (`BATCH`). A draft that fails stays as an idea with the reason, so
-it can be drafted from there, also after a restart.
+- **Written, needs a day:** what he wrote in the last 30 days and has not put on a
+  day, until it gets one or he puts it aside.
+- **Ideas from your sources:** nothing here is written yet. The site suggests
+  topics five at a time: what was said lately, what matters most and what several
+  sources touch on, no more than two of one section of the site in each five, and
+  none that is in the plan already. "Suggest others" swaps only the ones he did not
+  tick for the next ones down the list (60 in all, `IDEAS`), so he can go on until
+  he has five; what he passed does not come back that day. Ideas he kept and
+  questions of his own stand in the same list. What he ticked and passed is kept
+  in that browser for the day.
+
+With one to seven ticked he can change the day, the format or the tone of any and
+has them written. Every row is looked at before the first is kept. Each is an idea
+on its day first (one he had kept moves there with the claims found for it), then
+an answer with one post, two at a time in the background, with another format and
+tone from row to row (`BATCH`). One that fails stays as an idea with the reason,
+so it can be written from there, also after a restart.
 
 A draft takes longer than a page can wait for one answer, so every request is a
 job in the background (`prep-jobs.ts`; four at once, twenty started a minute, kept
 in memory for two hours): `POST /api/prep/jobs` with a `kind` (`connections`,
-`outside`, `write`, `change`, `hook`, `convert`, `outline`, `sections`, `idea` or
+`outside`, `write`, `change`, `another`, `convert`, `outline`, `sections`, `idea` or
 `batch`), then `GET /api/prep/jobs/:id`. A job that is running when the site restarts has to be
 started again; finished pieces are saved. The other routes are `GET
-/api/prep/setup`, `GET /api/prep/names?q=`, `PUT /api/prep/text`, `POST
-/api/prep/presets` and `DELETE /api/prep/presets/:id`; for blog posts `PUT
+/api/prep/setup`, `GET /api/prep/names?q=`, `PUT /api/prep/text`, `PUT
+/api/prep/opening`, `POST /api/prep/presets` and `DELETE /api/prep/presets/:id`; for blog posts `PUT
 /api/prep/outline`, `PUT /api/prep/section` and `GET /api/prep/blog/:id/copy`; and
 for the plan `GET` and `PUT /api/prep/plan`, `GET /api/prep/plan/open`, `POST
 /api/prep/plan/ideas`, `DELETE /api/prep/plan/:id` and `GET /api/prep/suggest`.
@@ -1228,7 +1268,7 @@ and Ask, and since 26 December 2026 Prep:
 | Dates from the web | `crypto_dates` | a web search for the day of one event |
 | Haseeb and Tarun bots | `crypto_creators` | each draft, and its one correction if the checks fail |
 | Ask | `crypto_ask` | each answer on a topic page |
-| Prep | `crypto_prep` | each draft, set of talking points, blog outline or request for sections, each change, and one correction if the checks fail |
+| Prep | `crypto_prep` | each answer with its posts, set of talking points, blog outline or request for sections, each change, and one correction if the checks fail |
 | Prep research | `crypto_prep_research` | two requests to find the claims for a question, a web search when Mark asks for one, comparing each text with its sources, a second look at what that found, and cutting a post that is too long |
 
 Each job has a route (OpenAI direct or Hermes), a model (`gpt-6.2-astra`,

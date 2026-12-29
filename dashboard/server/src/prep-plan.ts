@@ -321,7 +321,9 @@ function rowFrom(row: any, index: number, body: any): { kept: PlanEntry | null; 
   const before = kept?.idea?.settings;
   const plan = BATCH[index % BATCH.length];
   const form = (Object.keys(GOAL) as PostFormat[]).find((id) => id === row?.format);
-  const tones = [PREP_TONES.find((item) => item.id === row?.tone)?.id ?? before?.tones[0] ?? plan.tone];
+  const tone = PREP_TONES.find((item) => item.id === row?.tone)?.id;
+  // An idea keeps both of its tones, or none, unless it gets another one here.
+  const tones = before && (!tone || tone === before.tones[0]) ? before.tones : [tone ?? plan.tone];
   const settings = before
     ? { ...before, format: form ?? before.format, tones }
     : { question: row?.question, topic: row?.topic, format: form ?? plan.format, audience: body?.audience, audience_note: body?.audience_note, tones, goal: GOAL[form ?? plan.format] };

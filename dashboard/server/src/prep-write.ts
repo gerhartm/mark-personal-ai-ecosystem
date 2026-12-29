@@ -90,8 +90,8 @@ const placeOf = (draft: PrepDraft, index: number, single: boolean, format: PrepF
 /** Where the first line of a draft ends. The first post of a thread can be nothing else; any other post without a second line has no opening that could be swapped. */
 export const openingEnd = (text: string, format: PrepFormat) => { const end = text.indexOf('\n'); return end > 0 ? end : format === 'thread' ? text.length : 0; };
 
-/** Everything that is checked on the drafts as they stand; also after Mark edited one by hand. */
-export function draftIssues(drafts: PrepDraft[], context: Context, options: { edited?: boolean } = {}): Issue[] {
+/** Everything that is checked on the drafts as they stand. How one Mark changed himself is built is his business; its figures and names are still checked. */
+export function draftIssues(drafts: PrepDraft[], context: Context): Issue[] {
   const { format, goal, tones } = context.settings;
   const single = drafts.length === 1;
   return drafts.flatMap((draft) => {
@@ -108,7 +108,7 @@ export function draftIssues(drafts: PrepDraft[], context: Context, options: { ed
       if (length > limit) issues.push(both(`${place} is ${length.toLocaleString('en-US')} characters; the limit is ${limit.toLocaleString('en-US')}.`));
       issues.push(...postIssues(place, post.text), ...factIssues(place, post.text, cited, context));
     });
-    if (options.edited) return issues;
+    if (draft.edited) return issues;
     if (!draft.opener_end) issues.push(both(`${name} has no first line of its own: put a blank line after the opening.`, false));
     for (const tone of tones) if (!draft.posts.some((post) => post.marks.some((mark) => mark.tone === tone))) issues.push(both(`${name} marks nothing as ${labelOf(PREP_TONES, tone)}.`, false));
     if (goal === 'conversation' && (!last.includes('?') || /\bthoughts\?\s*$/i.test(last))) issues.push(both(`${name} does not end with a specific question to the audience.`, false));
@@ -148,7 +148,6 @@ export function readAnswer(raw: any, context: Context): Read<Answer> {
 /** The other first lines that can stand where the opening does: one line each, and right by their own citations and those of the post. */
 function openingsFor(draft: PrepDraft, raw: unknown, context: Context): Marked[] {
   const { settings: { tones }, ids } = context;
-  if (!draft.opener_end) return [];
   const seen = new Set([flat(draft.posts[0].text.slice(0, draft.opener_end))]);
   return list(raw).flatMap((item) => {
     const { unknown, ...marked } = readMarked(String(item ?? '').replace(/\s+/g, ' '), ids, tones);
@@ -456,7 +455,7 @@ function afterwards(piece: PrepPiece, drafts: PrepDraft[], found: Mismatch[]) {
   const aside = drafts.map((draft) => ({ where: asideName(name(draft)), text: (draft.openings ?? []).map(bare).join('\n') }));
   const mismatches = stillThere(found, [...postTexts({ ...piece, drafts }, format), ...aside]);
   const shown = mismatches.filter((item) => !aboutAnswer(item.where) && !aside.some(({ where }) => where === item.where));
-  const issues = [...draftIssues(drafts, contextFor(settings, pack), { edited: drafts.some((draft) => draft.edited) }), ...shown.map(mismatchIssue)];
+  const issues = [...draftIssues(drafts, contextFor(settings, pack)), ...shown.map(mismatchIssue)];
   return { drafts, mismatches, warnings: [...piece.warnings.filter(aboutAnswer), ...warningsFrom(issues)] };
 }
 
@@ -466,7 +465,7 @@ export function useOpening(actor: string, body: any): PrepPiece {
   const draft = draftOf(piece, body?.hook);
   const index = Number(body?.opening);
   const line = draft.openings?.[index];
-  if (!line || !draft.opener_end) throw new PrepError('not_found', 'That first line is not there any more.', 404);
+  if (!line) throw new PrepError('not_found', 'That first line is not there any more.', 404);
   const [now, rest] = splitMarked(draft.posts[0], draft.opener_end);
   const next: PrepDraft = { ...draft, posts: [joinMarked(line, rest), ...draft.posts.slice(1)], opener_end: line.text.length, openings: draft.openings!.map((item, at) => (at === index ? now : item)) };
   const drafts = piece.drafts.map((item) => (item === draft ? next : item));

@@ -209,7 +209,7 @@ export type PackItem = { id: string; picked: boolean; why?: string } & (
   | { kind: 'web'; fact: OutsideFact });
 export type Pack = { items: PackItem[]; counterpoints: Array<{ text: string; ids: string[] }> };
 
-export const PACK = { posts: 20, points: 24, blog: 26, passage: 600, otherPassage: 320, counterpoints: 5 };
+export const PACK = { posts: 24, points: 24, blog: 26, passage: 600, otherPassage: 320, counterpoints: 5 };
 
 /** Objections written on the pages of the topics these claims belong to, with the claims they rest on. */
 function counterpointsFor(refs: string[], live: Set<string>) {

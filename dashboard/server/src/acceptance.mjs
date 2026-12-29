@@ -61,19 +61,25 @@ const prepClaim = (source) => ({ ref: `${source.id}:0`, text: 'Distribution deci
 const prepResearch = (source) => ({
   coverage: { text: 'The research covers distribution well. It has nothing on how long the advantage lasts.', missing: null, names: [] },
   connections: [{ ...prepClaim(source), why: 'It names who gains when the product itself stops being special.', picked: true }],
-  harder: 'a market where every product looks the same', model: 'browser acceptance',
+  model: 'browser acceptance',
 });
 const prepPiece = (source, settings) => {
   const cited = (text) => ({ text, cites: [{ at: text.length, ids: ['c1'] }], marks: [] });
-  const draft = (hook, opener, label, rest) => ({ hook, opener, opener_end: label.length + 1, pays_off: 'The next line answers it.', posts: [cited(`${label}:\n${rest}`)], tones: [] });
+  const line = (text) => ({ text, cites: [], marks: [] });
+  const draft = (hook, about, first, rest, openings) => ({ hook, about, opener_end: first.length, posts: [cited(`${first}\n\n${rest}`)], openings: openings.map(line), tones: [] });
   return {
-    version: 2, id: 'draft-browser-prep', revision: 0, format: 'x', model: 'browser acceptance', settings: { ...settings, tones: [] }, harder: 'a market where every product looks the same',
-    hooks: ['plain', 'number', 'flip', 'hard'].map((id) => ({ id, ...cited(`The ${id} version of the hook, about who keeps the margin.`) })),
+    version: 2, id: 'draft-browser-prep', revision: 0, format: 'x', model: 'browser acceptance', settings: { ...settings, tones: [] },
+    answer: {
+      short: line('Whoever owns the user keeps the margin. The product itself is easy to copy.'),
+      parts: [{ head: 'What gets copied', text: cited('The wrapper, once everyone can build one.') }, { head: 'What does not', text: cited('The users someone already has.') }],
+      open: 'Nothing here says how long the advantage lasts.',
+    },
     drafts: [
-      draft('hard', 'question', 'I have a question', 'is it possible to keep a margin when every product looks the same? Distribution decides.'),
-      draft('flip', 'nobody', 'Nobody tells you this', 'most people think the product keeps the margin. Whoever owns the user does.'),
+      draft('p1', 'The product is not the moat', 'Is it possible to keep a margin when every product looks the same?', 'Only for whoever owns the user. Distribution decides.', ['Every wrapper gets copied. Then what?', 'The margin was never in the product.', 'Nobody tells you this: your product is the easy part.']),
+      draft('p2', 'Users are what lasts', 'Most people think the product keeps the margin. The users do.', 'Once a wrapper is easy to copy, distribution decides who gets paid.', ['Copying a product takes a week. Copying its users does not.']),
     ],
-    spicier: null, could_name: null, points: null, careful: [], warnings: [], coverage: null, connections: [], outside: [],
+    deeper: ['Who loses when every product looks the same?', 'What does it cost to buy the users instead?', 'Where does distribution stop deciding who gets paid?'], better: null,
+    points: null, careful: [], warnings: [], coverage: null, connections: [], outside: [],
     pack: { items: [{ id: 'c1', kind: 'claim', picked: true, claim: prepClaim(source) }], counterpoints: [] },
   };
 };
@@ -82,7 +88,7 @@ const prepPiece = (source, settings) => {
 const prepBlog = (source, settings) => {
   const section = (id, title, about, ids) => ({ id, title, about, words: 200, ids, body: null, tones: [], warnings: [] });
   return {
-    ...prepPiece(source, settings), id: 'draft-browser-blog', format: 'blog', hooks: [], drafts: [], harder: '',
+    ...prepPiece(source, settings), id: 'draft-browser-blog', format: 'blog', answer: undefined, drafts: [],
     blog: {
       titles: [{ id: 'flip', text: 'The product is easy to copy. Its users are not.' }, { id: 'hard', text: 'Every wrapper gets copied. Own the user instead.' }, { id: 'number', text: 'One thing decides who keeps the margin' }],
       title: 'The product is easy to copy. Its users are not.', argument: 'Whoever owns the user keeps the margin, however good the product is.',
@@ -273,20 +279,21 @@ async function desktopPass(browser) {
   await checkViewport(page, 'Timeline desktop');
 
   await page.getByRole('link', { name: /Prep/ }).click();
-  const prepAction = page.getByRole('button', { name: 'Write the hooks and 2 test drafts' });
+  const prepAction = page.getByRole('button', { name: 'Answer it and write two posts' });
   await prepAction.waitFor();
   check(await prepAction.isVisible(), 'Prep exposes its primary generation action');
   await page.locator('#prep-question').fill('How does distribution shape value capture in lending protocols?');
   await page.locator('#prep-question').blur();
   await page.getByTestId('prep-connections').waitFor();
   check((await page.getByTestId('prep-connections').locator('input:checked').count()) === 1, 'Prep looks for claims by itself and ticks the strongest');
-  await page.getByRole('button', { name: 'Talking points' }).click();
-  check((await page.getByText('Openers to test', { exact: false }).count()) === 0, 'Talking points ask for no openers');
-  await page.getByRole('button', { name: 'X post' }).click();
+  check((await page.getByTestId('prep-setup').getByText(/openers to test|make the question harder/i).count()) === 0, 'Prep asks for no openers and no harder question; it proposes them with the result');
   await prepAction.click();
   await page.getByTestId('prep-drafts').waitFor();
-  check((await page.getByTestId('prep-draft').count()) === 2, 'Prep returns two test drafts');
-  check((await page.getByTestId('prep-hooks').locator('.prep-version').count()) === 4, 'Prep returns four versions of the hook');
+  check((await page.getByTestId('prep-answer').innerText()).includes('Whoever owns the user keeps the margin'), 'Prep answers the question first');
+  check((await page.getByTestId('prep-answer').boundingBox()).y < (await page.getByTestId('prep-draft').first().boundingBox()).y, 'The answer stands above the posts');
+  check((await page.getByTestId('prep-draft').count()) === 2, 'Prep builds two posts on the answer');
+  check((await page.getByTestId('prep-openings').first().getByRole('button').count()) === 3, 'A post comes with other first lines to swap in');
+  check((await page.getByTestId('prep-deeper').getByRole('button').count()) === 3, 'Prep proposes harder questions to go on with');
   check((await page.getByTestId('prep-draft').first().locator('.prep-cite').count()) === 1, 'Prep drafts carry their citations');
   check((await page.getByTestId('prep-sources').innerText()).includes('Distribution decides who keeps the margin'), 'Prep exposes exact sources');
   check(await page.getByTestId('prep-check').isVisible(), 'Prep says what was checked');
@@ -296,7 +303,6 @@ async function desktopPass(browser) {
 
   await page.getByRole('link', { name: 'Write', exact: true }).click();
   await page.getByRole('button', { name: 'Blog post' }).click();
-  check((await page.getByText('Openers to test', { exact: false }).count()) === 0, 'A blog post asks for no openers');
   await page.getByTestId('prep-connections').waitFor();
   await page.getByRole('button', { name: 'Write the titles and the outline' }).click();
   await page.getByTestId('prep-blog').waitFor();
@@ -311,7 +317,21 @@ async function desktopPass(browser) {
   await page.getByRole('link', { name: /Drafts and planning/ }).click();
   await page.getByTestId('prep-plan').waitFor();
   check((await page.locator('.plan-days [data-day]').count()) === 7, 'The plan shows the seven days of a week');
-  check(await page.getByTestId('plan-batch').isVisible(), 'The plan offers the morning batch');
+  // Ticking an idea is kept in this browser only, and nothing is written before the button is pressed.
+  const ideas = page.getByTestId('plan-ideas');
+  await ideas.getByTestId('plan-idea').first().waitFor();
+  const firstIdea = ideas.getByTestId('plan-idea').first();
+  const ideaTitle = await firstIdea.locator('label').innerText();
+  await firstIdea.getByRole('checkbox').check();
+  check((await ideas.innerText()).includes('1 of 5 picked'), 'The plan counts the ideas that are picked');
+  const others = async () => (await ideas.getByTestId('plan-idea').locator('label').allInnerTexts()).slice(1).join();
+  const before = await others();
+  const suggest = ideas.getByRole('button', { name: /^Suggest \d+ others?$/ });
+  if (await suggest.isVisible()) {
+    await suggest.click();
+    check((await firstIdea.locator('label').innerText()) === ideaTitle && await firstIdea.getByRole('checkbox').isChecked() && (await others()) !== before, 'New suggestions leave a picked idea where it is');
+  }
+  await firstIdea.getByRole('checkbox').uncheck();
   check((await page.getByTestId('prep-plan').innerText()).includes('Nothing posts on its own'), 'The plan says that nothing posts on its own');
   await page.screenshot({ path: join(OUT, '03-prep-plan.png'), fullPage: false });
   await checkViewport(page, 'Drafts and planning desktop');

@@ -23,9 +23,9 @@ export class PrepError extends Error {
 }
 
 export const PREP_FORMATS = [
-  { id: 'x', label: 'X post', note: 'First the answer to your question, then two posts built on it. Each stays under 280 characters and comes with other first lines to choose from.', takes: 'under a minute' },
-  { id: 'thread', label: 'X thread', note: 'First the answer to your question, then one thread of 5 to 7 posts that carries it, with other first lines to choose from.', takes: 'under a minute' },
-  { id: 'linkedin', label: 'LinkedIn post', note: 'First the answer to your question, then two posts built on it. Each has up to 1,300 characters and comes with other first lines to choose from.', takes: 'under a minute' },
+  { id: 'x', label: 'X post', note: 'First the answer to your question, then two posts built on it. Each stays under 280 characters and comes with other first lines to choose from.', takes: 'about a minute' },
+  { id: 'thread', label: 'X thread', note: 'First the answer to your question, then one thread of 5 to 7 posts that carries it, with other first lines to choose from.', takes: 'about a minute' },
+  { id: 'linkedin', label: 'LinkedIn post', note: 'First the answer to your question, then two posts built on it. Each has up to 1,300 characters and comes with other first lines to choose from.', takes: 'about a minute' },
   { id: 'points', label: 'Talking points', note: 'An opener, 3 to 5 points with evidence, answers to pushback, questions to ask, and a close.', takes: 'under a minute' },
   { id: 'blog', label: 'Blog post', note: 'Three titles and an outline first. Then the sections, one at a time or all at once, each built on its own evidence.', takes: 'under a minute' },
 ] as const;
@@ -182,8 +182,9 @@ export type PrepSettings = {
   goal: PrepGoal;
   /** Only a blog post has one. */
   length?: PrepLength;
-  /** A harder version of the question, on pieces from before 29 December 2026. */
+  /** A harder version of the question and the openers picked for it, on pieces from before 29 December 2026. */
   harder?: string;
+  openers?: string[];
 };
 
 const text = (value: unknown, limit: number) => String(value ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim().slice(0, limit);
@@ -192,7 +193,7 @@ const picks = <T extends { id: string }>(list: readonly T[], value: unknown) =>
   [...new Set(Array.isArray(value) ? value : [])].map((id) => known(list, id)?.id).filter((id): id is T['id'] => Boolean(id));
 
 /** The choices without the question: what a preset keeps. */
-function choices(value: any): Omit<PrepSettings, 'question' | 'topic' | 'harder'> {
+function choices(value: any): Omit<PrepSettings, 'question' | 'topic' | 'harder' | 'openers'> {
   const format = known(PREP_FORMATS, value?.format);
   if (!format) throw new PrepError('invalid_format', 'Choose what you are making.');
   const goal = known(PREP_GOALS, value?.goal);
@@ -226,7 +227,7 @@ export function audienceText(settings: Pick<PrepSettings, 'audience' | 'audience
  * Presets
  * ------------------------------------------------------------------ */
 
-export type PrepPreset = { id: string; name: string; settings: Omit<PrepSettings, 'question' | 'topic' | 'harder'> };
+export type PrepPreset = { id: string; name: string; settings: Omit<PrepSettings, 'question' | 'topic' | 'harder' | 'openers'> };
 const PRESETS_KEY = 'prep.presets';
 
 export function prepPresets(): PrepPreset[] {

@@ -414,13 +414,15 @@ function bodyOf(piece: Written) {
   ].join('\n\n');
 }
 
+/** The site as it was until 29 December 2026 reads these on every piece without asking whether they are there. With them a piece still opens after going back to it. */
+const forBefore = (piece: Written): Written => ({ ...piece, hooks: piece.hooks ?? [], settings: { ...piece.settings, openers: piece.settings.openers ?? [] } });
 export function save(actor: string, piece: Written, input: unknown, draftId?: string): PrepPiece {
   return db.transaction(() => {
     const saved = saveWorkflowDraft({
       template: TEMPLATE[piece.format], focus: piece.settings.question, body: bodyOf(piece), lens: 'mark', actor, evidenceCount: piece.pack.items.length,
       draftId, author: piece.model === 'Hermes' ? 'Hermes' : `OpenAI ${piece.model}`, checked: true,
     });
-    return saveWorkflowResult('prep', { ...piece, ...saved }, input);
+    return saveWorkflowResult('prep', { ...forBefore(piece), ...saved }, input);
   })();
 }
 

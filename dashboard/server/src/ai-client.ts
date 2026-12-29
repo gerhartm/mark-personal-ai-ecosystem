@@ -116,8 +116,9 @@ const DEFAULT_ROUTES: Partial<Record<AiTask, AiRoute>> = {
   crypto_creators: { via: 'openai', model: 'gpt-6.2-astra', reasoning: 'medium' },
   // Ask moved off Hermes on 18 Dec 2026 (approved by Mark); answers should come back quickly.
   crypto_ask: { via: 'openai', model: 'gpt-6.2-astra', reasoning: 'low' },
-  // Explore, 29 Dec 2026, with the page Mark asked for: medium, because an answer has to cover everything he asked. A person waits for it.
-  crypto_explore: { via: 'openai', model: 'gpt-6.2-astra', reasoning: 'medium' },
+  // Explore, 29 Dec 2026, with the page Mark asked for. Sol, as for analysis pages: it got the facts as right as Astra at an
+  // eighth of the price, and a question can be answered again by Astra. Medium, because a person waits for it.
+  crypto_explore: { via: 'openai', model: 'gpt-6.2-sol', reasoning: 'medium' },
   // Prep moved off Hermes with its new page on 26 Dec 2026 (approved by Mark). Astra writes; finding claims is a smaller job.
   crypto_prep: { via: 'openai', model: 'gpt-6.2-astra', reasoning: 'medium' },
   crypto_prep_research: { via: 'openai', model: 'gpt-6.2-sol', reasoning: 'medium' },

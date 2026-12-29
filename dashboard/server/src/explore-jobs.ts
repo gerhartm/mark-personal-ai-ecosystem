@@ -32,8 +32,8 @@ function mayAsk(actor: string) {
 export const showTrail = (trail: Trail) => trailView(trail, (stop) => jobs.working('answer', `${trail.id}.${stop}`));
 type Going = { trail: ReturnType<typeof showTrail>; stop: string; job: PageJob<ExploreJobKind> | null };
 /** Has a stop answered. One that is being answered already is not asked twice. */
-function answering(actor: string, trail: string, stop: string, web: unknown): Going {
-  const job = jobs.start(actor, 'answer', { trail, stop, web: web === true }, `${trail}.${stop}`);
+function answering(actor: string, trail: string, stop: string, how: { web?: unknown; stronger?: unknown }): Going {
+  const job = jobs.start(actor, 'answer', { trail, stop, web: how.web === true, stronger: how.stronger === true }, `${trail}.${stop}`);
   return { trail: showTrail(loadTrail(trail)), stop, job };
 }
 
@@ -43,30 +43,31 @@ export function begin(actor: string, body: any): Going {
   askedFor(body?.question);
   mayAsk(actor);
   const { trail, stop } = startTrail(actor, { question: body.question, passage: body.passage, start: startOf(body.start) });
-  return answering(actor, trail.id, stop.id, body.web);
+  return answering(actor, trail.id, stop.id, body);
 }
 
 /**
  * The next step on a trail: a question typed at a stop ({ from, question,
  * passage, web }), or one that is on it already ({ stop }). An answer that is
- * there is only shown, unless it is asked for again or with the web.
+ * there is only shown, unless it is asked for again, with the web or from the
+ * stronger model.
  */
 export function goOn(actor: string, id: unknown, body: any): Going {
   const trail = loadTrail(id);
   if (body?.question === undefined) {
     const stop = stopIn(trail, body?.stop);
-    if (stop.answered_at && !body.web && !body.again) return { trail: showTrail(moveTo(trail.id, stop.id)), stop: stop.id, job: null };
+    if (stop.answered_at && !body.web && !body.again && !body.stronger) return { trail: showTrail(moveTo(trail.id, stop.id)), stop: stop.id, job: null };
     const running = jobs.working('answer', `${trail.id}.${stop.id}`);
     if (running) return { trail: showTrail(moveTo(trail.id, stop.id)), stop: stop.id, job: running };
     mayAsk(actor);
     openStop(trail.id, stop.id);
     moveTo(trail.id, stop.id);
-    return answering(actor, trail.id, stop.id, body.web);
+    return answering(actor, trail.id, stop.id, body);
   }
   const there = askedBefore(trail, body.from, body);
   if (there) return goOn(actor, trail.id, { stop: there.id, web: body.web });
   mayAsk(actor);
-  return answering(actor, trail.id, askAt(trail.id, body.from, body).stop.id, body.web);
+  return answering(actor, trail.id, askAt(trail.id, body.from, body).stop.id, body);
 }
 
 /** Starts what is not an answer: { kind: 'river', trail, stop } or { kind: 'ideas' }. */

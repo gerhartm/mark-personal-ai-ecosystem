@@ -229,7 +229,7 @@ describe('a first question', () => {
 
     const answer = await answerOf(trail.id, stop);
     expect(answer).toMatchObject({
-      checked: true, doubts: [], fixed: 0, looked_up: null, open: 'Your sources do not say who takes over from Calder.', model: 'gpt-6.2-astra', river: false, found: 0,
+      checked: true, doubts: [], fixed: 0, looked_up: null, open: 'Your sources do not say who takes over from Calder.', model: 'gpt-6.2-sol', river: false, found: 0,
       counts: { claims: 4, sources: 3, since: '2025-02-08' }, topics: [{ key: 'act', title: 'The Harbor Act lets companies that are not banks issue payment coins', claims: 4 }], more_topics: 0,
       names: [{ name: 'Harbor Act', claims: 4 }, { name: 'Ines Calder', claims: 2 }], gives: { [SLIP]: 'That Calder is leaving', [VOTE]: 'How the vote went' },
     });
@@ -260,7 +260,7 @@ describe('a first question', () => {
     expect(look.input).not.toContain('A topic whose claims are gone');
     expect(part(look, 'QUESTION')?.split('\n')[0]).toBe(WHO);
     const answer = sent('answer')[0];
-    expect(answer).toMatchObject({ model: 'gpt-6.2-astra', effort: 'medium' });
+    expect(answer).toMatchObject({ model: 'gpt-6.2-sol', effort: 'medium' });
     expect(part(answer, 'SOURCES')!.split('\n').slice(0, 3)).toEqual(['S1 2026-09-18 The Harbor Act rules slip', 'S2 2025-06-20 The vote on the Harbor Act', 'S3 2025-02-08 Money that moves on a Sunday']);
     expect(part(answer, 'CLAIMS')!.split('\n').slice(0, 4)).toEqual([
       `c1 S1: ${CLAIMS[3][3]}`, `c2 S2 @2025-06: ${CLAIMS[1][3]}`, `c3 S3: ${CLAIMS[0][3]}`, `c4 S2: ${CLAIMS[2][3]}`,
@@ -324,7 +324,6 @@ describe('the check of an answer', () => {
     const { trail, stop } = await started({ question: 'why do banks and harborpay fight over interest' });
     const mend = sent('mend');
     expect(mend).toHaveLength(1);
-    expect(mend[0]).toMatchObject({ model: 'gpt-6.2-astra' });
     const lines = part(mend[0], 'LINES')!.split('\n').map((line) => JSON.parse(line));
     expect(lines.map((line) => [line.line, line.text])).toEqual([['p0.1', 'It would cost them $700 billion.[c1]'], ['p1.1', 'It will stop doing so next year.']]);
     expect(lines[0].problems[0]).toContain('the figure 700 is not in the evidence');
@@ -460,6 +459,18 @@ describe('going on from an answer', () => {
     expect(response).toMatchObject({ stop, job: null });
     expect(requests).toHaveLength(0);
     expect((await owner('POST', `/api/explore/trails/${trail}/stops`, { stop, again: true })).json().job).toMatchObject({ kind: 'answer', status: 'running' });
+  });
+
+  it('has a question answered again by the stronger model when he asks for it, lines written again included', async () => {
+    const { trail, stop } = await started();
+    requests.length = 0;
+    answers.answer = [PEOPLE({ take: 'It cost $5 billion.' })];
+    answers.mend = [{ lines: [{ line: 'take', text: 'Ines Calder wrote it.' }] }];
+    const { job } = await next(trail, { stop, stronger: true });
+    expect(job.status).toBe('done');
+    expect([...sent('answer'), ...sent('mend')].map((request) => request.model)).toEqual(['gpt-6.2-astra', 'gpt-6.2-astra']);
+    expect(sent('look')[0].model).toBe('gpt-6.2-sol');
+    expect(await answerOf(trail, stop)).toMatchObject({ model: 'gpt-6.2-astra', take: 'Ines Calder wrote it.', fixed: 1 });
   });
 
   it('knows a question he typed before, however he wrote it, and one that is a door already', async () => {
@@ -603,7 +614,7 @@ describe('a trail', () => {
     const page = (await owner('GET', '/api/explore')).json();
     expect(page.trails.map((trail: any) => trail.id)).toEqual([first.trail, second.trail]);
     expect(page.trails[0]).toMatchObject({ name: 'The Harbor Act', question: ASKED, last: ASKED, at: 's1', visited: 1, open: 3 });
-    expect(page).toMatchObject({ web: true, model: 'gpt-6.2-astra', made_at: null, ideas: [] });
+    expect(page).toMatchObject({ web: true, model: 'gpt-6.2-sol', made_at: null, ideas: [] });
     // Until there are ideas, his strongest topics stand there.
     expect(page.topics[0]).toEqual({ key: 'interest', title: 'Platforms keep most of the interest on payment coins', claims: 5, sources: 2, newest: '2026-11-11' });
   });
@@ -844,7 +855,7 @@ describe('writing from a trail', () => {
 describe('Control center', () => {
   it('lists Explore as a job and as a page whose instruction Mark can change', async () => {
     const page = (await owner('GET', '/api/ai/connection')).json();
-    expect((page.jobs ?? []).find((job: any) => job.task === 'crypto_explore')).toMatchObject({ label: 'Explore', route: { via: 'openai', model: 'gpt-6.2-astra', reasoning: 'medium' } });
+    expect((page.jobs ?? []).find((job: any) => job.task === 'crypto_explore')).toMatchObject({ label: 'Explore', route: { via: 'openai', model: 'gpt-6.2-sol', reasoning: 'medium' } });
     const prompts = await import('../src/prompt-controls.js');
     expect(prompts.getPromptControl('explore')).toMatchObject({ label: 'Explore', customized: false });
     prompts.savePromptControl('explore', `${prompts.getPageInstructions('explore')}\n\nAlways say it in the words of a sailor.`, 'mark');

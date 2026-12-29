@@ -13,7 +13,7 @@
  * the lines that do not hold up are written again.
  */
 import { randomUUID } from 'node:crypto';
-import { effectiveRoute, generate, routeLabel } from './ai-client.js';
+import { effectiveRoute, generate, routeLabel, routeNow, type AiRoute } from './ai-client.js';
 import { EXPLORE, ExploreError, GROUP_TONES, type GroupTone } from './explore-settings.js';
 import { changeStop, inSight, loadAnswer, loadTrail, nameTrail, pathTo, propose, saveAnswer, stopIn, type AnswerTable, type Start, type Stop, type StopAnswer, type Trail } from './explore-trail.js';
 import type { Stage } from './page-jobs.js';
@@ -31,6 +31,8 @@ import { parseHermesJson } from './workflows.js';
 
 export const EXPLORE_TASK = 'crypto_explore';
 const CALL = { maxTokens: 16_000, timeoutMs: 300_000 };
+/** What answers a question again when Mark thinks a stronger model would do better, as on analysis pages. */
+export const STRONGER: AiRoute = { via: 'openai', model: 'gpt-6.2-astra', reasoning: 'medium' };
 const unique = <T>(items: T[]) => [...new Set(items)];
 
 /* ------------------------------------------------------------------ *
@@ -322,7 +324,7 @@ const MEND = [
   'Return JSON only: {"lines":[{"line":"p1.2","text":"..."}]}',
 ];
 /** Has the lines that failed written again. Gives the places that changed. */
-async function mend(question: string, lines: Line[], problems: Found, items: PackItem[]): Promise<Set<string>> {
+async function mend(question: string, lines: Line[], problems: Found, items: PackItem[], route: AiRoute | undefined): Promise<Set<string>> {
   const failing = lines.filter((line) => problems.has(line.at));
   const wanted = new Set(failing.flatMap((line) => [...line.cited, ...problems.get(line.at)!.flatMap((issue) => issue.ai.match(/\b[cw]\d+\b/g) ?? [])]));
   const known = new Set(items.map((item) => item.id));
@@ -330,7 +332,7 @@ async function mend(question: string, lines: Line[], problems: Found, items: Pac
     `QUESTION\n${question}`,
     `LINES\n${failing.map((line) => JSON.stringify({ line: line.at, text: writeMarked(line.text), problems: unique(problems.get(line.at)!.map((issue) => issue.ai)) })).join('\n')}`,
     evidenceText({ items: items.filter((item) => wanted.has(item.id)), counterpoints: [] }),
-  ].join('\n\n'), { task: EXPLORE_TASK, instructions: MEND, ...CALL }));
+  ].join('\n\n'), { task: EXPLORE_TASK, route, instructions: MEND, ...CALL }));
   const changed = new Set<string>();
   for (const item of list(answer?.lines)) {
     const line = failing.find((candidate) => candidate.at === String(item?.line ?? '').trim());
@@ -365,7 +367,7 @@ const nothingOn = (question: string): Draft => ({
   open: 'No claim in your research comes close to this question.', search: question.slice(0, 120), gives: {}, names: [], bears: [], next: [], unknown: new Map(),
 });
 
-/** Answers one stop of a trail. body: { trail, stop, web }. What it finds is saved as soon as it can be read. */
+/** Answers one stop of a trail. body: { trail, stop, web, stronger }. What it finds is saved as soon as it can be read. */
 export async function answerStop(_actor: string, body: any, stage: Stage = () => undefined) {
   const trail = loadTrail(body?.trail);
   const stop = stopIn(trail, body?.stop);
@@ -373,6 +375,7 @@ export async function answerStop(_actor: string, body: any, stage: Stage = () =>
   const { path, last, before } = standing(trail, stop);
   const earlier = loadAnswer(trail.id, stop.id);
   const claims = loadClaims();
+  const route = body?.stronger === true ? STRONGER : undefined;
 
   stage(body?.web ? 'Reading the titles of your topics, and searching the web' : 'Reading the titles of your topics');
   const looking = lookWhere(trail, stop, before);
@@ -390,7 +393,7 @@ export async function answerStop(_actor: string, body: any, stage: Stage = () =>
     brings: [...stop.begins, ...behindPassage(last, stop.passage), ...start, ...(last?.items ?? []).flatMap((item) => (item.kind === 'claim' ? [item.claim.ref] : [])).slice(0, 12)],
   }, claims);
   const items: PackItem[] = [...claimItems(read.map((claim) => claim.ref)), ...facts.map((fact, index): PackItem => ({ id: `w${index + 1}`, kind: 'web', picked: true, fact }))];
-  const kept = { trail: trail.id, stop: stop.id, run: randomUUID(), model: routeLabel(effectiveRoute(EXPLORE_TASK)), looked_up: web ? todayUtc() : earlier?.looked_up ?? null, facts, ...(body?.web && !web ? { no_web: true } : {}) };
+  const kept = { trail: trail.id, stop: stop.id, run: randomUUID(), model: routeLabel(route ? routeNow(route) : effectiveRoute(EXPLORE_TASK)), looked_up: web ? todayUtc() : earlier?.looked_up ?? null, facts, ...(body?.web && !web ? { no_web: true } : {}) };
 
   /** Puts the answer where the page can read it, with what the trail shows of it. */
   const keep = (draft: Draft, checked: boolean | null, found: Found, fixed: number) => {
@@ -423,7 +426,7 @@ export async function answerStop(_actor: string, body: any, stage: Stage = () =>
     ...(asked !== question ? [`HIS WORDS\n${asked}`] : []), `QUESTION\n${question}`,
   ].join('\n\n');
   const ask = async (extra = '') => {
-    const raw = await generate(`${request}${extra}`, { task: EXPLORE_TASK, instructions: answerRules(), ...CALL });
+    const raw = await generate(`${request}${extra}`, { task: EXPLORE_TASK, route, instructions: answerRules(), ...CALL });
     try { return readAnswer(parseHermesJson<any>(raw), support.ids, numbers); } catch (error) { if (error instanceof StudioInputError) return null; throw error; }
   };
   const draft = await ask() ?? await ask('\n\nThe last answer could not be read. Give the whole JSON object, with take, and with points, a table or open.');
@@ -452,7 +455,7 @@ export async function answerStop(_actor: string, body: any, stage: Stage = () =>
   let checked = bySource !== null;
   if (problems.size) {
     stage(`Putting ${problems.size === 1 ? 'one line' : `${problems.size} lines`} right`, { saved: true });
-    const changed = await mend(question, lines, problems, items).catch(() => new Set<string>());
+    const changed = await mend(question, lines, problems, items, route).catch(() => new Set<string>());
     draft.unknown.clear();
     lines = linesOf(draft).filter((line) => line.text !== GONE);
     // Only what was written again is looked at again, with the part or row it stands in; the rest stays as it was found.

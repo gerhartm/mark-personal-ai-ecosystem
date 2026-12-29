@@ -470,6 +470,8 @@ export async function answerStop(_actor: string, body: any, stage: Stage = () =>
     if (!second) checked = false;
     for (const [at, issues] of second ?? []) if (changed.has(at)) add(left, at, issues);
     fixed = [...changed].filter((at) => !left.has(at)).length;
+    // The step for the trail has no place for a note: when it still does not hold up, the answer in short tells it.
+    if (left.delete('line')) draft.line = draft.take;
   }
   // Places are counted anew when a line went, so what is in doubt moves with its text.
   const texts = new Map(lines.map((line) => [line.at, line.text]));

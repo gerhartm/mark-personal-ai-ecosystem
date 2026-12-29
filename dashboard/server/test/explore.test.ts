@@ -405,6 +405,14 @@ describe('the check of an answer', () => {
     expect((await answerOf(second.trail, second.stop)).table.groups[0].name).toBe('On the way out');
   });
 
+  it('tells a step of the trail with the answer in short when the step does not hold up', async () => {
+    answers.answer = [FIGHT({ line: 'The fight costs $6 billion.' })];
+    answers.mend = [{ lines: [{ line: 'line', text: 'The fight costs $7 billion.' }] }];
+    const { trail, stop } = await fight();
+    expect(await answerOf(trail, stop)).toMatchObject({ line: FIGHT().take, doubts: [], fixed: 0 });
+    expect((await stopsOf(trail))[0].line).toBe(FIGHT().take);
+  });
+
   it('says what is wrong with a line while it is still being compared', async () => {
     let release = () => undefined as void;
     hold.compare = new Promise((done) => { release = done; });

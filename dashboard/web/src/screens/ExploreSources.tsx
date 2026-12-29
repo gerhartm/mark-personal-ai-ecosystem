@@ -121,7 +121,7 @@ function Claims({ river, trail, stop }: { river: River; trail: string; stop: str
       <div className="explore-rows" role="group" aria-label="Claims over time">
         <div className="explore-river-row is-scale" aria-hidden="true"><div /><div className="explore-track">{ticks.map((tick) => <span key={tick.at} className="explore-mono" style={{ left: share(tick.at) }}>{tick.label}</span>)}</div></div>
         {river.rows.map((row, index) => (
-          <div key={row.name} className="explore-river-row">
+          <div key={index} className="explore-river-row">
             <div><h2>{row.name}</h2><p>{[row.note, plural(row.claims.length, 'claim')].filter(Boolean).join(' · ')}</p></div>
             <div className="explore-track" ref={index ? undefined : track} style={{ height: height(index) }}>
               {ticks.map((tick) => <i key={tick.at} aria-hidden="true" style={{ left: share(tick.at) }} />)}
@@ -169,9 +169,9 @@ function Around({ river, trail, stop, web }: { river: River; trail: string; stop
       {river.changed ? <section><h2 className="explore-h2">What changed</h2><p>{river.changed}</p></section> : null}
       {river.apart.length ? (
         <section className="is-wide"><h2 className="explore-h2">Where they disagree</h2>
-          {river.apart.map((item) => (
-            <div key={item.q} className="explore-apart"><h3>{item.q}</h3><div>{item.sides.map((side) => (
-              <div key={side.say}><p className="explore-label">{side.say}</p>{side.lines.map((line) => <p key={line.text}>{line.text} <Link className="explore-mono explore-link" to={`/sources/${encodeURIComponent(line.claim.source_id)}`} title={line.claim.text}>{line.claim.source}{line.claim.said ? `, ${formatDate(line.claim.said)}` : ''}</Link></p>)}</div>
+          {river.apart.map((item, index) => (
+            <div key={index} className="explore-apart"><h3>{item.q}</h3><div>{item.sides.map((side, at) => (
+              <div key={at}><p className="explore-label">{side.say}</p>{side.lines.map((line, place) => <p key={place}>{line.text} <Link className="explore-mono explore-link" to={`/sources/${encodeURIComponent(line.claim.source_id)}`} title={line.claim.text}>{line.claim.source}{line.claim.said ? `, ${formatDate(line.claim.said)}` : ''}</Link></p>)}</div>
             ))}</div></div>
           ))}</section>
       ) : null}

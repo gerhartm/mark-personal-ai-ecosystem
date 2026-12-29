@@ -220,7 +220,7 @@ function Answer({ answer, marks }: { answer: StopAnswer; marks: Map<string, stri
     <div className="explore-answer" data-testid="explore-answer">
       {table ? (
         <div className="explore-table" data-columns={table.columns.length}>
-          <div className="explore-table-head" aria-hidden="true"><p className="explore-label" />{table.columns.map((column) => <p key={column} className="explore-label">{column}</p>)}</div>
+          <div className="explore-table-head" aria-hidden="true"><p className="explore-label" />{table.columns.map((column, cell) => <p key={cell} className="explore-label">{column}</p>)}</div>
           {table.groups.map((group, index) => (
             <section key={index}>
               <div className="explore-group">{group.mark ? <span className={`explore-state${group.tone ? ` is-${group.tone}` : ''}`}>{group.mark}</span> : null}<h2>{group.name}</h2></div>
@@ -228,7 +228,7 @@ function Answer({ answer, marks }: { answer: StopAnswer; marks: Map<string, stri
               {group.rows.map((row, at) => (
                 <div key={at} className="explore-table-row">
                   <div><b>{row.name}</b>{row.who ? <span className="explore-who">{row.who}</span> : null}<Doubt answer={answer} at={`g${index}.${at}`} /><Doubt answer={answer} at={`g${index}.${at}.who`} /></div>
-                  {table.columns.map((column, cell) => <div key={column}><span className="explore-label explore-cap">{column}</span>{row.cells[cell] ? line(row.cells[cell]!, `g${index}.${at}.${cell}`, false) : <p className="explore-none">Not in your sources</p>}</div>)}
+                  {table.columns.map((column, cell) => <div key={cell}><span className="explore-label explore-cap">{column}</span>{row.cells[cell] ? line(row.cells[cell]!, `g${index}.${at}.${cell}`, false) : <p className="explore-none">Not in your sources</p>}</div>)}
                   {shown?.at.startsWith(`g${index}.${at}.`) ? <Below answer={answer} shown={shown} /> : null}
                 </div>
               ))}

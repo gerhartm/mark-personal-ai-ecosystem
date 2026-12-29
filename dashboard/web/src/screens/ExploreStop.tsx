@@ -388,7 +388,7 @@ function WhereFrom({ trail, here, answer, from }: { trail: Trail; here: TrailSto
   const cited = sources.reduce((sum, source) => sum + source.claims.length, 0);
   // Claims can be gone from the research since; what the answer cites is kept with it.
   const counts = { ...answer.counts, claims: Math.max(answer.counts.claims, cited), sources: Math.max(answer.counts.sources, sources.length) };
-  const says = counts.claims ? `${plural(counts.claims, 'claim')} from ${plural(counts.sources, 'source')} bear on this${counts.since && counts.claims > 6 ? `, going back to ${formatDate(counts.since.slice(0, 7))}` : ''}.${counts.claims > cited && cited ? ' The answer leans on these.' : ''}` : 'Nothing in your sources.';
+  const says = counts.claims ? `${plural(counts.claims, 'claim')} from ${plural(counts.sources, 'source')} ${counts.claims === 1 ? 'bears' : 'bear'} on this${counts.since && counts.claims > 6 ? `, going back to ${formatDate(counts.since.slice(0, 7))}` : ''}.${counts.claims > cited && cited ? ' The answer leans on these.' : ''}` : 'Nothing in your sources.';
   return (
     <aside aria-label="Where this comes from" className={`explore-from${open ? ' is-open' : ''}`} data-testid="explore-from-sources">
       <button type="button" className="explore-fold" aria-expanded={open} onClick={() => setOpen(!open)}><span>{says}</span><span className="explore-mono">{open ? 'Hide' : 'Show'}</span></button>

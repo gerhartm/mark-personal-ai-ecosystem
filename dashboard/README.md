@@ -7,13 +7,16 @@ login, signed sessions, and Cloudflare Turnstile verification. Anyone can also
 come in as a guest and read a public part of it for 24 hours (see "Public guest
 access"). It does not modify Hermes, OpenViking, or the legacy platform.
 
-The visible interface preserves Mark's approved Lovable design. Its five
+The visible interface preserves Mark's approved Lovable design. Its six
 primary screens are:
 
 - **Topics:** the evidence-first home view. Individual claims are grouped into
   topics inside 13 fixed research categories; each topic has a specific title
   and a one-line context. Venture adds a funding-rounds table built only from
   names and amounts written in the stored claims.
+- **Explore:** a question answered from everything the research has on it, the
+  questions that lead on from there, and a trail that shows how he got where he
+  is and what is still open (see "Explore").
 - **Timeline:** what happened and when, in the uniform category and date view
   Mark designed: each event on the date its sources give (see "Timeline
   events").
@@ -198,7 +201,7 @@ Fastify backend  ->  crypto-intelligence.db   (one database, one FTS index)
    |
    +-> Hermes central brain -> configured model provider
    |
-   +-> OpenAI Responses API   (the jobs in AI connection: claims, topics, analysis, bots, Ask)
+   +-> OpenAI Responses API   (the jobs in AI connection: claims, topics, analysis, Timeline, bots, Ask, Explore, Prep)
    |
    +-> OpenViking native resource API -> unified semantic memory
 ```
@@ -622,7 +625,7 @@ the search. The list sorts by Recently added (the default), Most claims, Most
 sources, Highest rated or A to Z. On screens 1280 pixels wide or more, a click
 selects a topic instead of opening it: the preview shows its argument, three
 claims to know (the first claim each of the first key points rests on),
-connected topics and what to watch, with Open topic, Prep from this and
+connected topics and what to watch, with Open topic, Explore, Prep from this and
 Bookmark. There, j and k (or the arrow keys) move through the list, Enter opens
 the topic and b bookmarks it. Narrower screens open the topic from the list.
 Links that carry `category`, `show`, `sort`, `topic` or `unfiled` keep working;
@@ -633,8 +636,8 @@ yet are listed under the topics, as before.
 A **topic page** starts with its place among its section's topics (newest
 additions first, as Browse lists them) and a link to the next, then the title,
 the context line, the counts with the dates of the newest claim and of the
-analysis, the reading marks, Prep from this topic (Prep opens with the title as
-its question) and Ask. The analysis leads with the argument and shows four key points, the rest a click away; what is
+analysis, the reading marks, Explore this topic (see "Explore"), Prep from this
+topic (Prep opens with the title as its question) and Ask. The analysis leads with the argument and shows four key points, the rest a click away; what is
 contested, what to watch and the connected topics sit side by side. Evidence is
 grouped by source: a topic with 12 claims or fewer opens every source, a longer
 one opens only the first, and a numbered mark in the analysis opens the source of
@@ -706,8 +709,8 @@ start without one.
   others instead: `said`, when the claim's source came out, and `about`, a date
   the claim's own passage spells out, as precisely as it does. Either is null
   when it is not known, with the instruction never to guess it. This covers
-  analysis pages, topic titles, duplicate topics, Prep, Ask, the bots and Saved
-  work. Analysis pages, Prep, Ask and the bots are also told today's date, and to
+  analysis pages, topic titles, duplicate topics, Explore, Prep, Ask, the bots and Saved
+  work. Analysis pages, Explore, Prep, Ask and the bots are also told today's date, and to
   say when something older than about three months was said.
 - **Topic pages** show when each source came out and when each claim was said;
   the 30 and 90 day filters go by it.
@@ -936,8 +939,10 @@ by a restart is marked failed at startup, with its pages kept.
 
 ### Asking from a topic page
 
-Highlighting text anywhere on a topic page (the analysis or a claim) shows an
-**Ask about this** button just below the highlight. It opens a side panel (a
+Highlighting text anywhere on a topic page (the analysis or a claim) shows two
+buttons just below the highlight: **Ask about this**, and since 29 December 2026
+**Explore it**, which starts a trail from those words (see "Explore"). Ask opens
+a side panel (a
 bottom sheet on narrow screens) with the passage quoted, three one-tap
 questions and a question box; Enter sends, Shift+Enter starts a new line,
 Escape closes the panel and returns focus to the page. **Ask about this topic**
@@ -1071,6 +1076,95 @@ post, under the columns, collects what Mark picks: select any words in either
 version and press "Add to your post", or Add a whole tweet or post. It can be
 edited, copies as plain text, and is kept in that browser for each bot, never
 on the server. Calls on both models count toward the bots' usage in the panel.
+
+### Explore
+
+Explore (29 December 2026, asked for by Mark and built from the pages he approved
+that day) is for going deep on a question: an answer from everything the research
+has on it, questions to go on with, his own follow-ups, and a way back from every
+rabbit hole.
+
+**A trail** is a tree of stops. Each stop is one question, visited once it has an
+answer and open while it is only a way one could still go. A question is on its
+trail before an AI has read it, so nothing typed is lost when an answer fails; the
+stop then says why and offers to try again. A trail can start from a question typed
+on the start page, from a topic, a source or a Timeline event (each has an Explore
+button), from words highlighted on a topic page, or from a question the site
+suggests. The address holds the stop (`/explore/<trail>?stop=s3`), so the browser's
+back button goes back along the trail too.
+
+**An answer** takes three steps, each in the background, and shows after the second:
+
+1. `crypto_prep_research` reads the titles of all topics and picks up to 14, with up
+   to 12 names or phrases to look for. It also writes a typed question so that it can
+   be read without the trail ("does she still have power" becomes a question about
+   the person); a name or figure that is neither on the trail nor in the research is
+   refused, and his own words stay then. The first question also gives the trail its
+   name.
+2. `crypto_explore` reads up to 175 claims: those the question brings along (the ones
+   a proposed question was built on, those behind highlighted words, those of the
+   topic, source or event it starts from, and those the last answer cites), then up to
+   ten of each topic picked, then the closest matches by word. Sources are listed once
+   and claims by number, which keeps the request small. It gives a sentence that
+   answers the question, either parts with a heading and cited lines or, for a question
+   about several people, companies or choices, a table sorted by what decides it, what
+   the sources do not say, three to five questions to go on with and the claims each
+   would start from, and every claim that bears on the question.
+3. Each line is compared with its source, first by the site (every figure, name, date,
+   quote and citation), then by a second request as in Prep. Only lines that fail are
+   written again, once. What still does not hold up stays with a note beside it. Who
+   someone is, a proposed question or a note on a source that the evidence does not have
+   is left out.
+
+Beside the answer stand the trail, with every stop's answer in short, and where the
+answer comes from; above it how one got there; below it the questions to go on with,
+the topics it touches, and names with the number of claims that mention them, both
+counted by the site. A number in the answer shows its claim right there. When
+nothing is left to open, the page leads back to the nearest stop with an open
+question. Highlighting words in an answer asks about just those. A question he does
+not want can be put aside. An answer can be asked for again, also from
+`gpt-6.2-astra`.
+
+**From the web** only on his click or tick: up to twelve facts, each with a page the
+search returned. They are marked "web" in the answer, listed under "Not in your
+research", kept with the stop, and offered to the questions that follow from it. The
+search gets the question and the short answers on the way to it, not the claims.
+
+**How all sources feed a question** is a view of its own, made on his click: every
+claim that bears on the question as a dot on a time line, in three to six rows by what
+it is about, with up to five Timeline events, what changed in what people say, where
+they disagree and what is missing. It reads more than the answer did (everything in the
+topics the answer touches, up to 220 claims), and the answer counts those claims from
+then on. It belongs to one answer: asking again removes it.
+
+**The whole trail** shows every stop on a map and tells the story so far, one line from
+each. The lines he leaves ticked go into Prep with the claims and outside facts behind
+them (`/prep?trail=...`): the claims are there without being looked for again, two of
+each stop are ticked, and the writer is told the steps in their order, which talking
+points and the outline of a blog post follow. The piece links back to its trail. A
+trail can be renamed and deleted.
+
+**Suggested questions** are written from the titles of the 130 strongest topics, half of
+them the largest and half the newest, when he asks for them, and kept as
+`explore.ideas`. How many claims and sources stand behind each is counted anew on every
+visit. Before the first time, the strongest topics stand there instead.
+
+How answers are written is the page instruction "Explore" in Control center. Nothing is
+asked of an AI without a click that says what it costs; the amounts on the page are
+estimates from the size of the requests (about 15 cents for an answer).
+
+Trails need no table: each is a row in `generation_meta` (`explore.trail.<id>`), and
+each answer another (`explore.stop.<trail>.<stop>`), with the claims it cites as they
+were. The code is in `explore-trail.ts` (trails and stops), `explore-answer.ts`,
+`explore-sources.ts`, `explore-ideas.ts`, `explore-write.ts` (into Prep) and
+`explore-jobs.ts`; the job runner it shares with Prep is `page-jobs.ts` (four at once,
+twenty started a minute, kept in memory for two hours). The routes are `GET
+/api/explore`, `POST /api/explore/trails`, `GET`, `PATCH` and `DELETE
+/api/explore/trails/:id`, `POST /api/explore/trails/:id/stops`, `GET
+/api/explore/trails/:id/stops/:stop` and `.../sources`, `GET
+/api/explore/trails/:id/prep`, `POST /api/explore/jobs` and `GET
+/api/explore/jobs/:id`. None of them is open to guests, whose menu does not show
+Explore.
 
 ### Prep
 
@@ -1235,7 +1329,7 @@ tone from row to row (`BATCH`). One that fails stays as an idea with the reason,
 so it can be written from there, also after a restart.
 
 A draft takes longer than a page can wait for one answer, so every request is a
-job in the background (`prep-jobs.ts`; four at once, twenty started a minute, kept
+job in the background (`prep-jobs.ts` on the runner in `page-jobs.ts`; four at once, twenty started a minute, kept
 in memory for two hours): `POST /api/prep/jobs` with a `kind` (`connections`,
 `outside`, `write`, `change`, `another`, `convert`, `outline`, `sections`, `idea` or
 `batch`), then `GET /api/prep/jobs/:id`. A job that is running when the site restarts has to be
@@ -1257,7 +1351,7 @@ December 2026 (approved by Mark) claim extraction can too, so the model that
 reads every new source can be chosen and compared before a large batch of
 sources is processed. Since 18 December 2026 Mark has asked for as much as
 possible to move to OpenAI directly, starting with the Haseeb and Tarun bots
-and Ask, and since 26 December 2026 Prep:
+and Ask, since 26 December 2026 Prep, and since 29 December 2026 Explore:
 
 | Job | Task | Covers |
 |---|---|---|
@@ -1268,8 +1362,9 @@ and Ask, and since 26 December 2026 Prep:
 | Dates from the web | `crypto_dates` | a web search for the day of one event |
 | Haseeb and Tarun bots | `crypto_creators` | each draft, and its one correction if the checks fail |
 | Ask | `crypto_ask` | each answer on a topic page |
+| Explore | `crypto_explore` | each answer on a trail with the questions that lead on from it, and the lines of it that did not hold up, written again |
 | Prep | `crypto_prep` | each answer with its posts, set of talking points, blog outline or request for sections, each change, and one correction if the checks fail |
-| Prep research | `crypto_prep_research` | two requests to find the claims for a question, a web search when Mark asks for one, comparing each text with its sources, a second look at what that found, and cutting a post that is too long |
+| Explore and Prep research | `crypto_prep_research` | finding the topics and claims for a question, a web search when Mark asks for one, comparing each text with its sources, a second look at what that found, cutting a post that is too long, sorting all sources on a question over time, and questions to start a trail from |
 
 Each job has a route (OpenAI direct or Hermes), a model (`gpt-6.2-astra`,
 `gpt-6-astra`, `gpt-6.2-sol`, `gpt-5.6-sol` or `gpt-6.1-terra`; the three newer
@@ -1288,9 +1383,11 @@ Timeline events default to OpenAI direct with `gpt-6.2-sol` at high reasoning
 model at medium reasoning, and only work on OpenAI direct: Hermes cannot be chosen
 for them, and without a key they are not looked up.
 Prep writes with `gpt-6.2-astra` at medium reasoning and finds its claims with
-`gpt-6.2-sol` at medium reasoning. Prep research also searches the web, so Hermes
-cannot be chosen for it; without a key it finds claims through Hermes and offers no
-web search.
+`gpt-6.2-sol` at medium reasoning. Explore answers with `gpt-6.2-sol` at medium
+reasoning as well, and with `gpt-6.2-astra` for an answer Mark asks for again from
+the stronger model, whatever the job's own model is. Explore and Prep research also
+searches the web, so Hermes cannot be chosen for it; without a key it finds claims
+through Hermes and offers no web search.
 Claim extraction defaults to Hermes, as before the panel had it: Hermes runs it
 on its main model, `gpt-5.6-sol` at high reasoning. A change
 applies from the next call, so a source that is part-way through when the route
@@ -1304,19 +1401,19 @@ with `background: true` and `store: true` (so a long answer can still be read
 when it finishes), the answer is requested as a JSON object (OpenAI's JSON mode
 needs the word "JSON" in the input itself, not just the instructions, so an
 input that does not say it ends with a line asking for the JSON answer), and the site checks
-every four seconds (every second for Ask and Prep, where a person is waiting;
+every four seconds (every second for Ask, Explore and Prep, where a person is waiting;
 after a failed check, every four again) until it is done, then deletes the stored copy. There is no
 60-second window and no output-token cap. The site cancels a request that is
 still queued after 5 minutes, or unfinished after 15 minutes (claim extraction and Timeline events),
 25 minutes (Topics), 30 minutes (analysis pages), 8 minutes (Prep), 5 minutes
-(bots), 4 minutes (Prep research) or 3 minutes (Ask); brief network errors while
+(bots and Explore), 4 minutes (Explore and Prep research) or 3 minutes (Ask); brief network errors while
 checking are tolerated. Failures are reported in the fixed wording above. A part
 of a source that fails is retried by the source processor as before, through the
 same route.
 
-A request for a date from the web, or for facts from outside on the Prep page, is
-different: it carries OpenAI's `web_search` tool (at most eight searches or page
-views for a date, six for Prep), asks for the list of pages it saw
+A request for a date from the web, or for facts from outside on the Explore or
+Prep page, is different: it carries OpenAI's `web_search` tool (at most eight
+searches or page views for a date or for Explore, six for Prep), asks for the list of pages it saw
 (`include: ["web_search_call.action.sources"]`), and is waited for, up to four
 minutes, with `store: false`. Its answer cannot be asked for in JSON mode, so the
 site reads the JSON out of the text. Background mode is not used, because answers

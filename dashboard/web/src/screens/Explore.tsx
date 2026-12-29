@@ -10,10 +10,12 @@ import './explore.css';
 export const EXPLORE_JOBS = '/explore/jobs';
 export const messageOf = (error: unknown) => (error instanceof Error ? error.message : 'That did not work. Try again.');
 const FEW = 4;
+const CARDS = 6;
 
 /** Where Explore begins: a question of his own, one his sources have a lot on, or a trail he left. */
 export function Explore() {
   const start = useQuery<ExploreStart>('/explore');
+  const [all, setAll] = useState(false);
   useEffect(() => { announceTrail(null); }, []);
   if (start.error && !start.data) return <ErrorState error={start.error} retry={start.refetch} />;
   if (!start.data) return <LoadingRows rows={5} />;
@@ -26,7 +28,7 @@ export function Explore() {
         <section className="explore-block" data-testid="explore-trails">
           <h2 className="explore-h2">Pick up where you left off</h2>
           <div className="explore-cards">
-            {trails.map((trail) => (
+            {(all ? trails : trails.slice(0, CARDS)).map((trail) => (
               <article key={trail.id} className="explore-box explore-card">
                 <div className="explore-row"><h3>{trail.name}</h3><span className="explore-mono">{whenOf(trail.updated_at)}</span></div>
                 <p className="explore-serif">{trail.question}</p>
@@ -39,6 +41,7 @@ export function Explore() {
               </article>
             ))}
           </div>
+          {trails.length > CARDS && !all ? <div className="explore-actions"><button type="button" className="explore-button is-plain" onClick={() => setAll(true)}>Show all {trails.length} trails</button></div> : null}
         </section>
       ) : null}
       <p className="explore-foot">You can start from anywhere else too. Every topic, source and Timeline event has an <b>Explore</b> button, and on a topic page you can highlight any sentence to start from just that.</p>

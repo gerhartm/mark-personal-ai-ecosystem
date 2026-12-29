@@ -98,6 +98,49 @@ Review the evidence shown with the answer. If the interface says
 the intelligence plane is unavailable, treat the displayed corpus matches as
 search results, not as a completed answer.
 
+### Explore
+
+For when you want to understand something, not write about it yet.
+
+1. Type a question the way you'd ask a person, however long. Or start from
+   somewhere else: every topic, source and Timeline event has an **Explore** button,
+   and on a topic page you can highlight any sentence and press **Explore it**. The
+   start page also suggests questions your sources have a lot on.
+2. Read the answer. It takes about a minute and about 15 cents. One green sentence
+   answers the question. Below it stands what that rests on, or a table when you
+   asked about several people or companies. Press a number to see the claim behind
+   it. The box on the right lists the sources and what each one gave.
+3. Go on. **Where you can go from here** has three to five questions that follow.
+   Click one and it is answered from your sources too. Or ask your own below, or
+   highlight a sentence in the answer and ask about just that. The × takes a question
+   you don't care about off the list.
+
+**You can't get lost.** Your trail is on the left: green dots are questions you
+visited, empty ones are still open. "How you got here" says in one line each what you
+learned on the way. When a path ends, the page offers to take you back to the last
+place with an open question. Your browser's back button works too. Everything is
+kept, so you can close the page and pick it up another day under "Pick up where you
+left off".
+
+- **When your sources don't have it**, the answer says so. "Look it up on the web"
+  searches for it (about 15 cents). What comes from there is marked "web", because it
+  is not in your research. You can add the page as a source.
+- **See how all your sources feed this** puts every claim on the question on a time
+  line, sorted by what it is about (about 10 cents, the first time). Below it stands
+  what changed over time, who disagrees with whom, and what nobody says.
+- **See the whole trail** shows every question on one map, and the story so far in one
+  line each. Rename or delete the trail there.
+- **Write from this trail** takes the lines you leave ticked into Prep, with their
+  sources: as an X post, a thread, a LinkedIn post, talking points or a blog post. The
+  claims are ticked already, so nothing has to be looked for again.
+- Not happy with an answer? **Answer again with Astra** uses the stronger model (about
+  35 cents).
+- Every line is compared with its source, and one that didn't hold up is written
+  again. When a line still doesn't match, a red note stands below it. Read the claim
+  behind a number before you repeat something important.
+
+How answers are written is in Control center under Explore.
+
 ### Timeline
 
 Use Timeline to see what happened and when. Pick a year, then read down the
@@ -238,7 +281,7 @@ chat message.
 2. Forward or Capture important new sources.
 3. Ask Satoshi what changed and why it matters.
 4. Save durable conclusions, not casual chat.
-5. Use Prep when you need a post or talking points.
+5. Go deep on a question in Explore. Use Prep when you need a post or talking points.
 6. Review citations before publishing or presenting.
 
 ## 6. Troubleshooting

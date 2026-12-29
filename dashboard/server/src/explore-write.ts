@@ -7,6 +7,7 @@ import { ExploreError } from './explore-settings.js';
 import { inSight, loadAnswer, loadTrail, type Stop, type StopAnswer, type Trail } from './explore-trail.js';
 import type { Connection, OutsideFact } from './prep-evidence.js';
 import { connectionsFrom, coverageFrom } from './prep-piece.js';
+import { PREP_LIMITS } from './prep-settings.js';
 
 const MOST = { claims: 32, perStop: 2, facts: 8 };
 const lowerFirst = (text: string) => (/^\p{Lu}{2}/u.test(text) ? text : text.charAt(0).toLowerCase() + text.slice(1));
@@ -46,7 +47,7 @@ export function forPrep(id: unknown, stops: unknown) {
   const connections: Connection[] = connectionsFrom([...claims.values()].slice(0, MOST.claims));
   const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
   return {
-    question: visited[0].question, trail: { id: trail.id, name: trail.name, story: visited.map((stop) => stop.line ?? stop.take ?? stop.question) },
+    question: visited[0].question, trail: { id: trail.id, name: trail.name, story: visited.slice(0, PREP_LIMITS.story).map((stop) => stop.line ?? stop.take ?? stop.question) },
     connections, outside: [...facts.values()].slice(0, MOST.facts),
     coverage: coverageFrom({ text: `From your trail "${trail.name}": ${plural(visited.length, 'stop')}, with the ${plural(connections.length, 'claim')} and ${plural(Math.min(facts.size, MOST.facts), 'fact')} from the web that their answers rest on.`.replace(' and 0 facts from the web', '') }),
   };

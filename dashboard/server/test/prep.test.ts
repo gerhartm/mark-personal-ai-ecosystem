@@ -1793,7 +1793,8 @@ describe('the plan', () => {
     const plain = plan.keepIdea('mark', { settings: { ...choices, tones: ['wry'] }, connections: picked, outside });
     await plan.writeBatch('mark', { rows: [{ idea: plain.id }] }, () => undefined);
     const alone = writing.loadPiece(plan.planEntries().find((entry) => entry.id === plain.id)!.piece!);
-    expect([alone.format, alone.settings.tones, plan.planEntries().find((entry) => entry.id === plain.id)!.day]).toEqual(['x', ['wry'], null]);
+    // One post for its day, like the others of a batch.
+    expect([alone.format, alone.settings.tones, alone.drafts.length, plan.planEntries().find((entry) => entry.id === plain.id)!.day]).toEqual(['x', ['wry'], 1, null]);
     await expect(plan.writeBatch('mark', { rows: [{ idea: plain.id }] }, () => undefined)).rejects.toMatchObject({ code: 'nothing_to_write' });
     // It keeps both of its tones, or none, until it is given another one.
     const tonesOf = async (tones: string[], tone?: string) => {

@@ -80,7 +80,7 @@ export const lengthOf = (format: Format, text: string) => (format === 'linkedin'
 
 /** One stretch of a text that looks the same throughout, and the citations that stand after it. */
 export type Stretch = { text: string; tone: Tone | null; bold: boolean; cites: string[] };
-/** A text cut where a mark starts or ends, where the opener ends and where a citation stands. */
+/** A text cut where a mark starts or ends, where the first line ends and where a citation stands. */
 export function stretches(marked: Marked, bold = 0): Stretch[] {
   const { text, cites, marks } = marked;
   const cuts = [...new Set([0, bold, text.length, ...marks.flatMap((mark) => [mark.start, mark.end]), ...cites.map((cite) => cite.at)])]

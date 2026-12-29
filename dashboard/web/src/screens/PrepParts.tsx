@@ -53,7 +53,7 @@ function Cites({ ids, cited }: { ids: string[]; cited: Cited[] }) {
   })}</>;
 }
 
-/** A text with its opener in bold, its tones marked and its citations in place. */
+/** A text with its first line in bold, its tones marked and its citations in place. */
 export function MarkedText({ marked, cited, bold = 0, marks = true }: { marked: Marked; cited: Cited[]; bold?: number; marks?: boolean }) {
   return <>{stretches(marked, bold).map((part, index) => (
     <span key={index}>

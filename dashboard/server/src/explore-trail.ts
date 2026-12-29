@@ -115,13 +115,12 @@ export type StopAnswer = {
 
 const TRAIL = 'explore.trail.';
 const STOP = 'explore.stop.';
-const ID = /^[a-z0-9_]{1,24}$/;
 const now = () => new Date().toISOString();
 const flat = (text: string) => text.toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const line = (value: unknown, limit: number) => String(value ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim().slice(0, limit);
 
 export function loadTrail(id: unknown): Trail {
-  const trail = typeof id === 'string' && ID.test(id) ? readJson<Trail>(`${TRAIL}${id}`) : null;
+  const trail = readJson<Trail>(`${TRAIL}${id}`);
   if (!trail) throw new ExploreError('not_found', 'That trail is not there any more.', 404);
   return trail;
 }

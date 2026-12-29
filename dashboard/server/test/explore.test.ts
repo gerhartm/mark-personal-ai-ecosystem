@@ -271,12 +271,22 @@ describe('a first question', () => {
   });
 
   it('keeps his own words when the new wording brings in something of its own', async () => {
-    answers.look = [{ ...LOOK, question: 'Who is behind the Harbor Act, and what does Priya Nadar want?', trail: 'What Nadar wants' }];
-    const { trail } = await started();
-    const view = (await owner('GET', `/api/explore/trails/${trail}`)).json().trail;
-    expect(view.stops[0]).toMatchObject({ question: WHO, asked: null });
-    // Without a usable name it goes by the first words of the question.
-    expect(view.name).toBe('who is behind the harbor act, do they …');
+    for (const [question, name] of [['Who is behind the Harbor Act, and what does Priya Nadar want?', 'What Nadar wants'], ['Who is behind the Harbor Act and its 75 rules?', 'The 75 rules']]) {
+      answers.look = [{ ...LOOK, question, trail: name }];
+      const { trail } = await started();
+      const view = (await owner('GET', `/api/explore/trails/${trail}`)).json().trail;
+      expect(view.stops[0]).toMatchObject({ question: WHO, asked: null });
+      // Without a usable name it goes by the first words of the question.
+      expect(view.name).toBe('who is behind the harbor act, do they …');
+    }
+  });
+
+  it('looks only in topics there are, and says when it does not know the day of a source', async () => {
+    answers.look = [{ question: 'Is that likely?', topics: [99, 0, -1, 1.5, 'x', 3], words: [] }];
+    const { job } = await started({ question: 'is that likely' });
+    expect(job.status).toBe('done');
+    expect(part(sent('answer')[0], 'SOURCES')).toBe('S1 day unknown Notes on deposits');
+    expect(part(sent('answer')[0], 'CLAIMS')).toBe(`c1 S1: ${CLAIMS[9][3]}`);
   });
 
   it('may put a name right that the research has, and leaves the wording alone once there is an answer', async () => {
@@ -380,6 +390,33 @@ describe('the check of an answer', () => {
     expect(answer).toMatchObject({ fixed: 0, checked: true, doubts: [{ at: 'p0.1', text: 'This line gives the figure 700, which the sources it cites do not have. Check it before you use it.' }] });
   });
 
+  it('checks the headings, the groups and the line for the trail like everything else', async () => {
+    answers.answer = [FIGHT({ line: 'The fight costs $6 billion.', points: [{ head: 'Banks want $700 billion', lines: ['They asked for a ban on interest for holders, Marlow Dean says.[c2]'] }] })];
+    answers.mend = [{ lines: [{ line: 'p0', text: 'Banks want a ban' }, { line: 'line', text: null }] }];
+    const { trail, stop } = await fight();
+    expect(part(sent('mend')[0], 'LINES')!.split('\n').map((line) => JSON.parse(line).line)).toEqual(['line', 'p0']);
+    // A story line nothing is left of is told by the answer in short.
+    expect(await answerOf(trail, stop)).toMatchObject({ parts: [{ head: 'Banks want a ban' }], line: FIGHT().take, fixed: 2 });
+    requests.length = 0;
+    answers.look = [LOOK];
+    answers.answer = [PEOPLE({ table: { ...PEOPLE().table, groups: [{ ...PEOPLE().table.groups[0], name: 'The 40 senators on their way out' }] } })];
+    answers.mend = [{ lines: [{ line: 'g0', text: 'On the way out' }] }];
+    const second = await started();
+    expect((await answerOf(second.trail, second.stop)).table.groups[0].name).toBe('On the way out');
+  });
+
+  it('says what is wrong with a line while it is still being compared', async () => {
+    let release = () => undefined as void;
+    hold.compare = new Promise((done) => { release = done; });
+    answers.look = [INTEREST];
+    answers.answer = [FIGHT({ take: 'Banks fear for $700 billion.' })];
+    const { trail, stop, job } = (await owner('POST', '/api/explore/trails', { question: 'why do they fight over interest' })).json();
+    await vi.waitFor(async () => { if (!(await owner('GET', `/api/explore/jobs/${job.id}`)).json().early) throw new Error('not yet'); });
+    expect(await answerOf(trail.id, stop)).toMatchObject({ checked: null, doubts: [{ at: 'take', text: 'This line gives the figure 700, which the sources it cites do not have. Check it before you use it.' }] });
+    release();
+    await finished(job.id);
+  });
+
   it('moves a doubt along when a line before it went', async () => {
     answers.answer = [FIGHT({ points: [{ head: 'The banks wanted it banned', lines: ['Banks have 9 lobbyists.', 'It would cost them $700 billion.[c2]'] }] })];
     answers.mend = [{ lines: [{ line: 'p0.0', text: null }] }];
@@ -410,12 +447,13 @@ describe('the check of an answer', () => {
 
   it('shows the second model a row with its columns, and mends a cell, a name and who that is', async () => {
     answers.answer = [PEOPLE({ table: { columns: ['Power', 'Position'], groups: [{ name: 'On the way out', mark: 'less power', tone: 'down', rows: [
-      { name: 'Ines Calder', who: 'Senator who wrote it', cells: ['She leaves the Senate in March 2029.[c1]', 'For it.[c3]'] }, { name: 'Rell Nadarov', who: 'Knows Priya Nadar', cells: ['Treasury official.[c4]', null] },
+      { name: 'Ines Calder', who: 'Senator who wrote it', cells: ['She leaves the Senate in March 2029.[c1]', 'For it.[c3]'] }, { name: 'Rell Nadarov', who: 'Knows Priya Nadar', cells: ['Treasury official.[c4]', null] }, { name: 'Ada Renner', who: '', cells: [null, null] },
     ] }] } })];
     answers.mend = [{ lines: [{ line: 'g0.0.0', text: 'She leaves the Senate in January 2027.[c1]' }, { line: 'g0.1', text: 'Tomas Rell' }] }];
     const { trail, stop } = await started();
     const texts = sent('compare')[0].input;
-    expect(texts).toContain('Group 1:\nOn the way out (less power): Ines Calder, Rell Nadarov');
+    expect(texts).toContain('Group 1:\nOn the way out (less power): Ines Calder, Rell Nadarov\n');
+    expect(texts).not.toContain('Ada Renner');
     expect(texts).toContain('Row 1.1:\nInes Calder\nWho that is: Senator who wrote it\nPower: She leaves the Senate in March 2029.[c1]\nPosition: For it.[c3]');
     const [group] = (await answerOf(trail, stop)).table.groups;
     expect(group.rows[0].cells[0].text).toBe('She leaves the Senate in January 2027.');
@@ -426,15 +464,36 @@ describe('the check of an answer', () => {
 
   it('leaves out what it cannot mend: a way on, a name, a source\'s part and a state that the evidence does not have', async () => {
     answers.answer = [PEOPLE({
-      next: [{ question: 'What does Priya Nadar want?', claims: [] }, { question: 'Tell me more', claims: [] }, { question: ASKED, claims: [] }, { question: 'Who keeps the interest on a payment coin today?', claims: ['c9', 'c1', 'w1'] }],
+      next: [{ question: 'What does Priya Nadar want?', claims: [] }, { question: 'And then?', claims: [] }, { question: 'Tell me more about the Harbor Act', claims: [] }, { question: ASKED, claims: [] }, { question: 'Who keeps the interest on a payment coin today?', claims: ['c9', 'c1', 'w1'] }],
       gives: { S1: 'What Priya Nadar said', S2: 'How the vote went', S9: 'Nothing' }, names: ['Priya Nadar', 'Harbor Act'], open: 'Nothing on what Priya Nadar wants.',
       table: { ...PEOPLE().table, groups: [{ ...PEOPLE().table.groups[0], mark: '51 votes', tone: 'sideways' }] },
     })];
     const { trail, stop } = await started();
     const answer = await answerOf(trail, stop);
     expect((await stopsOf(trail)).slice(1).map((item) => item.question)).toEqual(['Who keeps the interest on a payment coin today?']);
-    expect(answer).toMatchObject({ gives: { [VOTE]: 'How the vote went' }, names: [{ name: 'Harbor Act' }], open: null });
+    expect(answer).toMatchObject({ names: [{ name: 'Harbor Act' }], open: null });
+    expect(answer.gives).toEqual({ [VOTE]: 'How the vote went' });
     expect(answer.table.groups[0]).toMatchObject({ mark: '', tone: null });
+    // A name can also lose its claims later, when a source is deleted or read again.
+    const saved = trails.loadAnswer(trail, stop)!;
+    expect(saved.names).toEqual(['Harbor Act']);
+    trails.saveAnswer({ ...saved, names: ['Gone since', 'Harbor Act'] });
+    expect((await answerOf(trail, stop)).names).toEqual([{ name: 'Harbor Act', claims: 4 }]);
+  });
+});
+
+describe('an answer that is too much', () => {
+  it('is cut to what a page can hold', async () => {
+    const times = (count: number, make: (index: number) => unknown) => Array.from({ length: count }, (_, index) => make(index));
+    answers.answer = [PEOPLE({
+      points: times(12, (part) => ({ head: `Part ${'abcdefghijkl'[part as number]}`, lines: times(9, () => 'She leaves the Senate in January 2027.[c1]') })),
+      table: { columns: times(7, (index) => `Column ${'abcdefg'[index as number]}`), groups: times(9, () => ({ name: 'On the way out', rows: times(20, () => ({ name: 'Ines Calder', who: '', cells: times(7, () => 'She leaves the Senate in January 2027.[c1]') })) })) },
+      next: times(12, (index) => ({ question: `What would the ${'abcdefghijkl'[index as number]} side say to that?`, claims: [] })), names: ['Harbor Act', 'Ines Calder', 'Senate', 'Treasury', 'Tomas Rell', 'Ada Renner', 'Marlow Dean', 'Harborpay', 'Orlo', 'Tessaro'],
+    })];
+    const { trail, stop } = await started();
+    const answer = await answerOf(trail, stop);
+    expect([answer.parts.length, answer.parts[0].lines.length, answer.table.columns.length, answer.table.groups.length, answer.table.groups[0].rows.length, answer.table.groups[0].rows[0].cells.length, answer.names.length]).toEqual([8, 6, 4, 6, 12, 4, 8]);
+    expect((await stopsOf(trail)).filter((item) => item.from === stop)).toHaveLength(5);
   });
 });
 
@@ -506,6 +565,23 @@ describe('going on from an answer', () => {
     expect(part(sent('answer')[0], 'PASSAGE')).toBe(passage);
     expect(part(sent('answer')[0], 'CLAIMS')!.split('\n')[0]).toBe(`c1 S1: ${CLAIMS[2][3]}`);
     expect((await stopsOf(trail)).find((item) => item.id === stop)).toMatchObject({ question: 'What did Tomas Rell base the $900 billion on?', asked: 'what is that based on', passage });
+    expect((await owner('GET', `/api/explore/trails/${trail}`)).json().trail.at).toBe(stop);
+    // The same words on the same passage are the question he asked before; on other words they are a new one.
+    requests.length = 0;
+    const ask = async (words: string) => (await owner('POST', `/api/explore/trails/${trail}/stops`, { from: 's1', question: 'What is THAT based on?', passage: words })).json();
+    expect(await ask(passage)).toMatchObject({ stop, job: null });
+    expect(requests).toHaveLength(0);
+    // Those from the claim behind a number, which no line has, lead to that claim.
+    const other = await ask('with a route for issuers that are not banks');
+    expect(other.stop).not.toBe(stop);
+    await finished(other.job.id);
+    expect(part(sent('answer')[0], 'CLAIMS')!.split('\n')[0]).toBe(`c1 S1: ${CLAIMS[0][3]}`);
+  });
+
+  it('finds the claim he marked on another page, before anything else', async () => {
+    answers.look = [{ question: 'Why is that so?', topics: [1], words: [] }];
+    await started({ question: 'why is that so', passage: 'holders never see the interest, because the platform keeps it.' });
+    expect(part(sent('answer')[0], 'CLAIMS')!.split('\n')[0]).toBe(`c1 S1: ${CLAIMS[7][3]}`);
   });
 
   it('proposes nothing twice, and drops only doors nobody opened when a question is answered again', async () => {
@@ -524,11 +600,12 @@ describe('going on from an answer', () => {
 
   it('keeps what he did while an answer was still being written', async () => {
     let release = () => undefined as void;
-    hold.answer = new Promise((done) => { release = done; });
+    hold.look = new Promise((done) => { release = done; });
     const { trail, stop, job } = (await owner('POST', '/api/explore/trails', { question: WHO })).json();
-    await vi.waitFor(() => { if (!sent('answer').length) throw new Error('not yet'); });
-    // Pressed twice: the same job, not a second one.
-    expect((await owner('POST', `/api/explore/trails/${trail.id}/stops`, { stop })).json().job.id).toBe(job.id);
+    await vi.waitFor(() => { if (!sent('look').length) throw new Error('not yet'); });
+    // Pressed again and again: the same job, not a second one, and it does not count as another question.
+    jobs.asking.limit = new access.RateLimit(1, 60_000);
+    for (let turn = 0; turn < 3; turn++) expect((await owner('POST', `/api/explore/trails/${trail.id}/stops`, { stop })).json().job.id).toBe(job.id);
     await owner('PATCH', `/api/explore/trails/${trail.id}`, { name: 'My own name' });
     release();
     await finished(job.id);
@@ -569,6 +646,12 @@ describe('the web', () => {
     expect(answer.looked_up).toMatch(/^\d{4}-\d\d-\d\d$/);
     expect(answer).toMatchObject({ found: 1, open: null });
     expect(answer.items.at(-1)).toEqual({ id: 'w1', kind: 'web', picked: true, fact: { fact: NEWS.fact, date: NEWS.date, url: NEWS.page, title: NEWS.title, picked: true } });
+    // Asked again without the web it still has what was found, and the same fact found again is there once.
+    requests.length = 0;
+    await next(trail, { stop, again: true });
+    await next(trail, { stop, web: true });
+    expect(sent('answer').map((request) => part(request, 'OUTSIDE FACTS'))).toEqual([`w1 2026-12-14 (${NEWS.title}): ${NEWS.fact}`, `w1 2026-12-14 (${NEWS.title}): ${NEWS.fact}`]);
+    expect(await answerOf(trail, stop)).toMatchObject({ found: 1, looked_up: answer.looked_up });
     // The next question on the way has it too, without another search.
     requests.length = 0;
     answers.look = [{ question: 'What does Lena Forsberg want?', topics: [], words: [] }];
@@ -642,6 +725,8 @@ describe('a trail', () => {
     expect(page.trails.map((trail: any) => trail.id)).toEqual([first.trail, second.trail]);
     expect(page.trails[0]).toMatchObject({ name: 'The Harbor Act', question: ASKED, last: ASKED, at: 's1', visited: 1, open: 3 });
     expect(page).toMatchObject({ web: true, model: 'gpt-6.2-sol', made_at: null, ideas: [] });
+    await owner('PATCH', `/api/explore/trails/${first.trail}`, { aside: 's3' });
+    expect((await owner('GET', '/api/explore')).json().trails[0]).toMatchObject({ id: first.trail, visited: 1, open: 2 });
     // Until there are ideas, his strongest topics stand there.
     expect(page.topics[0]).toEqual({ key: 'interest', title: 'Platforms keep most of the interest on payment coins', claims: 5, sources: 2, newest: '2026-11-11' });
   });
@@ -661,6 +746,16 @@ describe('a trail', () => {
     expect(trails.allTrails()).toHaveLength(4);
     release();
     await Promise.all(running.map(finished));
+  });
+
+  it('has room for 150 questions, proposed ones included', async () => {
+    const { trail } = await started();
+    trails.propose(trail, 's1', Array.from({ length: 200 }, (_, index) => ({ question: `What happened on day ${index}?`, begins: [] })));
+    expect(trails.loadTrail(trail).stops).toHaveLength(150);
+    const refused = await owner('POST', `/api/explore/trails/${trail}/stops`, { from: 's1', question: 'One more question?' });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ error: 'trail_full', message: 'This trail is very long. Start a new one from here.' });
+    expect(trails.loadTrail(trail).stops).toHaveLength(150);
   });
 
   it('asks an AI at most twenty times a minute; looking at what is there does not count', async () => {
@@ -699,6 +794,11 @@ describe('where a trail starts', () => {
     answers.answer = [POINTS({ bears: [] })];
     await started({ question: 'Platforms keep most of the interest on payment coins', start: { kind: 'topic', id: 'interest' } });
     expect(part(sent('answer')[0], 'CLAIMS')!.split('\n').slice(0, 5).map((line) => line.replace(/^c\d+ S\d+: /, ''))).toEqual([HALF, BAN, NEVER, ORLO, REWARDS].map((id) => CLAIMS.find((claim) => claim[0] === id)![3]));
+  });
+
+  it('keeps only a start that can be one', async () => {
+    for (const start of [{ kind: 'planet', id: 'x' }, { kind: 'topic' }, { kind: 'topic', id: 'x'.repeat(300) }, 'interest', null]) expect(trails.loadTrail((await started({ start })).trail).start).toBeNull();
+    expect(trails.loadTrail((await started({ start: { kind: 'source', id: SHOW, title: 'x' } })).trail).start).toEqual({ kind: 'source', id: SHOW });
   });
 
   it('counts a name only where it is written as one', () => {
@@ -747,6 +847,7 @@ describe('how the sources feed into a question', () => {
     // The ids it came with say what to compare it with; the page does without them, and only those claims are sent.
     expect(river.changed).toBe('In September 2026 the talk was about a ban. By November 2026 it was about who gets how much.');
     expect(sent('compare').at(-1)!.input.split('\nEVIDENCE\n')[1].split('\n').filter((line) => line.startsWith('{'))).toHaveLength(4);
+    expect(sent('compare').at(-1)!.input).not.toContain('One side only?');
     // A line with a figure its claim does not have goes; a disagreement needs two sides.
     expect(river.apart).toHaveLength(1);
     expect(river.apart[0].sides.map((side: any) => [side.say, side.lines.map((line: any) => [line.text, line.claim.ref])])).toEqual([['No', [['Marlow Dean argues that the platform keeps it.', ref(NEVER)]]], ['At Orlo they do', [['Orlo pays holders 3% a year, says Ada Renner.', ref(ORLO)]]]]);
@@ -767,6 +868,40 @@ describe('how the sources feed into a question', () => {
     expect(river.rows.map((row: any) => [row.name, row.claims.map((claim: any) => claim.ref)])).toEqual([['Who keeps it', [ref(HALF)]], ['Also in the answer', [ref(BAN)]]]);
     expect(river).toMatchObject({ counts: { claims: 2 }, changed: null, apart: [], missing: null, events: [] });
     expect((await answerOf(trail, stop)).counts.claims).toBe(2);
+  });
+
+  it('makes nothing up in any of its parts, and marks a day once', async () => {
+    answers.look = [INTEREST];
+    answers.answer = [POINTS()];
+    const { trail, stop } = await started({ question: 'who keeps the interest' });
+    answers.river = [(request: Request) => {
+      const river = RIVER(request);
+      return {
+        ...river, rows: [{ ...river.rows[0], name: 'What Priya Nadar wants' }, river.rows[1]], apart: [{ ...river.apart[0], q: 'Does Priya Nadar ever see the interest?' }],
+        missing: 'Nothing on what Priya Nadar wants.', events: [{ id: 'e1', label: 'Priya Nadar steps in' }, { id: 'e1', label: 'The vote' }],
+      };
+    }];
+    await sorted(trail, stop);
+    const { river } = await view(trail, stop);
+    expect(river.rows.map((row: any) => row.name)).toEqual(['Also on this', 'Who pays it out', 'Also in the answer']);
+    expect(river).toMatchObject({ apart: [], missing: null, events: [{ date: '2025-06-17', label: 'The Senate passes the Harbor Act' }] });
+  });
+
+  it('still opens when claims are gone since', async () => {
+    answers.look = [INTEREST];
+    answers.answer = [POINTS()];
+    const { trail, stop } = await started({ question: 'who keeps the interest' });
+    answers.river = [(request: Request) => RIVER(request)];
+    await sorted(trail, stop);
+    const saved = trails.loadAnswer(trail, stop)!;
+    const [item] = saved.river!.apart;
+    const gone = { text: 'He said so.', claim: 'gone:0' };
+    trails.saveAnswer({ ...saved, river: { ...saved.river!, rows: [...saved.river!.rows, { name: 'Gone', note: '', claims: ['gone:0'] }], apart: [
+      { q: 'Do holders ever see the interest?', sides: [{ ...item.sides[0], lines: [...item.sides[0].lines, gone] }, item.sides[1], { say: 'Maybe', lines: [gone] }] }, { q: 'Is one side left?', sides: [item.sides[0], { say: 'No', lines: [gone] }] },
+    ] } });
+    const { river } = await view(trail, stop);
+    expect(river.rows).toHaveLength(3);
+    expect(river.apart.map((entry: any) => entry.sides.map((side: any) => side.lines.length))).toEqual([[1, 1]]);
   });
 
   it('leaves out what does not say the same as its source', async () => {
@@ -802,6 +937,8 @@ describe('how the sources feed into a question', () => {
     let release = () => undefined as void;
     hold.river = new Promise((done) => { release = done; });
     const job = (await owner('POST', '/api/explore/jobs', { kind: 'river', trail, stop })).json();
+    // Pressed twice, it is sorted once.
+    expect((await owner('POST', '/api/explore/jobs', { kind: 'river', trail, stop })).json().id).toBe(job.id);
     await vi.waitFor(() => { if (sent('river').length < 2) throw new Error('not yet'); });
     await next(trail, { stop, again: true });
     release();

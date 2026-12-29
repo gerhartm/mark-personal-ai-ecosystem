@@ -126,7 +126,7 @@ export async function sortSources(_actor: string, body: any, stage: Stage = () =
   const river: River = {
     made_at: new Date().toISOString(), rows: themes,
     changed: sound && !wrong.some((item) => item.where === 'What changed') ? changed.text : null,
-    apart: apart.map((item, index) => ({ ...item, sides: item.sides.map((side) => ({ ...side, lines: side.lines.filter((line) => !isWrong(`Disagreement ${index + 1}`, line.text)) })).filter((side) => side.lines.length) })).filter((item) => item.sides.length > 1),
+    apart: apart.map((item, index) => ({ ...item, sides: item.sides.map((side) => ({ ...side, lines: side.lines.filter((line) => !isWrong(`Disagreement ${index + 1}`, line.text)) })) })),
     missing: missing && holds(missing) ? missing : null, search: oneLine(raw?.search, 120) || null,
     events: list(raw?.events).slice(0, LIMITS.marks).flatMap((item) => {
       const event = events[Number(String(item?.id ?? '').replace(/^e/, '')) - 1];
@@ -182,7 +182,8 @@ export function riverView(trailId: unknown, stopId: unknown) {
     question,
     river: {
       ...river, rows, counts: { claims: all.length, sources: new Set(all.map((claim) => claim.source_id)).size },
-      apart: river.apart.map((item) => ({ ...item, sides: item.sides.map((side) => ({ ...side, lines: side.lines.flatMap((line) => { const claim = claims.get(line.claim); return claim ? [{ text: line.text, claim }] : []; }) })) })),
+      // A side can have lost all its lines: to the comparison, or because a source was deleted or read again. A disagreement needs two.
+      apart: river.apart.map((item) => ({ ...item, sides: item.sides.map((side) => ({ ...side, lines: side.lines.flatMap((line) => { const claim = claims.get(line.claim); return claim ? [{ text: line.text, claim }] : []; }) })).filter((side) => side.lines.length) })).filter((item) => item.sides.length > 1),
     },
   };
 }

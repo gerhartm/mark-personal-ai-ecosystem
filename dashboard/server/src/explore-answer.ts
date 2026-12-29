@@ -104,10 +104,9 @@ const lookRules = (first: boolean) => [
 
 type Look = { question: string; name: string | null; topics: ReturnType<typeof topicChoices>; words: string[] };
 /** Picks the topics to look in, and writes the question so that it stands on its own. The titles come first in the request: they are the same every time, which makes them cheap to send again. */
-async function lookWhere(trail: Trail, stop: Stop, before: string[], claims: ClaimRow[]): Promise<Look> {
+async function lookWhere(stop: Stop, before: string[], claims: ClaimRow[]): Promise<Look> {
   const asked = stop.asked ?? stop.question;
   const topics = topicChoices();
-  const own = trail.start?.kind === 'topic' && !stop.from ? topics.find((topic) => topic.key === trail.start!.id) : undefined;
   const answer = parseHermesJson<any>(await generate([
     `TOPICS\n${topics.map((topic, index) => `${index + 1} ${topic.title}`).join('\n') || 'none'}`, ...before, `QUESTION\n${asked}`,
   ].join('\n\n'), { task: RESEARCH_TASK, instructions: lookRules(!stop.from), maxTokens: 6_000, timeoutMs: 240_000 }));
@@ -120,8 +119,8 @@ async function lookWhere(trail: Trail, stop: Stop, before: string[], claims: Cla
   return {
     // Once it has an answer a question keeps its wording, and so does one the site wrote.
     question: stop.answered_at || stop.by === 'site' ? stop.question : question.length > 8 && question.split(' ').length <= 40 && sound(question) ? question : asked,
-    name: !stop.from && name.length > 2 && sound(name) ? name : null,
-    topics: unique([...(own ? [own] : []), ...numbers.map((number) => topics[number - 1])]).slice(0, EXPLORE.topics),
+    name: name.length > 2 && sound(name) ? name : null,
+    topics: unique(numbers).map((number) => topics[number - 1]).slice(0, EXPLORE.topics),
     words: list(answer?.words).map((word) => oneLine(word, 60)).filter((word) => word.length > 1).slice(0, EXPLORE.words),
   };
 }
@@ -140,11 +139,11 @@ export function claimsToRead(input: { question: string; brings: string[]; topics
 export function claimsText(rows: Array<{ id: string; claim: Pick<ClaimRow, 'source_id' | 'source' | 'said_on' | 'about_on' | 'text'> }>) {
   const sources = new Map<string, string>();
   for (const { claim } of rows) if (!sources.has(claim.source_id)) sources.set(claim.source_id, `S${sources.size + 1}`);
-  const first = new Map(rows.map(({ claim }) => [claim.source_id, claim] as const).reverse());
+  const known = new Map(rows.map(({ claim }) => [claim.source_id, claim]));
   return {
     numbers: new Map([...sources].map(([id, number]) => [number, id])),
     text: [
-      `SOURCES\n${[...sources].map(([id, number]) => `${number} ${first.get(id)!.said_on ?? 'day unknown'} ${sourceName(first.get(id)!.source).slice(0, 110)}`).join('\n')}`,
+      `SOURCES\n${[...sources].map(([id, number]) => `${number} ${known.get(id)!.said_on ?? 'day unknown'} ${sourceName(known.get(id)!.source).slice(0, 110)}`).join('\n')}`,
       `CLAIMS\n${rows.map(({ id, claim }) => `${id} ${sources.get(claim.source_id)}${claim.about_on && claim.about_on !== claim.said_on ? ` @${claim.about_on}` : ''}: ${claim.text}`).join('\n')}`,
     ].join('\n\n'),
   };
@@ -382,7 +381,7 @@ export async function answerStop(_actor: string, body: any, stage: Stage = () =>
   const route = body?.stronger === true ? STRONGER : undefined;
 
   stage(body?.web ? 'Reading the titles of your topics, and searching the web' : 'Reading the titles of your topics');
-  const looking = lookWhere(trail, stop, before, claims);
+  const looking = lookWhere(stop, before, claims);
   // A search that fails costs him the outside facts, not the answer.
   const outside = !body?.web ? null : findOutside([...forWeb, asked].join('\n\n'), earlier?.search ?? asked, EXPLORE.web).catch((error) => { if (error?.code === 'no_web') throw error; return null; });
   const [look, web] = await Promise.all([looking, outside]);
@@ -441,7 +440,7 @@ export async function answerStop(_actor: string, body: any, stage: Stage = () =>
   const holds = (value: string) => !factIssues('', value, all, support).some((issue) => issue.serious);
   for (const row of draft.table?.groups.flatMap((group) => group.rows) ?? []) if (row.who && !holds(row.who)) row.who = '';
   for (const group of draft.table?.groups ?? []) if (group.mark && !holds(group.mark)) group.mark = '';
-  draft.next = draft.next.filter(({ question: next }) => next.endsWith('?') && next.split(' ').length > 3 && flat(next) !== flat(question) && holds(next)).slice(0, EXPLORE.next);
+  draft.next = draft.next.filter(({ question: next }) => next.endsWith('?') && next.split(' ').length > 3 && holds(next)).slice(0, EXPLORE.next);
   draft.gives = Object.fromEntries(Object.entries(draft.gives).filter(([, gives]) => holds(gives)));
   draft.names = draft.names.filter((name) => claimsWith(name, claims).length).slice(0, EXPLORE.names);
   if (draft.open && !holds(draft.open)) draft.open = draft.parts.length || draft.table ? null : 'Your sources do not have this yet.';

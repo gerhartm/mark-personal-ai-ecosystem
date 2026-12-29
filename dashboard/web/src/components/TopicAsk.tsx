@@ -99,7 +99,7 @@ export function TopicAsk({ tag, title, scope }: { tag: string; title: string; sc
         className="inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-md border border-[var(--line-strong)] px-3 py-1 font-mono text-[11.5px] text-muted-foreground transition-colors hover:border-[var(--brass)] hover:text-foreground">
         <IconAsk />Ask about this topic
       </button>
-      <span className="font-mono text-[11px] text-dim">or highlight any passage to ask about it</span>
+      <span className="font-mono text-[11px] text-dim">or highlight any passage to ask about it or explore it</span>
 
       {spot && !busy ? createPortal(
         <div className="topic-ask-spot" style={{ left: spot.left, top: spot.top, width: BUTTON_WIDTH }} onMouseDown={(event) => event.preventDefault()}>

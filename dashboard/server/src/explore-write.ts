@@ -9,6 +9,7 @@ import type { Connection, OutsideFact } from './prep-evidence.js';
 import { connectionsFrom, coverageFrom } from './prep-piece.js';
 
 const MOST = { claims: 32, perStop: 2, facts: 8 };
+const lowerFirst = (text: string) => (/^\p{Lu}{2}/u.test(text) ? text : text.charAt(0).toLowerCase() + text.slice(1));
 
 /** The stops of a trail as one goes along it: each question, then everything that came from it. */
 export function inOrder(trail: Trail): Stop[] {
@@ -21,7 +22,7 @@ export function inOrder(trail: Trail): Stop[] {
 function restsOn(answer: StopAnswer) {
   const uses = [
     ...answer.parts.flatMap((part) => part.lines.flatMap((line) => line.cites.flatMap((cite) => cite.ids.map((id) => ({ id, why: part.head }))))),
-    ...(answer.table?.groups ?? []).flatMap((group) => group.rows.flatMap((row) => row.cells.flatMap((cell, column) => (cell?.cites ?? []).flatMap((cite) => cite.ids.map((id) => ({ id, why: `${row.name}: ${answer.table!.columns[column].toLowerCase()}` })))))),
+    ...(answer.table?.groups ?? []).flatMap((group) => group.rows.flatMap((row) => row.cells.flatMap((cell, column) => (cell?.cites ?? []).flatMap((cite) => cite.ids.map((id) => ({ id, why: `${row.name}: ${lowerFirst(answer.table!.columns[column])}` })))))),
   ];
   const seen = new Set<string>();
   return uses.flatMap(({ id, why }) => { const item = answer.items.find((candidate) => candidate.id === id); if (!item || seen.has(id)) return []; seen.add(id); return [{ item, why }]; });

@@ -49,8 +49,8 @@ export function ExploreStop() {
   const { trail: id = '' } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  /** A claim he picked in the view of the sources comes along to be asked about. */
-  const brought = String((useLocation().state as { passage?: string } | null)?.passage ?? '');
+  /** From the view of the sources a claim comes along to be asked about, and from the map an open question to be opened. */
+  const arrived = useLocation().state as { passage?: string; open?: boolean } | null;
   const { trail, setTrail, change, error, refetch } = useTrail(id);
   const here = trail ? stopOf(trail, params.get('stop')) ?? stopOf(trail, trail.at) ?? trail.stops[0] : null;
   const query = useQuery<{ answer: StopAnswer | null }>(here ? answerPath(id, here.id) : null);
@@ -60,7 +60,13 @@ export function ExploreStop() {
   const [ask, setAsk] = useState({ text: '', passage: '' });
   const article = useRef<HTMLElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
-  const job = useJob(here?.job ?? null, (finished) => {
+  /** The job answering each stop, followed to its end even when the trail already says that it is over: only the job knows why it failed. */
+  const [following, setFollowing] = useState<Record<string, string>>({});
+  const answering = here?.job;
+  useEffect(() => { if (here && answering) setFollowing((all) => ({ ...all, [here.id]: answering })); }, [here?.id, answering]); // eslint-disable-line react-hooks/exhaustive-deps
+  const jobId = (here && following[here.id]) ?? null;
+  const job = useJob(jobId, (finished) => {
+    setFollowing(({ [here!.id]: _over, ...rest }) => rest);
     if (finished.status === 'failed') setFailed((all) => ({ ...all, [here!.id]: finished.error?.message ?? 'That did not work. Try again.' }));
     refetch();
     query.refetch();
@@ -75,8 +81,9 @@ export function ExploreStop() {
     if (!at) return;
     window.scrollTo({ top: 0 });
     setProblem('');
-    setAsk({ text: '', passage: brought });
-    if (brought) window.setTimeout(() => box.current?.focus(), 0);
+    setAsk({ text: '', passage: arrived?.passage ?? '' });
+    if (arrived?.passage) window.setTimeout(() => box.current?.focus(), 0);
+    if (arrived?.open && here && isOpen(here)) { navigate(trailHref(id, at), { replace: true }); void goOn({ stop: at }); return; }
     if (trail && trail.at !== at) void change({ at }).catch(() => undefined);
   }, [at]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -98,18 +105,21 @@ export function ExploreStop() {
   const { web } = trail;
   const path = pathTo(trail, here.id);
   const count = tally(trail);
-  const running = Boolean(here.job) && job?.status !== 'failed' && job?.status !== 'done';
+  // Until the finished answer is here, the one on the page is still being worked on.
+  const running = Boolean(jobId) || (answer?.checked === null && query.loading);
   const go = (stop: string) => navigate(trailHref(id, stop));
+  /** An open question is opened wherever he clicks it; any other one is there already. */
+  const visit = (stop: TrailStop) => (isOpen(stop) && stop.id !== here.id ? void goOn({ stop: stop.id }) : go(stop.id));
   const about = (text: string, passage = '') => { setAsk({ text, passage }); box.current?.focus(); };
   const from = answer ? sourcesOf(answer) : null;
   return (
     <section className="explore" data-testid="explore-stop">
       <div className="explore-bar">
-        <p className="explore-mono"><Link className="explore-link" to="/explore">Explore</Link> · {trail.name} · {plural(count.visited, 'stop')} · {count.open} still open</p>
-        <div className="explore-actions"><Link className="explore-button is-plain" to={mapHref(id)}>See the whole trail</Link><Link className="explore-button" to={`${mapHref(id)}#write`}>Write from this trail</Link></div>
+        <p className="explore-mono"><Link className="explore-link" to="/explore">Explore</Link> · {trail.name}{count.visited ? ` · ${plural(count.visited, 'stop')} · ${count.open} still open` : ''}</p>
+        <div className="explore-actions" hidden={!count.visited}><Link className="explore-button is-plain" to={mapHref(id)}>See the whole trail</Link><Link className="explore-button" to={`${mapHref(id)}#write`}>Write from this trail</Link></div>
       </div>
       <div className="explore-columns">
-        <TrailTree trail={trail} here={here} go={go} />
+        <TrailTree trail={trail} here={here} visit={visit} />
         <article ref={article} className="explore-main" key={here.id}>
           {path.length ? (
             <div className="explore-path" data-testid="explore-path">
@@ -134,10 +144,10 @@ export function ExploreStop() {
             <Answer answer={answer} marks={from!.marks} />
             <Missing answer={answer} web={web} busy={running} search={() => void goOn({ stop: here.id, web: true })} />
             <Checked answer={answer} job={running ? job : null} busy={running} web={web} again={(body) => void goOn({ stop: here.id, ...body })} problem={failed[here.id] ?? ''} />
-            <Onward trail={trail} here={here} answer={answer} open={(stop) => (stop.visited || stop.job ? go(stop.id) : void goOn({ stop: stop.id }))} go={go} aside={(stop) => void change({ aside: stop })} name={(name) => about(`What do my sources say about ${name}?`)} />
+            <Onward trail={trail} here={here} answer={answer} open={visit} go={go} aside={(stop) => void change({ aside: stop })} name={(name) => about(`What do my sources say about ${name}?`)} />
           </> : null}
           {problem ? <p className="explore-alert" role="alert">{problem}</p> : null}
-          <AskBox box={box} ask={ask} setAsk={setAsk} web={web} send={(text, passage, also) => goOn({ from: here.id, question: text, passage: passage || undefined, web: also })} />
+          {answer ? <AskBox box={box} ask={ask} setAsk={setAsk} web={web} send={(text, passage, also) => goOn({ from: here.id, question: text, passage: passage || undefined, web: also })} /> : null}
         </article>
         {answer ? <WhereFrom trail={trail} here={here} answer={answer} from={from!} /> : <span />}
       </div>
@@ -159,7 +169,7 @@ function MarkedPill({ scope, ask }: { scope: RefObject<HTMLElement | null>; ask:
  * The trail beside it
  * ------------------------------------------------------------------ */
 
-function TrailTree({ trail, here, go }: { trail: Trail; here: TrailStop; go: (stop: string) => void }) {
+function TrailTree({ trail, here, visit }: { trail: Trail; here: TrailStop; visit: (stop: TrailStop) => void }) {
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [here.id]);
   const near = new Set([here.id, ...pathTo(trail, here.id).map((stop) => stop.id)]);
@@ -174,7 +184,7 @@ function TrailTree({ trail, here, go }: { trail: Trail; here: TrailStop; go: (st
         {rows.map(({ stop, depth }) => {
           const hidden = near.has(stop.id) ? 0 : childrenOf(trail, stop.id).filter(isOpen).length;
           return (
-            <button key={stop.id} type="button" className={`explore-stop${stop.id === here.id ? ' is-here' : ''}${isOpen(stop) ? ' is-open' : ''}`} aria-current={stop.id === here.id ? 'page' : undefined} style={{ paddingLeft: 8 + Math.min(depth, 5) * 13 }} onClick={() => go(stop.id)}>
+            <button key={stop.id} type="button" className={`explore-stop${stop.id === here.id ? ' is-here' : ''}${isOpen(stop) ? ' is-open' : ''}`} aria-current={stop.id === here.id ? 'page' : undefined} style={{ paddingLeft: 8 + Math.min(depth, 5) * 13 }} title={isOpen(stop) ? `Still open: get the answer, ${COST.answer}` : undefined} onClick={() => visit(stop)}>
               <span aria-hidden="true" className={`explore-dot${stop.visited ? ' is-seen' : ''}${stop.job ? ' is-busy' : ''}`} />
               <span><span className="explore-clamp">{stop.question}</span><span className="explore-hidden">{stop.visited ? ' (visited)' : stop.job ? ' (being answered)' : ' (still open)'}</span>{stop.visited && stop.take ? <small className="explore-clamp">{stop.take}</small> : null}{hidden ? <small className="explore-mono">+ {hidden} open</small> : null}</span>
             </button>
@@ -204,7 +214,7 @@ type Shown = { at: string; ids: string[] } | null;
 
 function Answer({ answer, marks }: { answer: StopAnswer; marks: Map<string, string> }) {
   const [shown, setShown] = useState<Shown>(null);
-  const line = (marked: Marked, at: string) => <Line key={at} answer={answer} marks={marks} marked={marked} at={at} shown={shown} show={setShown} />;
+  const line = (marked: Marked, at: string, below = true) => <Line key={at} answer={answer} marks={marks} marked={marked} at={at} shown={shown} show={setShown} below={below} />;
   const { table, parts } = answer;
   return (
     <div className="explore-answer" data-testid="explore-answer">
@@ -218,7 +228,8 @@ function Answer({ answer, marks }: { answer: StopAnswer; marks: Map<string, stri
               {group.rows.map((row, at) => (
                 <div key={at} className="explore-table-row">
                   <div><b>{row.name}</b>{row.who ? <span className="explore-who">{row.who}</span> : null}<Doubt answer={answer} at={`g${index}.${at}`} /><Doubt answer={answer} at={`g${index}.${at}.who`} /></div>
-                  {table.columns.map((column, cell) => <div key={column}><span className="explore-label explore-cap">{column}</span>{row.cells[cell] ? line(row.cells[cell]!, `g${index}.${at}.${cell}`) : <p className="explore-none">Not in your sources</p>}</div>)}
+                  {table.columns.map((column, cell) => <div key={column}><span className="explore-label explore-cap">{column}</span>{row.cells[cell] ? line(row.cells[cell]!, `g${index}.${at}.${cell}`, false) : <p className="explore-none">Not in your sources</p>}</div>)}
+                  {shown?.at.startsWith(`g${index}.${at}.`) ? <Below answer={answer} shown={shown} /> : null}
                 </div>
               ))}
             </section>
@@ -236,21 +247,25 @@ function Answer({ answer, marks }: { answer: StopAnswer; marks: Map<string, stri
   );
 }
 
-/** One line with the numbers of its sources. Pressing a number shows the claim right below. */
-function Line({ answer, marks, marked, at, shown, show }: { answer: StopAnswer; marks: Map<string, string>; marked: Marked; at: string; shown: Shown; show: (shown: Shown) => void }) {
-  const open = shown?.at === at ? shown.ids.flatMap((id) => answer.items.find((item) => item.id === id) ?? []) : [];
+/** What a number stands for, right below the line it is in. */
+const Below = ({ answer, shown }: { answer: StopAnswer; shown: NonNullable<Shown> }) => <div className="explore-evidence" data-testid="explore-evidence" data-unquoted>{shown.ids.flatMap((id) => answer.items.find((item) => item.id === id) ?? []).map((item) => <Evidence key={item.id} item={item} />)}</div>;
+
+/** One line with the numbers of its sources. Pressing a number shows the claim behind it, `below` the line itself or below the row of the table it is in. */
+function Line({ answer, marks, marked, at, shown, show, below }: { answer: StopAnswer; marks: Map<string, string>; marked: Marked; at: string; shown: Shown; show: (shown: Shown) => void; below: boolean }) {
   return (
     <div className="explore-line">
       <p>{stretches(marked).map((part, index) => {
         // Two claims of one source stand behind one number.
         const groups = new Map<string, string[]>();
         for (const id of part.cites) { const mark = marks.get(id); if (mark) groups.set(mark, [...(groups.get(mark) ?? []), id]); }
-        return <span key={index}>{part.text}{[...groups].map(([mark, ids]) => {
+        // The last word and its numbers stay together, so that no number starts a line.
+        const cut = groups.size ? part.text.trimEnd().lastIndexOf(' ') + 1 : part.text.length;
+        return <span key={index}>{part.text.slice(0, cut)}<span className="explore-nowrap">{part.text.slice(cut)}{[...groups].map(([mark, ids]) => {
           const on = shown?.at === at && shown.ids.join() === ids.join();
           return <button key={mark} type="button" data-unquoted className={mark === 'web' ? 'explore-web' : 'explore-cite'} aria-expanded={on} aria-label={mark === 'web' ? 'From the web: show it' : `Source ${mark}: show what it says`} title={titleOf(answer, ids)} onClick={() => show(on ? null : { at, ids })}>{mark}</button>;
-        })}</span>;
+        })}</span></span>;
       })}</p>
-      {open.length ? <div className="explore-evidence" data-testid="explore-evidence" data-unquoted>{open.map((item) => <Evidence key={item.id} item={item} />)}</div> : null}
+      {below && shown?.at === at ? <Below answer={answer} shown={shown} /> : null}
       <Doubt answer={answer} at={at} />
     </div>
   );
@@ -316,7 +331,7 @@ function Onward({ trail, here, answer, open, go, aside, name }: { trail: Trail; 
   const fork = left ? null : nearestOpen(trail, here.id);
   return (
     <section className="explore-onward" data-testid="explore-onward">
-      <h2 className="explore-h2">Where you can go from here</h2>
+      <div className="explore-row"><h2 className="explore-h2">Where you can go from here</h2>{left ? <span className="explore-mono">{COST.answer} each</span> : null}</div>
       {doors.length ? <div className="explore-doors">{doors.map((stop) => (
         <div key={stop.id} className="explore-door">
           <button type="button" disabled={Boolean(opening)} onClick={() => { if (isOpen(stop)) setOpening(stop.id); open(stop); window.setTimeout(() => setOpening(''), 4_000); }}><span>{stop.question}</span><span className="explore-mono">{opening === stop.id ? 'opening…' : stop.visited ? 'visited' : stop.job ? 'being answered' : stop.claims ? plural(stop.claims, 'claim') : 'no claims yet'}</span></button>
@@ -358,7 +373,7 @@ function AskBox({ box, ask, setAsk, web, send }: { box: RefObject<HTMLTextAreaEl
       <textarea id="explore-follow" ref={box} rows={1} maxLength={500} value={ask.text} onChange={(event) => setAsk({ ...ask, text: event.target.value })} placeholder={ask.passage ? 'What do you want to know about this?' : 'What does this mean for a payments company?'}
         onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
       <button type="submit" className="explore-button" disabled={ask.text.trim().length < 3 || busy}>{busy ? 'Asking…' : 'Ask'}</button>
-      {web ? <span className="explore-check"><label><input type="checkbox" checked={also} onChange={() => setAlso(!also)} />Also look on the web</label></span> : null}
+      {web && (ask.text.trim() || ask.passage) ? <span className="explore-check"><label><input type="checkbox" checked={also} onChange={() => setAlso(!also)} />Also look on the web</label><span className="explore-mono">A question costs {COST.answer}{also ? `, the web ${COST.web} more` : ''}</span></span> : null}
     </form>
   );
 }
@@ -369,9 +384,10 @@ function AskBox({ box, ask, setAsk, web, send }: { box: RefObject<HTMLTextAreaEl
 
 function WhereFrom({ trail, here, answer, from }: { trail: Trail; here: TrailStop; answer: StopAnswer; from: ReturnType<typeof sourcesOf> }) {
   const [open, setOpen] = useState(false);
-  const { counts } = answer;
   const { sources, pages } = from;
   const cited = sources.reduce((sum, source) => sum + source.claims.length, 0);
+  // Claims can be gone from the research since; what the answer cites is kept with it.
+  const counts = { ...answer.counts, claims: Math.max(answer.counts.claims, cited), sources: Math.max(answer.counts.sources, sources.length) };
   const says = counts.claims ? `${plural(counts.claims, 'claim')} from ${plural(counts.sources, 'source')} bear on this${counts.since && counts.claims > 6 ? `, going back to ${formatDate(counts.since.slice(0, 7))}` : ''}.${counts.claims > cited && cited ? ' The answer leans on these.' : ''}` : 'Nothing in your sources.';
   return (
     <aside aria-label="Where this comes from" className={`explore-from${open ? ' is-open' : ''}`} data-testid="explore-from-sources">
@@ -381,7 +397,7 @@ function WhereFrom({ trail, here, answer, from }: { trail: Trail; here: TrailSto
           <h2 className="explore-label">Where this comes from</h2>
           <p className="explore-note">{says}</p>
           {sources.map((source) => (
-            <div key={source.id} className="explore-source"><span className="explore-mono">{source.n}</span><span><Link to={`/sources/${encodeURIComponent(source.id)}`}>{source.title}</Link> <span className="explore-mono">{source.said ? formatDate(source.said) : ''}</span>{source.gives ? <><br />{source.gives}</> : null}</span></div>
+            <div key={source.id} className="explore-source"><span className="explore-mono">{source.n}</span><span><Link to={`/sources/${encodeURIComponent(source.id)}`}>{source.title}</Link> <span className="explore-mono is-date">{source.said ? formatDate(source.said) : ''}</span>{source.gives ? <><br />{source.gives}</> : null}</span></div>
           ))}
           {counts.claims ? <Link className="explore-button is-plain" to={riverHref(trail.id, here.id)}>{answer.river ? `See how all ${counts.claims} feed this` : 'See how all your sources feed this'}</Link> : null}
         </section>

@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ErrorState, LoadingRows } from '../components/Desk';
 import { api, invalidate } from '../lib/api';
 import { plural } from '../lib/desk';
-import { inOrder, isOpen, tally, trailHref, type Trail, type TrailStop } from '../lib/explore';
+import { COST, inOrder, isOpen, tally, trailHref, type Trail, type TrailStop } from '../lib/explore';
 import type { Format } from '../lib/prep';
 import { messageOf } from './Explore';
 import { useTrail } from './ExploreStop';
@@ -21,7 +21,12 @@ export function ExploreTrail() {
   const { hash } = useLocation();
   const { trail, change, error, refetch } = useTrail(id);
   const ready = Boolean(trail);
-  useEffect(() => { if (ready && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' }); }, [ready, hash]);
+  // A new page opens at its top first; the part he asked for comes after that.
+  useEffect(() => {
+    if (!ready || !hash) return;
+    const timer = window.setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' }), 0);
+    return () => window.clearTimeout(timer);
+  }, [ready, hash]);
   const [aside, setAside] = useState<TrailStop | null>(null);
   if (error) return <ErrorState error={error} retry={refetch} />;
   if (!trail) return <LoadingRows rows={6} />;
@@ -96,7 +101,7 @@ function Map({ trail, aside }: { trail: Trail; aside: (stop: TrailStop) => void 
         })}
         {rows.map(({ stop }) => (
           <div key={stop.id} className={`explore-node${isOpen(stop) ? ' is-open' : ''}${stop.id === trail.at ? ' is-here' : ''}`} style={{ left: place.get(stop.id)!.x, top: place.get(stop.id)!.y, width: W, height: height(stop) }}>
-            <Link to={trailHref(trail.id, stop.id)}><span className="explore-clamp">{stop.question}</span>{stop.visited && stop.take ? <small className="explore-clamp">{stop.take}</small> : stop.job ? <small>being answered…</small> : null}</Link>
+            <Link to={trailHref(trail.id, stop.id)} state={isOpen(stop) ? { open: true } : undefined} title={isOpen(stop) ? `Still open: get the answer, ${COST.answer}` : undefined}><span className="explore-clamp">{stop.question}</span>{stop.visited && stop.take ? <small className="explore-clamp">{stop.take}</small> : stop.job ? <small>being answered…</small> : null}</Link>
             {stop.from && isOpen(stop) ? <button type="button" className="explore-aside" aria-label={`Take off the trail: ${stop.question}`} title="Not interested: take it off the trail" onClick={() => aside(stop)}>×</button> : null}
           </div>
         ))}

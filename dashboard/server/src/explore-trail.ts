@@ -45,8 +45,6 @@ export type Trail = {
   version: 1;
   id: string;
   name: string;
-  /** Mark chose the name. */
-  named?: boolean;
   created_at: string;
   updated_at: string;
   /** The stop he looked at last. */
@@ -164,10 +162,12 @@ const stopFor = (id: string, from: string | null, question: string, passage: str
   id, from, question, ...(passage ? { passage } : {}), by: 'mark', begins: [], opened: true, added_at: now(), answered_at: null, take: null, line: null,
 });
 
-/** A new trail with its first question. It is called by that question until the answer names it. */
+/** What a trail is called until its subject is known. */
+export const UNNAMED = 'New trail';
+/** A new trail with its first question. */
 export function startTrail(actor: string, input: { question: unknown; passage?: unknown; start?: Start | null }) {
   const stop = stopFor('s1', null, askedFor(input.question), passageOf(input.passage));
-  const trail: Trail = { version: 1, id: `t${randomBytes(5).toString('hex')}`, name: stop.question.slice(0, EXPLORE.name), created_at: now(), updated_at: now(), at: stop.id, start: input.start ?? null, count: 1, stops: [stop] };
+  const trail: Trail = { version: 1, id: `t${randomBytes(5).toString('hex')}`, name: UNNAMED, created_at: now(), updated_at: now(), at: stop.id, start: input.start ?? null, count: 1, stops: [stop] };
   audit(actor, 'explore.start', trail.id, {});
   return { trail: keep(trail), stop };
 }
@@ -202,10 +202,11 @@ export function propose(id: string, from: string, questions: Array<{ question: s
   return keep(trail);
 }
 
-/** The name an answer gives a trail; one that Mark gave it himself stays. */
-export function nameTrail(id: string, name: string) {
+/** The name its first question gives a trail, or the first words of that question; one it has already stays. */
+export function nameTrail(id: string, name: string | null, question: string) {
   const trail = loadTrail(id);
-  return trail.named ? trail : keep({ ...trail, name: line(name, EXPLORE.name) });
+  const words = question.replace(/[?!.]+$/, '');
+  return trail.name !== UNNAMED ? trail : keep({ ...trail, name: name ?? (words.length > 40 ? `${words.slice(0, 40).replace(/\s+\S*$/, '')} …` : words) });
 }
 /** Someone went through a door: from now on it stays on the trail, whatever a later answer proposes. */
 export const openStop = (id: string, stop: string) => changeStop(id, stop, { opened: true });
@@ -218,7 +219,7 @@ export function changeTrail(actor: string, id: unknown, body: any) {
   if (body?.name !== undefined) {
     const name = line(body.name, EXPLORE.name);
     if (name.length < 2) throw new ExploreError('no_name', 'Give the trail a name.');
-    trail = keep({ ...trail, name, named: true });
+    trail = keep({ ...trail, name });
     audit(actor, 'explore.rename', trail.id, {});
   }
   if (body?.at !== undefined) trail = moveTo(trail.id, body.at);

@@ -13,7 +13,7 @@ export const EXPLORE = {
   /** Topics and words picked to look in; claims read: those a question brings along, those of the topics, those found by their words. */
   topics: 14, words: 12, first: 45, perTopic: 10, fromTopics: 90, search: 40,
   /** Facts one web search may bring back, and how often it may look. */
-  web: { facts: 8, searches: 8 },
+  web: { facts: 12, searches: 8 },
   parts: 6, lines: 4, columns: 4, groups: 5, rows: 8, next: 5, names: 8, path: 8,
 };
 

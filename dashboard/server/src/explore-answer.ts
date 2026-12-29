@@ -386,7 +386,7 @@ export async function answerStop(_actor: string, body: any, stage: Stage = () =>
   const [look, web] = await Promise.all([looking, outside]);
   const { question } = look;
   if (question !== stop.question) changeStop(trail.id, stop.id, { question, ...(flat(question) === flat(asked) ? { asked: undefined } : { asked }) });
-  if (look.name) nameTrail(trail.id, look.name);
+  if (!stop.from) nameTrail(trail.id, look.name, question);
 
   const facts = [...(web ?? []), ...(earlier?.facts ?? []), ...path.flatMap((item) => loadAnswer(trail.id, item.id)?.facts ?? [])].filter((fact, index, all) => all.findIndex((other) => sameFact(other, fact)) === index).slice(0, 24);
   const start = !stop.from ? claimsOfStart(trail.start, claims).map((claim) => claim.ref) : [];
@@ -410,7 +410,7 @@ export async function answerStop(_actor: string, body: any, stage: Stage = () =>
     const sorted = before?.run === kept.run && before.river ? before : null;
     saveAnswer({
       version: 1, ...kept, ...rest, answered_at, checked, doubts: doubtsIn(found), fixed,
-      items: items.filter((item) => cited.has(item.id)), bears: unique([...[...cited, ...bears].flatMap((id) => refs.get(id) ?? []), ...(sorted?.bears ?? [])]),
+      items: items.filter((item) => cited.has(item.id)), bears: sorted ? unique([...[...cited].flatMap((id) => refs.get(id) ?? []), ...sorted.bears]) : unique([...cited, ...bears].flatMap((id) => refs.get(id) ?? [])),
       ...(sorted ? { river: sorted.river } : {}),
     });
     return next.map((item) => ({ question: item.question, begins: item.begins.flatMap((id) => refs.get(id) ?? []) }));

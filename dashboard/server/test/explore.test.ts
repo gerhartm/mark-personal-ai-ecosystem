@@ -220,7 +220,7 @@ describe('a first question', () => {
     const response = await owner('POST', '/api/explore/trails', { question: WHO });
     expect(response.statusCode).toBe(200);
     const { trail, stop, job } = response.json();
-    expect(trail).toMatchObject({ at: 's1', name: WHO.slice(0, 60), stops: [{ id: 's1', from: null, question: WHO, by: 'mark', visited: false, take: null, job: job.id }] });
+    expect(trail).toMatchObject({ at: 's1', name: 'New trail', web: true, stops: [{ id: 's1', from: null, question: WHO, by: 'mark', visited: false, take: null, job: job.id }] });
     await vi.waitFor(async () => { if (!(await owner('GET', `/api/explore/jobs/${job.id}`)).json().early) throw new Error('not yet'); });
     const early = await answerOf(trail.id, stop);
     expect(early).toMatchObject({ checked: null, take: PEOPLE().take });
@@ -275,7 +275,8 @@ describe('a first question', () => {
     const { trail } = await started();
     const view = (await owner('GET', `/api/explore/trails/${trail}`)).json().trail;
     expect(view.stops[0]).toMatchObject({ question: WHO, asked: null });
-    expect(view.name).toBe(WHO.slice(0, 60));
+    // Without a usable name it goes by the first words of the question.
+    expect(view.name).toBe('who is behind the harbor act, do they …');
   });
 
   it('says plainly when nothing in the research is anywhere near, without paying for an answer', async () => {
@@ -553,7 +554,7 @@ describe('the web', () => {
     const web = sent('web')[0];
     expect(part(web, 'MISSING')).toBe('who replaces Ines Calder Senate Harbor Act');
     expect(web.input).toContain(WHO);
-    expect(web.instructions).toContain('facts: up to 8, the most useful first.');
+    expect(web.instructions).toContain('facts: up to 12, the most useful first.');
     expect(part(sent('answer')[0], 'OUTSIDE FACTS')).toBe(`w1 2026-12-14 (${NEWS.title}): ${NEWS.fact}`);
     const answer = await answerOf(trail, stop);
     expect(answer.looked_up).toMatch(/^\d{4}-\d\d-\d\d$/);
@@ -692,7 +693,7 @@ describe('how the sources feed into a question', () => {
     const id = (event: string) => part(request, 'CLAIMS')!.split('\n').find((line) => line.endsWith(CLAIMS.find((claim) => claim[0] === event)![3]))!.split(' ')[0];
     return {
       rows: [{ name: 'Who keeps it', note: 'platforms and shops', claims: [id(HALF), id(NEVER), 'c99'] }, { name: 'Who pays it out', note: 'coins that share it', claims: [id(ORLO), id(HALF)] }, { name: 'The fight over it', note: 'banks against Priya Nadar', claims: [id(BAN), id(REWARDS)] }, { name: 'Empty', note: '', claims: [] }],
-      changed: 'In September 2026 the talk was about a ban. By November 2026 it was about who gets how much.',
+      changed: `In September 2026 the talk was about a ban.[${id(BAN)}] By November 2026 it was about who gets how much.[${id(HALF)}, ${id(NEVER)}]`,
       apart: [{ q: 'Do holders ever see the interest?', sides: [{ say: 'No', lines: [{ text: 'Marlow Dean argues that the platform keeps it.', claim: id(NEVER) }] }, { say: 'At Orlo they do', lines: [{ text: 'Orlo pays holders 3% a year, says Ada Renner.', claim: id(ORLO) }, { text: 'It pays 8% on Sundays.', claim: id(ORLO) }] }] }, { q: 'One side only?', sides: [{ say: 'Yes', lines: [{ text: 'Banks asked for a ban, says Marlow Dean.', claim: id(BAN) }] }] }],
       missing: 'Nothing says what a holder of a Harborpay coin gets.', search: 'Harborpay coin holder interest', events: [{ id: 'e1', label: 'Harbor Act passes Senate' }, { id: 'e7', label: 'Nothing' }], ...change,
     };
@@ -717,13 +718,29 @@ describe('how the sources feed into a question', () => {
     ]);
     expect(river.rows[0].claims[0]).toMatchObject({ who: 'Ada Renner', said: '2026-11-11', source: 'Who keeps the interest', source_id: SHOW });
     expect(river.counts).toEqual({ claims: 5, sources: 2 });
-    expect(river.changed).toContain('By November 2026');
+    // The ids it came with say what to compare it with; the page does without them, and only those claims are sent.
+    expect(river.changed).toBe('In September 2026 the talk was about a ban. By November 2026 it was about who gets how much.');
+    expect(sent('compare').at(-1)!.input.split('\nEVIDENCE\n')[1].split('\n').filter((line) => line.startsWith('{'))).toHaveLength(4);
     // A line with a figure its claim does not have goes; a disagreement needs two sides.
     expect(river.apart).toHaveLength(1);
     expect(river.apart[0].sides.map((side: any) => [side.say, side.lines.map((line: any) => [line.text, line.claim.ref])])).toEqual([['No', [['Marlow Dean argues that the platform keeps it.', ref(NEVER)]]], ['At Orlo they do', [['Orlo pays holders 3% a year, says Ada Renner.', ref(ORLO)]]]]);
     expect(river.events).toEqual([{ date: '2025-06-17', label: 'Harbor Act passes Senate' }]);
     // The answer counts them from now on, so that both say the same number.
     expect(await answerOf(trail, stop)).toMatchObject({ river: true, counts: { claims: 5, sources: 2 } });
+  });
+
+  it('keeps every claim the answer cites, also one the sorting left out, and no longer counts what does not belong', async () => {
+    answers.look = [INTEREST];
+    // c1 is what Harborpay keeps, c2 the ban; the last two are only said to bear on it.
+    answers.answer = [POINTS({ bears: ['c1', 'c2', 'c3', 'c4'], points: [{ head: 'Harborpay shares it', lines: ['It keeps half and pays the rest to shops, says Ada Renner.[c1]', 'Banks asked for a ban, says Marlow Dean.[c2]'] }] })];
+    const { trail, stop } = await started({ question: 'who keeps the interest' });
+    expect((await answerOf(trail, stop)).counts.claims).toBe(4);
+    answers.river = [(request: Request) => ({ rows: [{ name: 'Who keeps it', note: 'platforms and shops', claims: RIVER(request).rows[0].claims.slice(0, 1) }] })];
+    await sorted(trail, stop);
+    const { river } = await view(trail, stop);
+    expect(river.rows.map((row: any) => [row.name, row.claims.map((claim: any) => claim.ref)])).toEqual([['Who keeps it', [ref(HALF)]], ['Also in the answer', [ref(BAN)]]]);
+    expect(river).toMatchObject({ counts: { claims: 2 }, changed: null, apart: [], missing: null, events: [] });
+    expect((await answerOf(trail, stop)).counts.claims).toBe(2);
   });
 
   it('leaves out what does not say the same as its source', async () => {
@@ -735,6 +752,17 @@ describe('how the sources feed into a question', () => {
     answers.confirm = [{ verdicts: [] }];
     await sorted(trail, stop);
     expect((await view(trail, stop)).river).toMatchObject({ changed: null, apart: [] });
+  });
+
+  it('says nothing about what changed without the claims that show it', async () => {
+    answers.look = [INTEREST];
+    answers.answer = [POINTS()];
+    const { trail, stop } = await started({ question: 'who keeps the interest' });
+    for (const changed of ['In September 2026 the talk was about a ban, and now it is not.', 'In March 2019 nobody talked about it.[c1]', 7]) {
+      answers.river = [(request: Request) => RIVER(request, { changed, apart: [] })];
+      await sorted(trail, stop);
+      expect((await view(trail, stop)).river.changed).toBeNull();
+    }
   });
 
   it('belongs to one answer: a new answer needs it sorted again, and one that came in between is not mixed up', async () => {

@@ -48,10 +48,11 @@ const connectRules = (count: number, more: boolean) => [
   more
     ? `connections: ${count} more claims that say something ALREADY SHOWN does not, the strongest first. Fewer when the rest only share a word with the question.`
     : `connections: the ${count} claims that connect best with the question for this audience, the strongest first. The first three together should be able to carry the piece. At least two should be ones the audience would not expect. No two that make the same point, and no more than two from one source unless it is about exactly this. Fewer when the rest only share a word with the question.`,
-  'why: one or two short, plain sentences, at most 200 characters, on what the claim adds to the question. Do not repeat the claim or its figures. When it works better as an objection or a risk than as the opening, say so.',
-  'coverage: what the research holds on the question and what it lacks, in one to three plain sentences for Mark to read. Name the closest claims and when they were said. When the question turns on something no claim covers, such as an announcement or a deal, say that first.',
+  'why: one or two short, plain sentences, at most 200 characters, on what the claim shows about the question that one would not see at first. What it means, not what anyone should do or sell. Do not repeat the claim or its figures. When it works better as an objection or a risk than as the opening, say so.',
+  'coverage: what the research holds on the question and what it lacks, for Mark to read: one to three short sentences in everyday words, at most 320 characters in all. Name the closest claims by who said them and when. When the question turns on something no claim covers, such as an announcement or a deal, say that first.',
+  'The ids are only for the answer: never write one in why or coverage.',
   'missing: what the question turns on that no claim covers, in 3 to 12 words with its names, the way one would type it into a web search. null when nothing like that is missing.',
-  'harder: the toughest realistic version of the situation in the question, in 3 to 14 words, the way "pre-med" is the toughest version of "studying". It is a setting that completes "Is it possible to do this in ...?", not a question, such as "a regulated market, on a Sunday, with no pre-funding".',
+  'harder: the toughest realistic version of the situation in the question, in 3 to 10 words with one or two conditions, the way "pre-med" is the toughest version of "studying". It is a setting that completes "Is it possible to do this in ...?", not a question, such as "a regulated market on a Sunday, with no pre-funding".',
   `Dates: ${DATE_FIELDS} Say when something older than about three months was said.`,
   'Return JSON only: {"connections":[{"id":"c12","why":"..."}],"coverage":"...","missing":null,"harder":"..."}',
 ];
@@ -72,6 +73,11 @@ const plainCoverage = (names: NameCount[], connections: number) =>
 /** The claims offered to choose from, as the AI sees them. */
 const claimLine = (claim: ClaimRow, id: string) => JSON.stringify({ id, claim: claim.text, source: claim.source.slice(0, 120), ...claimDates(claim) });
 const supportOf = (claims: ClaimRow[]) => claims.map((claim) => [claim.text, claim.source, claim.said_on, claim.about_on].filter(Boolean).join('\n')).join('\n');
+
+/** The ids the AI chooses by mean nothing on the page: "(c7)" goes, and "(c7, 2026)" becomes "(2026)". */
+export const withoutIds = (text: string) => text
+  .replace(/\b[cw]\d{1,3}\b(?:\s*(?:,|;|&|and)\s*(?=[cw]\d))?[,;:]?\s*/g, '')
+  .replace(/\s*(?:\(\s*\)|\[\s*\])/g, '').replace(/([([])\s+/g, '$1').replace(/\s+([)\].,;:!?])/g, '$1').replace(/\s{2,}/g, ' ').trim();
 
 type Question = Pick<PrepSettings, 'question' | 'topic' | 'format' | 'audience' | 'audience_note' | 'harder'>;
 /** Recent answers, so that opening the page again or going back costs nothing. */
@@ -128,15 +134,15 @@ export async function findConnections(settings: Question, exclude: string[] = []
     const seen = new Set<string>();
     const connections = (Array.isArray(raw?.connections) ? raw.connections : []).flatMap((item: any) => {
       const claim = byId.get(String(item?.id ?? '').trim());
-      const why = plain(item?.why, 260);
+      const why = withoutIds(plain(item?.why, 260));
       // A reason with a figure of its own would put a number on the page that nobody said.
       if (!claim || seen.has(claim.ref) || why.length < 12 || missingFigures(why, everything).length) return [];
       seen.add(claim.ref);
       return [{ claim, why }];
     }).slice(0, wanted) as Array<{ claim: ClaimRow; why: string }>;
-    const text = plain(raw?.coverage, 700);
+    const text = withoutIds(plain(raw?.coverage, 700));
     const sound = text.length >= 20 && !missingFigures(text, everything).length && !inventedDates(text, everything).length;
-    const harder = plain(raw?.harder, PREP_LIMITS.harder).replace(/[.?!]+$/, '');
+    const harder = withoutIds(plain(raw?.harder, PREP_LIMITS.harder)).replace(/[.?!]+$/, '');
     return {
       connections,
       coverage: { text: sound ? text : plainCoverage(names, connections.length), missing: plain(raw?.missing, 120) || null, names },

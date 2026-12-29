@@ -19,10 +19,10 @@ export class PrepError extends Error {
 
 /** `drafts`: how many test drafts come with the four hook versions; talking points have neither. */
 export const PREP_FORMATS = [
-  { id: 'x', label: 'X post', note: 'Four hook versions, then two test drafts built on the strongest two, each under 280 characters with a different opener.', takes: 'about a minute' },
-  { id: 'thread', label: 'X thread', note: 'Four hook versions, then two test threads of 5 to 7 posts. The first post opens with the hard question or the flipped view; then the mechanism, the evidence, the turn and the ask.', takes: 'about two minutes' },
-  { id: 'linkedin', label: 'LinkedIn post', note: 'Four hook versions, then two test drafts of up to 1,300 characters. The first line is the hard question or the flipped view; short paragraphs; one question to close.', takes: 'about a minute' },
-  { id: 'points', label: 'Talking points', note: 'An opener, 3 to 5 points with evidence, answers to pushback, questions to ask, and a close.', takes: 'about a minute' },
+  { id: 'x', label: 'X post', note: 'Four hook versions, then two test drafts built on the strongest two, each under 280 characters with a different opener.', takes: 'about half a minute' },
+  { id: 'thread', label: 'X thread', note: 'Four hook versions, then two test threads of 5 to 7 posts. The first post opens with the hard question or the flipped view; then the mechanism, the evidence, the turn and the ask.', takes: 'about half a minute' },
+  { id: 'linkedin', label: 'LinkedIn post', note: 'Four hook versions, then two test drafts of up to 1,300 characters. The first line is the hard question or the flipped view; short paragraphs; one question to close.', takes: 'about half a minute' },
+  { id: 'points', label: 'Talking points', note: 'An opener, 3 to 5 points with evidence, answers to pushback, questions to ask, and a close.', takes: 'under a minute' },
 ] as const;
 export type PrepFormat = (typeof PREP_FORMATS)[number]['id'];
 
@@ -85,18 +85,25 @@ export const PREP_LIMITS = { question: 500, note: 200, harder: 160, tones: 2, op
  * The instructions behind them
  * ------------------------------------------------------------------ */
 
+/** The hook versions and test drafts were written again on 27 December 2026, after the first real posts came out too dense: compared on the live site, these gave the better ones. */
 export const DEFAULT_PREP_INSTRUCTION = [
   'Voice: Sophisticated but conversational; well read, never stiff or MBA-speak.',
   "Facts: Only from the claims. What comes from outside Mark's research is marked as outside. Never stretch a claim, and never make up a quote.",
   'Two tones: The first sets the structure, the second the texture.',
   [
-    'Hook versions: Four, each sharper than the last.',
+    'Hook versions: Four, each sharper than the last. A stranger scrolling past gets each one in a single reading.',
     '1 Plain topic: what it is about.',
-    '2 Add a number: a figure from the evidence that makes it specific.',
-    '3 Flip the usual view: what most people think against what is true, with numbers from the evidence.',
-    '4 Ask the hard question: the toughest version of the situation, asked as "Is it possible...?"',
+    '2 Add a number: the figure from the evidence that shows how big this is or what it costs, never a minor detail.',
+    '3 Flip the usual view: first what most people in this audience really think, said outright ("Most people read this as a trading deal."), then what is true, with the fact that shows it.',
+    '4 Ask the hard question: the toughest version of the situation, asked as "Is it possible...?", in at most 20 words, with the one or two conditions that make it hard.',
   ].join('\n'),
-  'Test drafts: The first is built on the hard question, the second on the flipped view. Each starts with its opener, and the very next line pays the opener off. Never write "I shouldn\'t be saying this", and never add a line about Mark\'s credentials.',
+  'Test drafts: The first is built on the hard question, the second on the flipped view. Each starts with its opener, and the hook fits it. After "I have a question" comes the question, and the next line answers it outright. After an opener that promises something, such as "I bet you didn\'t know this" or "This will cost you money", comes what it promises, told as a statement. Never write "I shouldn\'t be saying this", and never add a line about Mark\'s credentials.',
+  'Test drafts: One draft makes one argument, the way Mark would tell a smart friend over coffee what he just worked out. A short post has room for one fact, two at most, and the fact is a number, a date or something a named company did. Leave out the rest, however good, and every caveat the argument does not need. Each sentence follows from the one before, so that in a row they tell one small story: the tension, the answer, the proof, what it means for the reader, the close. Nothing that only makes sense with the source open. Say who a person is and what a product is the first time ("Ada Cole, who runs payments at Orlo", "USDH, Hyperliquid\'s own dollar"), or leave the name out.',
+  [
+    'Test drafts: Two examples of the form, invented and about something else. / is a new line, // a blank line.',
+    'I have a question: / is it possible to pay a driver in Lagos on a Sunday night? // By bank, no. The transfer sits until Monday, and so does the driver. // Orlo already pays 4,000 drivers every Sunday in stablecoins. The rail stopped being the hard part. // Who at your company is allowed to say yes to it?',
+    'Nobody tells you this: / most people think airlines sell seats. They sell points. // Banks paid Meridian $5.6 billion for miles last year, more than it earned from flying. The planes are the marketing. // What is your company really selling?',
+  ].join('\n'),
   'Talking points: Made to be said out loud to one person. Open with the news and what is interesting about it for them, in about 15 seconds. Each point is one sentence to say, then what backs it up, then why it matters to them. Take the pushback they are most likely to raise, and answer it by first granting what is true.',
 ].join('\n\n');
 

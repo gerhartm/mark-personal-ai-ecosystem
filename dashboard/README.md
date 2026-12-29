@@ -1093,10 +1093,11 @@ up to 14, and up to 10 phrases to look for. The strongest claims of those topics
 and the closest matches by word, at most 90, go into a second one, which chooses
 six (eight for talking points) with a reason for each, says what the research
 lacks, and suggests the harder setting. The first three are ticked. A reason, a
-summary or a setting with a figure or a date no claim has is not shown. The
-answer is kept in memory for an hour, so the same question is not paid for twice.
-How often the research mentions the names in the question is counted without an
-AI.
+summary or a setting with a figure or a date no claim has is not shown, and the
+short ids the AI chooses by are taken out of all three. The answer is kept in
+memory for an hour, so the same question is not paid for twice. How often the
+research mentions the names in the question is counted without an AI; a company
+called like a thing, such as Bridge, counts only where it is written as a name.
 
 **From outside.** "Search the web" looks up what the research lacks, only when
 Mark presses it: his question and a phrase for what is missing go to OpenAI's web
@@ -1109,25 +1110,41 @@ from each tone and goal he picked (the Control center page "Prep tones and
 goals"), and a pack of evidence: the ticked claims first, then the others, the
 closest matches, objections from the topic pages and the outside facts he ticked,
 each with a short id and the words it rests on. The pack is saved with the piece,
-so every later change works from the same evidence. A post comes as four versions
-of its hook, each sharper than the last, and two test drafts built on the
-strongest two with an opener each. Talking points come as an opener, three to
-five points with what backs them up, answers to pushback, questions to ask, a
-close and what to be careful with.
+so every later change works from the same evidence. For a post the AI first
+weighs five angles, each on a different piece of evidence (saved as `angles`),
+and writes from the two this reader would most likely repeat: four versions of
+the hook, each sharper than the last, and two test drafts built on the strongest
+two. An opener that asks goes to the draft that asks, one that promises something
+to the other. Talking points come as an opener, three to five points with what
+backs them up, answers to pushback, questions to ask, a close and what to be
+careful with.
+
+The default instruction for posts was written again on 27 December 2026, after
+the first real X posts came out too dense. On the same questions and claims the
+new one gave clearer posts at the same cost: one argument a post, one or two
+facts, people and products introduced, and two examples of the form. High
+reasoning did not help: the posts were no better, and one took 109 seconds and 36
+cents, with a correction, instead of about 20 seconds and 8 cents.
 
 **Checks.** Every citation has to name an item of the pack. A figure has to be in
 an item cited there, a name or a date in the pack or the question, and words in
 quotation marks in a passage exactly like that. Length (as X counts it), openers,
 the number of posts in a thread, emoji, hashtags and links are checked as well.
-What fails goes back to the AI once. What still fails is saved with a warning
-above the draft, because Mark reads and edits every draft before he uses it. No
-check can tell whether a sentence says more than the claim it cites.
+Then a second model (`crypto_prep_research`, `prep-check.ts`) reads every text
+next to the evidence and lists what a source does not say: someone else did it,
+a plan told as done, another amount or product, a cause nobody gave. It has to
+quote words that are in the text, or the finding is ignored. A sharper line that
+does not hold up is left out. Everything else that fails goes back to the AI
+once, and what still fails is saved with a warning above the draft, because Mark
+reads and edits every draft before he uses it. When the second model does not
+answer, the piece is saved and its page says it was not compared (`compared`,
+`mismatches`). It is a model as well, so it can miss something.
 
 **Afterwards** he can ask for a change, have another hook version drafted, turn a
 draft into another format (a piece of its own), or edit the text himself, after
-which its figures and names are checked again. Each is a further revision in Saved
-work. Talking points can be practised with the answers hidden, printed as a card,
-or copied as notes.
+which its figures and names are checked again; his own words are not sent to be
+compared. Each is a further revision in Saved work. Talking points can be
+practised with the answers hidden, printed as a card, or copied as notes.
 
 A draft takes longer than a page can wait for one answer, so every request is a
 job in the background (`prep-jobs.ts`; four at once, twenty started a minute, kept
@@ -1161,7 +1178,7 @@ and Ask, and since 26 December 2026 Prep:
 | Haseeb and Tarun bots | `crypto_creators` | each draft, and its one correction if the checks fail |
 | Ask | `crypto_ask` | each answer on a topic page |
 | Prep | `crypto_prep` | each draft or set of talking points, each change, and one correction if the checks fail |
-| Prep research | `crypto_prep_research` | two requests to find the claims for a question, and a web search when Mark asks for one |
+| Prep research | `crypto_prep_research` | two requests to find the claims for a question, a web search when Mark asks for one, and comparing each text with its sources |
 
 Each job has a route (OpenAI direct or Hermes), a model (`gpt-6.2-astra`,
 `gpt-6-astra`, `gpt-6.2-sol`, `gpt-5.6-sol` or `gpt-6.1-terra`; the three newer

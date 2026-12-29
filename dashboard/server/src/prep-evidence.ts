@@ -61,6 +61,8 @@ export function nameCounts(question: string, claims = loadClaims(), most = 6): N
     const joined = /[^\p{L}\p{N}]/u.test(bare);
     const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${joined ? `${[...key].map(escape).join('[^\\p{L}\\p{N}]?')}\\]?` : escape(bare)}(?:['’]?s)?(?![\\p{L}\\p{N}])`, 'giu');
     const mentions: ClaimRow[] = [];
+    /** Those that write it as a name: "Bridge" the company, not a bridge between chains. */
+    const named: ClaimRow[] = [];
     const spellings: string[] = [];
     let capital = 0;
     let lower = 0;
@@ -74,7 +76,7 @@ export function nameCounts(question: string, claims = loadClaims(), most = 6): N
         // A capital at the start of a sentence says nothing, unless there are more in the word (USDT, x402).
         const opens = match.index === 0 || /[.!?]["'”’)]*\s$/.test(claim.text.slice(0, match.index));
         const capitals = /\p{Lu}|\p{N}/u;
-        if (capitals.test(spelling)) spellings.push(spelling);
+        if (capitals.test(spelling)) { spellings.push(spelling); if (named.at(-1) !== claim) named.push(claim); }
         if (capitals.test(opens ? spelling.slice(1) : spelling)) capital++; else if (opens) opening++; else lower++;
       }
     }
@@ -82,7 +84,8 @@ export function nameCounts(question: string, claims = loadClaims(), most = 6): N
     // "Haseeb said ..." always opens its sentence, so a word seen a few times and never in lower case is a name as well.
     if (!(capital > lower || (!lower && (typedAsName || opening > 2)))) return;
     seen.add(key);
-    found.push({ name: usual(spellings) ?? bare, claims: mentions.length, newest: newestOf(mentions) });
+    const counted = named.length ? named : mentions;
+    found.push({ name: usual(spellings) ?? bare, claims: counted.length, newest: newestOf(counted) });
   });
   return found.slice(0, most);
 }
@@ -231,11 +234,16 @@ export const wordsBehind = (item: PackItem) => (item.kind === 'web'
   ? [item.fact.fact, item.fact.title, item.fact.date].filter(Boolean).join('\n')
   : [item.claim.text, item.passage, item.claim.source, item.claim.said, item.about].filter(Boolean).join('\n'));
 
-/** The evidence as the AI gets it: one line of JSON per item, ticked claims first. */
+/** One piece of evidence as a line of JSON. `notes`: with why it connects, which is written by an AI and proves nothing. */
+const evidenceLine = (item: PackItem, notes: boolean) => JSON.stringify(item.kind === 'web'
+  ? { id: item.id, outside_fact: item.fact.fact, date: item.fact.date, page: item.fact.title }
+  : { id: item.id, claim: item.claim.text, source: item.claim.source, said: item.claim.said, about: item.about, ...(notes && item.why ? { why_it_connects: item.why } : {}), passage: item.passage || null });
+/** Every piece of evidence and nothing else, for comparing a text with it. */
+export const evidenceText = (pack: Pack) => `EVIDENCE\n${pack.items.map((item) => evidenceLine(item, false)).join('\n')}`;
+
+/** The evidence as the AI writes from it: ticked claims first, then the others, outside facts and objections. */
 export function packText(pack: Pack, format: PrepSettings['format']) {
-  const line = (item: PackItem) => JSON.stringify(item.kind === 'web'
-    ? { id: item.id, outside_fact: item.fact.fact, date: item.fact.date, page: item.fact.title }
-    : { id: item.id, claim: item.claim.text, source: item.claim.source, said: item.claim.said, about: item.about, ...(item.why ? { why_it_connects: item.why } : {}), passage: item.passage || null });
+  const line = (item: PackItem) => evidenceLine(item, true);
   const claims = pack.items.filter((item) => item.kind === 'claim');
   const section = (title: string, items: PackItem[]) => (items.length ? [`${title}\n${items.map(line).join('\n')}`] : []);
   return [

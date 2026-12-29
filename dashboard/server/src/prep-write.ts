@@ -9,9 +9,10 @@
  * fit, and outside facts he asked for.
  *
  * Every citation has to name a piece of that evidence, and every figure, name
- * and quote has to be in it. What fails is written again once; what still fails
- * is saved with a warning that says so, because Mark reads and edits each draft
- * before he uses it, and a warning he can check beats a draft he never sees.
+ * and quote has to be in it. A second model then compares each sentence with
+ * what it cites (prep-check.ts). What fails is written again once; what still
+ * fails is saved with a warning that says so, because Mark reads and edits each
+ * draft before he uses it, and a warning he can check beats a draft he never sees.
  */
 import { effectiveRoute, generate, routeLabel } from './ai-client.js';
 import { audit, db, one } from './db.js';
@@ -21,6 +22,7 @@ import {
   type PrepFormat, type PrepHook, type PrepOpener, type PrepSettings, type PrepTone,
 } from './prep-settings.js';
 import { buildPack, describeClaims, isKnownName, missingFigures, packText, questionWords, wordsBehind, type Connection, type OutsideFact, type Pack } from './prep-evidence.js';
+import { compareWithSources, stillThere, type Mismatch, type NamedText } from './prep-check.js';
 import { findConnections, type Coverage } from './prep-research.js';
 import { moveMarks, postLength, readMarked, writeMarked, type Marked } from './prep-text.js';
 import { DATE_FIELDS, todayUtc } from './release-dates.js';
@@ -84,6 +86,12 @@ export type PrepPiece = {
   careful: string[];
   /** What did not pass a check, in words for Mark. */
   warnings: string[];
+  /** A second model has compared the text as it stands with its sources. */
+  compared?: boolean;
+  /** What it found that is still in the text; each is in the warnings too. */
+  mismatches?: Mismatch[];
+  /** The angles that were weighed before writing, each with the evidence it rests on. */
+  angles?: Array<{ id: string; text: string }>;
   pack: Pack;
   coverage: Coverage | null;
   connections: Connection[];
@@ -102,9 +110,18 @@ const oneLine = (value: unknown, limit: number) => readMarked(String(value ?? ''
  * What is asked
  * ------------------------------------------------------------------ */
 
-/** The first draft gets the first opener picked, the second the second; the two extra hook versions share them. */
+/** Openers that lead into a question; the others promise something to know. */
+const ASKING = new Set<PrepOpener>(['question', 'whatif']);
+/**
+ * Which opener a draft gets. "I have a question" belongs to the draft that asks
+ * one and "Nobody tells you this" to the one that tells something; two of a kind
+ * go in the order they were picked. The two extra hook versions share them.
+ */
 export function openerFor(settings: Pick<PrepSettings, 'openers'>, hook: PrepHook): PrepOpener | null {
-  return settings.openers[hook === 'hard' || hook === 'number' ? 0 : 1] ?? null;
+  const asking = settings.openers.filter((opener) => ASKING.has(opener));
+  const telling = settings.openers.filter((opener) => !ASKING.has(opener));
+  const pair = telling.length > 1 ? telling : [asking[0] ?? null, asking[1] ?? telling[0] ?? null];
+  return pair[hook === 'hard' || hook === 'number' ? 0 : 1] ?? null;
 }
 
 const POST_FORMAT: Record<Exclude<PrepFormat, 'points'>, string> = {
@@ -147,13 +164,14 @@ function postRules(settings: PrepSettings, hooks: boolean) {
   const spicy = settings.tones.includes('spicy');
   return [
     POST_FORMAT[settings.format as Exclude<PrepFormat, 'points'>],
-    'OPENERS names the opener of each draft: the draft starts with it, word for word, then runs on naturally, after a colon, a full stop or straight into the sentence. Where it says none, the draft starts straight with its hook. The hook version follows close to word for word, and a question that the hook or the goal calls for stays, whatever the tone says. pays_off: one short line on how the next line pays the opener off.',
+    'OPENERS names the opener of each draft: the draft starts with it, word for word, then a colon and a new line, or it runs straight into the sentence. Where it says none, the draft starts straight with its hook. The hook version follows, fitted to the opener: after one that promises something it is told, not asked. A question that the hook or the goal calls for stays, whatever the tone says. pays_off: one short line on how the next line pays the opener off.',
     settings.tones.length
       ? `Tone marks: put each stretch that carries a tone in a tag with its name, such as <${settings.tones[0]}>...</${settings.tones[0]}>, inside the text. Every draft has at least one for each tone picked. Tags do not count toward the length and never sit inside each other. tones: for each tone, one short line on how it shows up in this draft, such as "takes a side, bank rails against stablecoin rails".`
       : 'tones: [].',
     ...(hooks ? [
+      'angles: before anything else, five different ones, each resting on a different piece of the evidence, whether Mark ticked it or not. An angle says in one sentence what this reader believes now, what that piece shows instead, and what it changes for them. Look for what surprises, not for what sits closest to the question. Then take the two angles this reader would most likely repeat to a colleague, and write the hook versions and both drafts from those.',
       'hooks: the four versions, with the ids plain, number, flip and hard, each 40 to 260 characters and cited where it gives a fact. They are about the same question, and each is sharper than the one before.',
-      'harder: the version of the situation the hard question is asked about, in 3 to 14 words. Use HARDER when the request gives one.',
+      'harder: the version of the situation the hard question is asked about, in 3 to 10 words. Use HARDER when the request gives one; when it is long, keep the one or two conditions that matter most.',
       ...(spicy ? ['spicier: one more line of at most 200 characters, spicier than the drafts, aimed at something a company or a person in the evidence said or did, cited. null when the evidence does not warrant one.'] : []),
       'could_name: the name of one company or person in the evidence that the drafts leave out and that would sharpen them. null when none would.',
     ] : []),
@@ -163,7 +181,7 @@ function postRules(settings: PrepSettings, hooks: boolean) {
 
 const DRAFT_SHAPE = '{"hook":"hard","posts":["..."],"pays_off":"...","tones":[{"tone":"spicy","how":"..."}]}';
 const POST_SHAPE = (settings: PrepSettings, hooks: boolean) => (hooks
-  ? `{"harder":"...","hooks":[{"id":"plain","text":"..."},{"id":"number","text":"..."},{"id":"flip","text":"..."},{"id":"hard","text":"..."}],"drafts":[${DRAFT_SHAPE},{"hook":"flip", ...}],${settings.tones.includes('spicy') ? '"spicier":null,' : ''}"careful":["..."],"could_name":null}`
+  ? `{"angles":[{"id":"c4","angle":"..."}],"harder":"...","hooks":[{"id":"plain","text":"..."},{"id":"number","text":"..."},{"id":"flip","text":"..."},{"id":"hard","text":"..."}],"drafts":[${DRAFT_SHAPE},{"hook":"flip", ...}],${settings.tones.includes('spicy') ? '"spicier":null,' : ''}"careful":["..."],"could_name":null}`
   : `{"drafts":[${DRAFT_SHAPE}],"careful":["..."]}`);
 
 const pointsRules = (settings: PrepSettings) => [
@@ -189,7 +207,8 @@ function instructions(settings: PrepSettings, hooks: boolean) {
   ];
 }
 
-const openersText = (settings: PrepSettings, hooks: PrepHook[]) => `OPENERS\n${hooks.map((hook) => `${hook}: ${labelOf(PREP_OPENERS, openerFor(settings, hook)) || 'none'}`).join('\n')}`;
+type OpenerOf = (hook: PrepHook) => PrepOpener | null;
+const openersText = (openerOf: OpenerOf, hooks: PrepHook[]) => `OPENERS\n${hooks.map((hook) => `${hook}: ${labelOf(PREP_OPENERS, openerOf(hook)) || 'none'}`).join('\n')}`;
 const requestFor = (settings: PrepSettings, pack: Pack, extra: string[]) => [
   `TODAY\n${todayUtc()}`, `QUESTION\n${settings.question}`, `AUDIENCE\n${audienceText(settings)}`,
   ...extra, packText(pack, settings.format),
@@ -318,11 +337,11 @@ export function draftIssues(drafts: PrepDraft[], context: Context, options: { ed
 }
 
 type Read<T> = { value: T | null; issues: Issue[] };
-type Posts = Pick<PrepPiece, 'harder' | 'hooks' | 'drafts' | 'spicier' | 'could_name' | 'careful'>;
+type Posts = Pick<PrepPiece, 'harder' | 'hooks' | 'drafts' | 'spicier' | 'could_name' | 'careful' | 'angles'>;
 const notes = (raw: unknown) => (Array.isArray(raw) ? raw : []).map((note) => oneLine(note, 240)).filter((note) => note.length > 9).slice(0, 3);
 
 /** Reads the hook versions and drafts out of an answer. `expected`: the hook each draft should be built on. */
-export function readPosts(raw: any, context: Context, expected: PrepHook[], hooksToo: boolean): Read<Posts> {
+export function readPosts(raw: any, context: Context, expected: PrepHook[], hooksToo: boolean, openerOf: OpenerOf = (hook) => openerFor(context.settings, hook)): Read<Posts> {
   const { settings, ids } = context;
   const issues: Issue[] = [];
   const mark = (value: unknown, label: string, tones: PrepTone[] = []) => {
@@ -339,7 +358,7 @@ export function readPosts(raw: any, context: Context, expected: PrepHook[], hook
     // A thread's posts are numbered on the page; a post that came in pieces is one text.
     const parts: string[] = settings.format === 'thread' ? texts.map((text: string, at: number) => text.replace(new RegExp(`^\\s*${at + 1}\\s*(?:/\\s*\\d+|[.)])\\s+`), '')) : [texts.join('\n\n')];
     const posts = parts.map((text) => mark(text, label, settings.tones));
-    const opener = openerFor(settings, hook);
+    const opener = openerOf(hook);
     return [{ hook, opener, opener_end: openerEnd(posts[0].text, opener), pays_off: oneLine(row?.pays_off, 200).replace(/[.]$/, ''), posts, tones: notesFor(settings, row?.tones) }];
   });
   issues.push(...draftIssues(drafts, context));
@@ -355,8 +374,13 @@ export function readPosts(raw: any, context: Context, expected: PrepHook[], hook
   const written = flat(drafts.flatMap((draft) => draft.posts.map((post) => post.text)).join(' '));
   const name = oneLine(raw?.could_name, 40);
   const named = name && flat(context.everything).includes(flat(name)) && !written.includes(flat(name)) ? name : null;
+  const angles = (hooksToo && Array.isArray(raw?.angles) ? raw.angles : []).flatMap((item: any) => {
+    const id = String(item?.id ?? '').replace(/[[\]\s]/g, '').toLowerCase();
+    const text = oneLine(item?.angle, 400);
+    return ids.has(id) && text.length > 19 ? [{ id, text }] : [];
+  }).slice(0, 5);
   return {
-    value: drafts.length ? { harder: settings.harder || oneLine(raw?.harder, PREP_LIMITS.harder), hooks, drafts, spicier, could_name: named, careful: notes(raw?.careful) } : null,
+    value: drafts.length ? { harder: settings.harder || oneLine(raw?.harder, PREP_LIMITS.harder), hooks, drafts, spicier, could_name: named, careful: notes(raw?.careful), ...(angles.length ? { angles } : {}) } : null,
     issues,
   };
 }
@@ -405,6 +429,42 @@ export function readPoints(raw: any, context: Context): Read<TalkingPoints> {
   };
 }
 
+/* ------------------------------------------------------------------ *
+ * What a second model compares with the sources
+ * ------------------------------------------------------------------ */
+
+const SPICIER = 'The spicier line';
+const bare = (marked: Marked) => writeMarked({ ...marked, marks: [] });
+/** Every text of a post under the name its other checks use. */
+function postTexts({ hooks, drafts, spicier }: Posts): NamedText[] {
+  return [
+    ...hooks.map((hook) => ({ where: `The hook version "${hookOf(hook.id).label}"`, text: bare(hook) })),
+    ...drafts.flatMap((draft) => draft.posts.map((post, index) => ({ where: `${draftLabel(draft.hook, drafts.length === 1)}${draft.posts.length > 1 ? `, post ${index + 1}` : ''}`, text: bare(post) }))),
+    ...(spicier ? [{ where: SPICIER, text: bare(spicier) }] : []),
+  ];
+}
+function pointTexts(points: TalkingPoints): NamedText[] {
+  return [
+    { where: 'The opener', text: bare(points.open) },
+    ...points.points.map((point, index) => ({ where: `Point ${index + 1}`, text: [point.say, point.back, point.why].map(bare).join(' ') })),
+    ...points.pushback.map((item, index) => ({ where: `Answer ${index + 1}`, text: bare(item.you) })),
+    { where: 'The close', text: bare(points.close) },
+    ...(points.careful.length ? [{ where: 'A note', text: points.careful.map(bare).join(' ') }] : []),
+  ].filter((item) => item.text);
+}
+const mismatchIssue = ({ where, says, source }: Mismatch): Issue => ({
+  serious: true,
+  ai: `${where} says "${says}". The evidence does not: ${source} Say only what the evidence says, or leave it out.`,
+  mark: `${where} says "${says}". Its source says something else: ${source}`,
+});
+/** Compares a post with its evidence. A sharper line that does not hold up is left out, not written again. */
+const comparePosts = (pack: Pack) => async (posts: Posts) => {
+  const found = await compareWithSources(postTexts(posts), pack);
+  if (found?.some((item) => item.where === SPICIER)) posts.spicier = null;
+  return found?.filter((item) => item.where !== SPICIER) ?? null;
+};
+const comparePoints = (pack: Pack) => (points: TalkingPoints) => compareWithSources(pointTexts(points), pack);
+
 /** The issues Mark should know of, each once. */
 const warningsFrom = (issues: Issue[]) => [...new Set(issues.filter((issue) => issue.serious).map((issue) => issue.mark))].slice(0, 8);
 
@@ -414,22 +474,34 @@ const warningsFrom = (issues: Issue[]) => [...new Set(issues.filter((issue) => i
 
 type Stage = (text: string) => void;
 
+/** What a piece keeps of the checks. */
+type Outcome = Pick<PrepPiece, 'compared' | 'mismatches'> & { warnings: string[] };
+type Checked<T> = { value: T; issues: Issue[]; found: Mismatch[] | null };
+const outcome = ({ issues, found }: Checked<unknown>): Outcome => ({ warnings: warningsFrom(issues), compared: found !== null, mismatches: found ?? [] });
+const aboutHooks = (where: string) => where.startsWith('The hook version');
+/** What was wrong with the hook versions stays while only the drafts are written again. */
+const withHooks = (piece: PrepPiece, own: Outcome): Outcome => ({
+  ...own, warnings: [...piece.warnings.filter(aboutHooks), ...own.warnings], mismatches: [...(piece.mismatches ?? []).filter((item) => aboutHooks(item.where)), ...own.mismatches!],
+});
 /**
- * Asks, checks, and asks once more when something serious fails. The better of
- * the two answers is used; what is wrong with it is returned with it.
+ * Asks, checks, has it compared with its sources, and asks once more when
+ * something serious fails. The better of the two answers is used; what is still
+ * wrong with it is returned with it. `compare` gives null when the comparison
+ * could not be done; the piece is then saved without it, and says so.
  */
-async function writeChecked<T>(request: string, rules: string[], read: (raw: any) => Read<T>, stage: Stage) {
+async function writeChecked<T>(request: string, rules: string[], read: (raw: any) => Read<T>, compare: (value: T) => Promise<Mismatch[] | null>, stage: Stage): Promise<Checked<T>> {
   const serious = (answer: { issues: Issue[] }) => answer.issues.filter((issue) => issue.serious).length;
   const ask = async (text: string) => {
     const raw = await generate(text, { task: PREP_TASK, instructions: rules, ...CALL });
-    try {
-      return { raw, ...read(parseHermesJson<any>(raw)) };
-    } catch {
-      return { raw, value: null, issues: [both('The answer was not the JSON that was asked for.')] } as { raw: string } & Read<T>;
-    }
+    let answer: Read<T>;
+    try { answer = read(parseHermesJson<any>(raw)); } catch { answer = { value: null, issues: [both('The answer was not the JSON that was asked for.')] }; }
+    if (!answer.value) return { raw, ...answer, found: null };
+    stage('Comparing each sentence with its source');
+    const found = await compare(answer.value);
+    return { raw, value: answer.value, issues: [...answer.issues, ...(found ?? []).map(mismatchIssue)], found };
   };
   const first = await ask(request);
-  if (first.value && !serious(first)) return first as { value: T; issues: Issue[] };
+  if (first.value && !serious(first)) return first as Checked<T>;
   stage('Fixing what did not pass the checks');
   const second = await ask([
     request, `YOUR LAST ANSWER\n${first.raw.slice(0, 40_000)}`,
@@ -437,7 +509,7 @@ async function writeChecked<T>(request: string, rules: string[], read: (raw: any
   ].join('\n\n')).catch((error) => { if (first.value) return null; throw error; });
   const best = !second?.value ? first : !first.value || serious(second) <= serious(first) ? second : first;
   if (!best.value) throw new PrepError('not_usable', 'The AI did not return a usable text, so nothing was saved. Try again.', 503);
-  return best as { value: T; issues: Issue[] };
+  return best as Checked<T>;
 }
 
 /** A piece as plain text with the ids of its evidence, for Saved work's search and older screens. */
@@ -533,13 +605,13 @@ export async function writePiece(actor: string, body: any, stage: Stage = () => 
   const base = { version: 2 as const, format: settings.format, settings, model, pack, coverage, connections, outside };
   if (settings.format === 'points') {
     stage('Writing your talking points');
-    const { value, issues } = await writeChecked(requestFor(settings, pack, []), instructions(settings, false), (raw) => readPoints(raw, context), stage);
-    return save(actor, { ...base, harder: '', hooks: [], drafts: [], spicier: null, could_name: null, points: value, careful: [], warnings: warningsFrom(issues) }, { action: 'write', settings });
+    const checked = await writeChecked(requestFor(settings, pack, []), instructions(settings, false), (raw) => readPoints(raw, context), comparePoints(pack), stage);
+    return save(actor, { ...base, harder: '', hooks: [], drafts: [], spicier: null, could_name: null, points: checked.value, careful: [], ...outcome(checked) }, { action: 'write', settings });
   }
   stage(settings.format === 'thread' ? 'Writing the hook versions and two test threads' : 'Writing the hook versions and two test drafts');
-  const request = requestFor(settings, pack, [...(settings.harder ? [`HARDER\n${settings.harder}`] : []), openersText(settings, TEST_HOOKS)]);
-  const { value, issues } = await writeChecked(request, instructions(settings, true), (raw) => readPosts(raw, context, TEST_HOOKS, true), stage);
-  return save(actor, { ...base, ...value, points: null, warnings: warningsFrom(issues) }, { action: 'write', settings });
+  const request = requestFor(settings, pack, [...(settings.harder ? [`HARDER\n${settings.harder}`] : []), openersText((hook) => openerFor(settings, hook), TEST_HOOKS)]);
+  const checked = await writeChecked(request, instructions(settings, true), (raw) => readPosts(raw, context, TEST_HOOKS, true), comparePosts(pack), stage);
+  return save(actor, { ...base, ...checked.value, points: null, ...outcome(checked) }, { action: 'write', settings });
 }
 
 const draftJson = (draft: PrepDraft) => ({ hook: draft.hook, posts: draft.posts.map(writeMarked), pays_off: draft.pays_off, tones: draft.tones });
@@ -562,14 +634,17 @@ export async function changePiece(actor: string, body: any, stage: Stage = () =>
   stage('Rewriting');
   const input = { action: 'change', note, ...(swapped ? { openers: settings.openers } : {}), of: piece.revision };
   if (piece.points) {
-    const { value, issues } = await writeChecked(requestFor(settings, piece.pack, [`CURRENT\n${JSON.stringify(pointsJson(piece.points))}`, change]), instructions(settings, false), (raw) => readPoints(raw, context), stage);
-    return save(actor, { ...piece, model: currentModel(), points: value, warnings: warningsFrom(issues) }, input, piece.id);
+    const checked = await writeChecked(requestFor(settings, piece.pack, [`CURRENT\n${JSON.stringify(pointsJson(piece.points))}`, change]), instructions(settings, false), (raw) => readPoints(raw, context), comparePoints(piece.pack), stage);
+    return save(actor, { ...piece, model: currentModel(), points: checked.value, ...outcome(checked) }, input, piece.id);
   }
   const hooks = piece.drafts.map((draft) => draft.hook);
-  const { value, issues } = await writeChecked(
-    requestFor(settings, piece.pack, [openersText(settings, hooks), `CURRENT\n${JSON.stringify({ drafts: piece.drafts.map(draftJson) })}`, change]),
-    instructions(settings, false), (raw) => readPosts(raw, context, hooks, false), stage);
-  return save(actor, { ...piece, settings, model: currentModel(), drafts: value.drafts, careful: value.careful.length ? value.careful : piece.careful, could_name: note && piece.could_name && note.includes(piece.could_name) ? null : piece.could_name, warnings: warningsFrom(issues) }, input, piece.id);
+  // Without new ones asked for, each draft keeps the opener it has.
+  const openerOf: OpenerOf = (hook) => (swapped ? openerFor(settings, hook) : piece.drafts.find((draft) => draft.hook === hook)?.opener ?? null);
+  const checked = await writeChecked(
+    requestFor(settings, piece.pack, [openersText(openerOf, hooks), `CURRENT\n${JSON.stringify({ drafts: piece.drafts.map(draftJson) })}`, change]),
+    instructions(settings, false), (raw) => readPosts(raw, context, hooks, false, openerOf), comparePosts(piece.pack), stage);
+  const { drafts, careful } = checked.value;
+  return save(actor, { ...piece, settings, model: currentModel(), drafts, careful: careful.length ? careful : piece.careful, could_name: note && piece.could_name && note.includes(piece.could_name) ? null : piece.could_name, ...withHooks(piece, outcome(checked)) }, input, piece.id);
 }
 
 /** Drafts one of the other two hook versions as well, next to the drafts there are. */
@@ -580,14 +655,21 @@ export async function draftHook(actor: string, body: any, stage: Stage = () => u
   if (piece.drafts.some((draft) => draft.hook === hook.id)) throw new PrepError('drafted', 'That hook version already has a draft.', 409);
   const context = contextFor(piece.settings, piece.pack);
   stage(`Drafting ${hookOf(hook.id).short}`);
-  const { value, issues } = await writeChecked(requestFor(piece.settings, piece.pack, [
-    openersText(piece.settings, [hook.id]), `WRITE\nOne more test draft, built on this hook version (id ${hook.id}): ${writeMarked(hook)}\nIt must not repeat the drafts there are.`,
+  const checked = await writeChecked(requestFor(piece.settings, piece.pack, [
+    openersText((id) => openerFor(piece.settings, id), [hook.id]), `WRITE\nOne more test draft, built on this hook version (id ${hook.id}): ${writeMarked(hook)}\nIt must not repeat the drafts there are.`,
     `DRAFTS THERE ARE\n${JSON.stringify(piece.drafts.map(draftJson))}`,
-  ]), instructions(piece.settings, false), (raw) => readPosts(raw, context, [hook.id], false), stage);
+  ]), instructions(piece.settings, false), (raw) => readPosts(raw, context, [hook.id], false), comparePosts(piece.pack), stage);
   const order = PREP_HOOKS.map((item) => item.id);
-  const drafts = [...piece.drafts, ...value.drafts].sort((a, b) => order.indexOf(b.hook) - order.indexOf(a.hook));
-  const label = `Test ${hookOf(hook.id).test}`;
-  return save(actor, { ...piece, model: currentModel(), drafts, careful: [...new Set([...piece.careful, ...value.careful])].slice(0, 4), warnings: [...piece.warnings, ...warningsFrom(issues).map((warning) => warning.replace(/^The draft/, label))] }, { action: 'hook', hook: hook.id, of: piece.revision }, piece.id);
+  const drafts = [...piece.drafts, ...checked.value.drafts].sort((a, b) => order.indexOf(b.hook) - order.indexOf(a.hook));
+  const own = outcome(checked);
+  // A draft that stood alone was "The draft"; next to another one each is a test.
+  const asTest = (id: PrepHook) => (text: string) => text.replace(/^The draft/, `Test ${hookOf(id).test}`);
+  const [before, now] = [asTest(piece.drafts[0].hook), asTest(hook.id)];
+  return save(actor, {
+    ...piece, model: currentModel(), drafts, careful: [...new Set([...piece.careful, ...checked.value.careful])].slice(0, 4),
+    warnings: [...piece.warnings.map(before), ...own.warnings.map(now)], compared: own.compared && piece.compared === true,
+    mismatches: [...(piece.mismatches ?? []).map((item) => ({ ...item, where: before(item.where) })), ...own.mismatches!.map((item) => ({ ...item, where: now(item.where) }))],
+  }, { action: 'hook', hook: hook.id, of: piece.revision }, piece.id);
 }
 
 /** Turns one draft into another format, as a piece of its own with the same evidence. */
@@ -601,16 +683,16 @@ export async function convertDraft(actor: string, body: any, stage: Stage = () =
   const context = contextFor(settings, piece.pack);
   const name = PREP_FORMATS.find((item) => item.id === format)!.label;
   stage(format === 'thread' ? 'Turning it into a thread' : `Turning it into ${/^X/.test(name) ? 'an' : 'a'} ${name}`);
-  const { value, issues } = await writeChecked(requestFor(settings, piece.pack, [
-    openersText(settings, [draft.hook]),
+  const checked = await writeChecked(requestFor(settings, piece.pack, [
+    openersText(() => draft.opener, [draft.hook]),
     `WRITE\nTurn DRAFT into ${format === 'thread' ? 'an X thread' : `${/^X/.test(name) ? 'an' : 'a'} ${name}`}. Keep its hook, its argument and its tone. ${format === 'x' ? 'Keep only what carries the point.' : 'Where there is more room, use more of the evidence rather than more words.'}${line ? `\nWork this line in where it fits: ${writeMarked(line)}` : ''}`,
     `DRAFT\n${JSON.stringify(draftJson(draft))}`,
-  ]), instructions(settings, false), (raw) => readPosts(raw, context, [draft.hook], false), stage);
+  ]), instructions(settings, false), (raw) => readPosts(raw, context, [draft.hook], false, () => draft.opener), comparePosts(piece.pack), stage);
   const { id: from, revision, ...rest } = piece;
-  return save(actor, { ...rest, format, settings, model: currentModel(), drafts: value.drafts, careful: value.careful, could_name: null, spicier: line ? null : piece.spicier, warnings: warningsFrom(issues), from: { id: from, format: piece.format } }, { action: 'convert', format, of: { id: from, revision, hook: draft.hook } });
+  return save(actor, { ...rest, format, settings, model: currentModel(), drafts: checked.value.drafts, careful: checked.value.careful, could_name: null, spicier: line ? null : piece.spicier, ...withHooks(piece, outcome(checked)), from: { id: from, format: piece.format } }, { action: 'convert', format, of: { id: from, revision, hook: draft.hook } });
 }
 
-/** Saves a text Mark changed by hand, as a further revision; citations and marks stay where their words still are. */
+/** Saves a text Mark changed by hand, as a further revision; citations and marks stay where their words still are. His own words are not sent to be compared. */
 export function editDraft(actor: string, body: any): PrepPiece {
   const piece = loadPiece(String(body?.id ?? ''), body?.revision);
   const index = Number(body?.post ?? 0);
@@ -623,7 +705,9 @@ export function editDraft(actor: string, body: any): PrepPiece {
   if (moved.text === post.text) return piece;
   const posts = draft.posts.map((item, at) => (at === index ? moved : item));
   const drafts = piece.drafts.map((item) => (item === draft ? { ...item, posts, opener_end: openerEnd(posts[0].text, item.opener), edited: true } : item));
-  const warnings = warningsFrom(draftIssues(drafts, contextFor(piece.settings, piece.pack), { edited: true }));
+  // What was found before stays while its words are there; his own words are his.
+  const mismatches = stillThere(piece.mismatches ?? [], postTexts({ ...piece, drafts }));
+  const warnings = [...piece.warnings.filter(aboutHooks), ...warningsFrom([...draftIssues(drafts, contextFor(piece.settings, piece.pack), { edited: true }), ...mismatches.filter((item) => !aboutHooks(item.where)).map(mismatchIssue)])];
   audit(actor, 'prep.edit', piece.id, { hook: draft.hook, post: index });
-  return save(actor, { ...piece, drafts, warnings }, { action: 'edit', hook: draft.hook, post: index, of: piece.revision }, piece.id);
+  return save(actor, { ...piece, drafts, warnings, mismatches, compared: false }, { action: 'edit', hook: draft.hook, post: index, of: piece.revision }, piece.id);
 }

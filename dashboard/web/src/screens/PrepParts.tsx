@@ -86,6 +86,7 @@ export function Sources({ cited }: { cited: Cited[] }) {
 export function FactCheck({ piece, cited }: { piece: Piece; cited: Cited[] }) {
   const claims = cited.filter(({ item }) => item.kind === 'claim').length;
   const facts = cited.length - claims;
+  const edited = piece.drafts.some((draft) => draft.edited);
   const basis = [claims ? `${plural(claims, 'claim')} from your research` : '', facts ? `${plural(facts, 'outside fact')}, marked` : ''].filter(Boolean).join(' and ');
   if (piece.warnings.length) {
     return (
@@ -98,6 +99,7 @@ export function FactCheck({ piece, cited }: { piece: Piece; cited: Cited[] }) {
   return (
     <Card id="prep-check" title="Fact check" kind="good">
       <p className="prep-note">Every figure is in the source it cites, and every name is in the evidence: {basis || 'nothing is cited'}.</p>
+      {piece.compared === undefined ? null : <p className="prep-note">{piece.compared ? 'A second AI compared each sentence with its source and found nothing wrong.' : edited ? 'You changed the text since a second AI compared it with its sources.' : 'The second AI that compares each sentence with its source did not answer this time, so read it against the sources yourself.'}</p>}
       {piece.careful.map((note) => <p key={note} className="prep-note">{note}</p>)}
     </Card>
   );

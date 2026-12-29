@@ -51,12 +51,13 @@ function claimsToSort(answer: StopAnswer, question: string, claims: ClaimRow[]) 
   const found = rankClaims(claims, question, answer.names).slice(0, LIMITS.search).map((claim) => claim.ref);
   return unique([...answer.bears, ...touched, ...found]).flatMap((ref) => byRef.get(ref) ?? []).slice(0, LIMITS.claims);
 }
-/** Timeline events that could have changed what people say on a question. */
-function eventsNear(question: string, answer: StopAnswer) {
+/** Timeline events that could have changed what people say on a question: those that share the most with it and with the claims on it. */
+function eventsNear(question: string, answer: StopAnswer, claims: ClaimRow[]) {
   const views = eventViews().filter(isShown);
   const rows = views.map((view) => ({ ref: view.id, text: `${view.title}. ${view.what ?? ''}`, source: '', significance: view.weight * 2 - 1, said_on: view.when!.date }) as ClaimRow);
   const byId = new Map(views.map((view) => [view.id, view]));
-  return rankClaims(rows, `${question} ${answer.take}`, answer.names).slice(0, LIMITS.events).map((row) => byId.get(row.ref)!);
+  const said = claims.slice(0, 80).map((claim) => claim.text);
+  return rankClaims(rows, [question, answer.take, ...said].join(' '), answer.names).slice(0, LIMITS.events).map((row) => byId.get(row.ref)!);
 }
 
 /** Sorts everything that bears on a stop's question. body: { trail, stop }. */
@@ -69,7 +70,7 @@ export async function sortSources(_actor: string, body: any, stage: Stage = () =
   if (!claims.length) throw new ExploreError('no_claims', 'None of your sources says anything on this yet.', 409);
   const rows = claims.map((claim, index) => ({ id: `c${index + 1}`, claim }));
   const refs = new Map(rows.map((row) => [row.id, row.claim.ref]));
-  const events = eventsNear(question, answer);
+  const events = eventsNear(question, answer, claims);
   stage(`Sorting ${claims.length} claims`);
   const raw = parseHermesJson<any>(await generate([
     claimsText(rows).text,
@@ -107,10 +108,11 @@ export async function sortSources(_actor: string, body: any, stage: Stage = () =
   stage('Comparing it with your sources');
   const idOf = new Map([...refs].map(([value, ref]) => [ref, value]));
   // A line that says something else than its source is left out: what stands here is short, and nothing follows from it.
-  const wrong = await compareWithSources([
+  const texts = [
     ...(changed && holds(changed) ? [{ where: 'What changed', text: changed }] : []),
     ...apart.map((item, index) => ({ where: `Disagreement ${index + 1}`, text: [item.q, ...item.sides.flatMap((side) => [`${side.say}:`, ...side.lines.map((line) => `${line.text}[${idOf.get(line.claim)}]`)])].join('\n') })),
-  ], { items, counterpoints: [] }) ?? [];
+  ];
+  const wrong = (texts.length ? await compareWithSources(texts, { items, counterpoints: [] }) : null) ?? [];
   const isWrong = (where: string, text: string) => wrong.some((item) => item.where === where && (flat(text).includes(flat(item.says)) || flat(item.says).includes(flat(text))));
   const river: River = {
     made_at: new Date().toISOString(), rows: themes,

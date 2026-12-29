@@ -8,7 +8,8 @@ import { answerStop, EXPLORE_TASK } from './explore-answer.js';
 import { ideaList, thinkOfIdeas } from './explore-ideas.js';
 import { ExploreError } from './explore-settings.js';
 import { sortSources } from './explore-sources.js';
-import { askAt, askedFor, loadTrail, moveTo, openStop, startTrail, stopIn, trailList, trailView, type Start, type Trail } from './explore-trail.js';
+import { askAt, askedBefore, askedFor, loadTrail, moveTo, openStop, startTrail, stopIn, trailList, trailView, type Start, type Trail } from './explore-trail.js';
+import { RateLimit } from './guest-access.js';
 import { pageJobs, type PageJob } from './page-jobs.js';
 import { problemOf } from './prep-piece.js';
 import { RESEARCH_TASK } from './prep-research.js';
@@ -20,6 +21,13 @@ const jobs = pageJobs<ExploreJobKind>(KINDS, {
   problem: (error) => (error instanceof ExploreError ? { code: error.code, message: error.message } : problemOf(error)),
 });
 export const exploreJob = jobs.look;
+/** How often someone may ask an AI, in an object so that a test can set another limit. Looking at what is there never counts. */
+export const asking = { limit: new RateLimit(20, 60_000) };
+/** Asked before anything is written down for a question. */
+function mayAsk(actor: string) {
+  jobs.room();
+  if (asking.limit.over(actor)) throw new ExploreError('rate_limited', 'That was a lot at once. Wait a minute, then go on.', 429);
+}
 
 export const showTrail = (trail: Trail) => trailView(trail, (stop) => jobs.working('answer', `${trail.id}.${stop}`));
 type Going = { trail: ReturnType<typeof showTrail>; stop: string; job: PageJob<ExploreJobKind> | null };
@@ -33,7 +41,7 @@ const startOf = (value: any): Start | null => (['topic', 'source', 'event'].incl
 /** A new trail. body: { question, passage, start, web }. */
 export function begin(actor: string, body: any): Going {
   askedFor(body?.question);
-  jobs.room();
+  mayAsk(actor);
   const { trail, stop } = startTrail(actor, { question: body.question, passage: body.passage, start: startOf(body.start) });
   return answering(actor, trail.id, stop.id, body.web);
 }
@@ -48,20 +56,22 @@ export function goOn(actor: string, id: unknown, body: any): Going {
   if (body?.question === undefined) {
     const stop = stopIn(trail, body?.stop);
     if (stop.answered_at && !body.web && !body.again) return { trail: showTrail(moveTo(trail.id, stop.id)), stop: stop.id, job: null };
-    jobs.room();
+    const running = jobs.working('answer', `${trail.id}.${stop.id}`);
+    if (running) return { trail: showTrail(moveTo(trail.id, stop.id)), stop: stop.id, job: running };
+    mayAsk(actor);
     openStop(trail.id, stop.id);
     moveTo(trail.id, stop.id);
     return answering(actor, trail.id, stop.id, body.web);
   }
-  askedFor(body.question);
-  jobs.room();
-  const { stop } = askAt(trail.id, body.from, body);
-  openStop(trail.id, stop.id);
-  return stop.answered_at && !body.web ? { trail: showTrail(loadTrail(trail.id)), stop: stop.id, job: null } : answering(actor, trail.id, stop.id, body.web);
+  const there = askedBefore(trail, body.from, body);
+  if (there) return goOn(actor, trail.id, { stop: there.id, web: body.web });
+  mayAsk(actor);
+  return answering(actor, trail.id, askAt(trail.id, body.from, body).stop.id, body.web);
 }
 
 /** Starts what is not an answer: { kind: 'river', trail, stop } or { kind: 'ideas' }. */
 export function startExploreJob(actor: string, body: any) {
+  mayAsk(actor);
   if (body?.kind === 'river') return jobs.start(actor, 'river', { trail: loadTrail(body.trail).id, stop: String(body.stop) }, `${body.trail}.${body.stop}`);
   if (body?.kind === 'ideas') return jobs.start(actor, 'ideas', {}, 'ideas');
   throw new ExploreError('invalid_job', 'Explore cannot do that.');

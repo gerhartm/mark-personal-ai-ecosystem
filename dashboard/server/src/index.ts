@@ -1237,23 +1237,17 @@ const exploreStep = (step: (actor: string, req: any) => unknown) => async (req: 
     return reply.code(500).send({ error: 'explore_failed', message: 'That did not work. Nothing was changed.' });
   }
 };
-const exploreStarts = new RateLimit(20, 60_000);
-/** The same for what asks an AI. */
-const exploreAsk = (step: (actor: string, req: any) => unknown) => exploreStep((actor, req) => {
-  if (exploreStarts.over(actor)) throw new ExploreError('rate_limited', 'That was a lot at once. Wait a minute, then go on.', 429);
-  return step(actor, req);
-});
 app.get('/api/explore', exploreStep(() => exploreStart()));
-app.post('/api/explore/trails', exploreAsk((actor, req) => begin(actor, req.body ?? {})));
+app.post('/api/explore/trails', exploreStep((actor, req) => begin(actor, req.body ?? {})));
 app.get('/api/explore/trails/:id', exploreStep((_actor, req) => ({ trail: showTrail(loadTrail(req.params.id)) })));
 app.patch('/api/explore/trails/:id', exploreStep((actor, req) => ({ trail: showTrail(changeTrail(actor, req.params.id, req.body ?? {})) })));
 app.delete('/api/explore/trails/:id', exploreStep((actor, req) => removeTrail(actor, req.params.id)));
 /** A question typed at a stop, a door opened, or an answer asked for again: { question, from } or { stop }. */
-app.post('/api/explore/trails/:id/stops', exploreAsk((actor, req) => goOn(actor, req.params.id, req.body ?? {})));
+app.post('/api/explore/trails/:id/stops', exploreStep((actor, req) => goOn(actor, req.params.id, req.body ?? {})));
 app.get('/api/explore/trails/:id/stops/:stop', exploreStep((_actor, req) => ({ answer: stopView(req.params.id, req.params.stop) })));
 app.get('/api/explore/trails/:id/stops/:stop/sources', exploreStep((_actor, req) => riverView(req.params.id, req.params.stop)));
 app.get('/api/explore/trails/:id/prep', exploreStep((_actor, req) => forPrep(req.params.id, req.query?.stops)));
-app.post('/api/explore/jobs', exploreAsk((actor, req) => startExploreJob(actor, req.body ?? {})));
+app.post('/api/explore/jobs', exploreStep((actor, req) => startExploreJob(actor, req.body ?? {})));
 app.get('/api/explore/jobs/:id', exploreStep((_actor, req) => exploreJob(String(req.params.id))));
 
 /** How many episodes have the creator's own words, and the models the bot page writes on, for the bot page. */

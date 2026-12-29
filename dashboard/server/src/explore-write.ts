@@ -40,7 +40,7 @@ export function forPrep(id: unknown, stops: unknown) {
   const facts = new Map<string, OutsideFact>();
   for (const { item, why, picked } of turns) {
     if (item.kind === 'web') facts.set(item.fact.fact, { ...item.fact, picked: true });
-    else claims.set(item.claim.ref, { ref: item.claim.ref, why, picked: picked || Boolean(claims.get(item.claim.ref)?.picked) });
+    else { const before = claims.get(item.claim.ref); claims.set(item.claim.ref, { ref: item.claim.ref, why: before?.why ?? why, picked: picked || Boolean(before?.picked) }); }
   }
   const connections: Connection[] = connectionsFrom([...claims.values()].slice(0, MOST.claims));
   const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;

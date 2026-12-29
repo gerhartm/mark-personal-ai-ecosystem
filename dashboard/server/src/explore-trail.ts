@@ -172,16 +172,19 @@ export function startTrail(actor: string, input: { question: unknown; passage?: 
   return { trail: keep(trail), stop };
 }
 
-/** A question Mark typed at a stop. The same one asked there before is that stop again. */
+/** The stop where the same question was asked at the same place before, however he wrote it. */
+export function askedBefore(trail: Trail, from: unknown, input: { question: unknown; passage?: unknown }) {
+  const at = stopIn(trail, from);
+  const question = askedFor(input.question);
+  const passage = passageOf(input.passage) ?? '';
+  return trail.stops.find((stop) => stop.from === at.id && !stop.aside && (stop.passage ?? '') === passage && [stop.question, stop.asked ?? ''].some((text) => flat(text) === flat(question)));
+}
+/** A question Mark typed at a stop. */
 export function askAt(id: unknown, from: unknown, input: { question: unknown; passage?: unknown }) {
   const trail = loadTrail(id);
   const at = stopIn(trail, from);
-  const question = askedFor(input.question);
-  const passage = passageOf(input.passage);
-  const same = trail.stops.find((stop) => stop.from === at.id && !stop.aside && [stop.question, stop.asked ?? ''].some((text) => flat(text) === flat(question)) && (stop.passage ?? '') === (passage ?? ''));
-  if (same) return { trail: moveTo(trail.id, same.id), stop: same };
   if (trail.stops.length >= EXPLORE.stops) throw new ExploreError('trail_full', 'This trail is very long. Start a new one from here.', 409);
-  const stop = stopFor(nextId(trail), at.id, question, passage);
+  const stop = stopFor(nextId(trail), at.id, askedFor(input.question), passageOf(input.passage));
   return { trail: keep({ ...trail, at: stop.id, stops: [...trail.stops, stop] }), stop };
 }
 

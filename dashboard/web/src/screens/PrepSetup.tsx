@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ViewHead } from '../components/Desk';
 import { api, useQuery } from '../lib/api';
 import { formatDate, plural } from '../lib/desk';
+import { mapHref } from '../lib/explore';
 import { claimSource, labelOf, planChanged, type Coverage, type Job, type Outside, type Preset, type Research, type Settings, type Setup, type Tone } from '../lib/prep';
 import { startJob, useJob, type Kept } from './Prep';
 
@@ -78,8 +79,8 @@ export function PrepSetup({ setup, refreshSetup, kept, setKept, failure, start }
 
   const ask = (text: string, topic: string | null) => {
     const clean = text.trim();
-    // Outside facts belong to the question they were looked up for.
-    setKept((current) => ({ ...current, settings: { ...current.settings, question: text, topic }, outside: current.found?.question === clean ? current.outside : [] }));
+    // Outside facts belong to the question they were looked up for, and so does the trail it came from.
+    setKept((current) => ({ ...current, settings: { ...current.settings, question: text, topic, trail: undefined }, outside: current.found?.question === clean ? current.outside : [] }));
     if (clean.length >= 3) void look(clean, topic);
   };
   // "Prep from this" on a topic page: its title is the question, and its claims are looked at first.
@@ -92,6 +93,26 @@ export function PrepSetup({ setup, refreshSetup, kept, setKept, failure, start }
     // Once, for the link that was followed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arrived]);
+
+  // "Write from this trail": what its answers rest on is there already, so nothing has to be looked for.
+  const trailId = params.get('trail');
+  const [fetching, setFetching] = useState(false);
+  useEffect(() => {
+    if (!trailId) return;
+    const format = setup.formats.find((item) => item.id === params.get('format'))?.id;
+    const stops = params.get('stops') ?? '';
+    setParams({}, { replace: true });
+    setFetching(true);
+    setLookError('');
+    api<{ question: string; trail: NonNullable<Settings['trail']>; connections: Research['connections']; outside: Outside[]; coverage: Coverage }>(`/explore/trails/${encodeURIComponent(trailId)}/prep?stops=${encodeURIComponent(stops)}`)
+      .then(({ question: asked, trail, connections, outside, coverage }) => setKept((current) => ({
+        settings: { ...current.settings, question: asked, topic: null, trail, ...(format ? { format } : {}) }, outside, found: { question: asked.trim(), research: { coverage, connections, model: '' } },
+      })))
+      .catch((error) => setLookError(error instanceof Error ? error.message : 'That did not work. Try again.'))
+      .finally(() => setFetching(false));
+    // Once, for the link that was followed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trailId]);
 
   const leaveQuestion = () => {
     if (question.length >= ENOUGH && !found && looking?.question !== question) {
@@ -128,9 +149,18 @@ export function PrepSetup({ setup, refreshSetup, kept, setKept, failure, start }
           <div className="prep-field is-early">
             <label htmlFor="prep-question" className="prep-label">Question or topic</label>
             <textarea id="prep-question" className="prep-question" rows={2} maxLength={setup.limits.question} value={settings.question} placeholder="e.g. What does a market that never closes mean for stablecoin payments?"
-              onChange={(event) => set({ question: event.target.value, topic: null })} onBlur={leaveQuestion}
+              // Claims that came from a trail stay when the question is only put in other words.
+              onChange={(event) => { const { value } = event.target; setKept((current) => ({ ...current, settings: { ...current.settings, question: value, topic: null }, found: current.settings.trail && current.found ? { ...current.found, question: value.trim() } : current.found })); }} onBlur={leaveQuestion}
               onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.blur(); } }} />
-            {others.length ? <div className="prep-mono prep-starts">Or start from a topic:{others.map((topic) => <button key={topic.key} type="button" className="prep-textlink" onClick={() => ask(topic.title, topic.key)}>{topic.title}</button>)}</div> : null}
+            {fetching ? <p className="prep-mono" role="status"><span className="prep-pulse" aria-hidden="true" /> Taking your trail along…</p> : null}
+            {settings.trail ? (
+              <div className="prep-box is-good" data-testid="prep-trail">
+                <h2 className="prep-label">From your trail <Link className="prep-link" to={mapHref(settings.trail.id)}>{settings.trail.name}</Link></h2>
+                <ol className="prep-list is-numbered">{settings.trail.story.map((step) => <li key={step}>{step}</li>)}</ol>
+                <p className="prep-note">{blog ? 'The outline follows these steps.' : settings.format === 'points' ? 'The points follow these steps.' : 'The answer holds all of it, and each post takes the step or two it needs.'} <button type="button" className="prep-textlink" onClick={() => set({ trail: undefined })}>Leave the steps out</button></p>
+              </div>
+            ) : null}
+            {others.length && !settings.trail ? <div className="prep-mono prep-starts">Or start from a topic:{others.map((topic) => <button key={topic.key} type="button" className="prep-textlink" onClick={() => ask(topic.title, topic.key)}>{topic.title}</button>)}</div> : null}
           </div>
 
           <Field label="Who is it for?">

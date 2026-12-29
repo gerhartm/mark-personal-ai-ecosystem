@@ -5,6 +5,10 @@ import { Skeleton } from './components/primitives';
 import { Topics } from './screens/Topics';
 import { TopicDetail } from './screens/TopicDetail';
 import { Timeline } from './screens/Timeline';
+import { Explore } from './screens/Explore';
+import { ExploreSources } from './screens/ExploreSources';
+import { ExploreStop } from './screens/ExploreStop';
+import { ExploreTrail } from './screens/ExploreTrail';
 import { Prep } from './screens/Prep';
 import { PrepPlan } from './screens/PrepPlan';
 import { CreatorBot } from './screens/CreatorBot';
@@ -117,6 +121,10 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Topics />} />
           <Route path="/topics/:tag" element={<TopicDetail />} />
+          <Route path="/explore" element={<Explore />} />
+          <Route path="/explore/:trail" element={<ExploreStop />} />
+          <Route path="/explore/:trail/map" element={<ExploreTrail />} />
+          <Route path="/explore/:trail/sources" element={<ExploreSources />} />
           <Route path="/timeline" element={<Timeline />} />
           <Route path="/prep" element={<Prep />} />
           <Route path="/prep/plan" element={<PrepPlan />} />

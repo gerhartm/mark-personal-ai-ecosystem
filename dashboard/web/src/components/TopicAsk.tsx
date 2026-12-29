@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api, invalidate } from '../lib/api';
 import { compact } from '../lib/desk';
+import { exploreFrom } from '../lib/explore';
+import { useHighlight } from '../lib/highlight';
 import { EvidenceMarkdown } from './EvidenceMarkdown';
 import { IconAsk, IconClose } from './icons';
 import './topic-ask.css';
@@ -11,29 +13,22 @@ import './topic-ask.css';
 type Evidence = { canonical_id: string; kind: string; title?: string; snippet?: string };
 type Turn = { question: string; answer?: string; results?: Evidence[]; error?: string };
 type Passage = { highlight: string; around: string };
-type Spot = Passage & { left: number; top: number };
 
 const SUGGESTIONS = ['Explain this in plain terms', 'What is the evidence for this?', 'Who disagrees, and why?'];
-const MAX_HIGHLIGHT = 2_000;
-const BUTTON_WIDTH = 132;
-
-const squeeze = (value: string) => value.replace(/\s+/g, ' ').trim();
-
-/** The text of the paragraph or claim a selection starts in, so a short highlight keeps its sentence. */
-function aroundOf(range: Range) {
-  const start = range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer as Element : range.startContainer.parentElement;
-  return squeeze(start?.closest('p, li, blockquote, article, h1, h2, h3')?.textContent ?? '').slice(0, 3_000);
-}
+/** The two buttons beside a highlight. */
+const BUTTON_WIDTH = 236;
 
 /**
- * Ask about a topic page. Highlighting text inside `scope` shows an Ask button
- * beside it; the question and the answer open in a side panel (a bottom
- * sheet on narrow screens) that keeps the page in view. "Ask about this topic"
+ * Ask about a topic page. Highlighting text inside `scope` shows two buttons
+ * beside it: Ask, whose question and answer open in a side panel (a bottom
+ * sheet on narrow screens) that keeps the page in view, and Explore, which
+ * starts a trail from those words. "Ask about this topic"
  * opens the same panel for the whole topic, or for the current highlight, so
  * it also works from the keyboard. Every answer is saved to Ask history.
  */
 export function TopicAsk({ tag, title, scope }: { tag: string; title: string; scope: RefObject<HTMLElement | null> }) {
-  const [spot, setSpot] = useState<Spot | null>(null);
+  const { spot, read, clear } = useHighlight(scope, BUTTON_WIDTH);
+  const navigate = useNavigate();
   const [passage, setPassage] = useState<Passage | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [question, setQuestion] = useState('');
@@ -41,45 +36,6 @@ export function TopicAsk({ tag, title, scope }: { tag: string; title: string; sc
   const opener = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const thread = useRef<HTMLDivElement>(null);
-
-  // The current highlight inside the page, placed just below its last line.
-  const read = useCallback(() => {
-    const selection = document.getSelection();
-    const root = scope.current;
-    if (!selection || selection.isCollapsed || !selection.rangeCount || !root) return null;
-    const range = selection.getRangeAt(0);
-    if (!root.contains(range.commonAncestorContainer)) return null;
-    const highlight = squeeze(selection.toString());
-    if (highlight.length < 3) return null;
-    const box = range.getBoundingClientRect();
-    const left = Math.min(Math.max(8, box.left + box.width / 2 - BUTTON_WIDTH / 2), globalThis.innerWidth - BUTTON_WIDTH - 8);
-    return { highlight: highlight.slice(0, MAX_HIGHLIGHT), around: aroundOf(range), left, top: Math.min(box.bottom + 8, globalThis.innerHeight - 52) };
-  }, [scope]);
-
-  useEffect(() => {
-    let frame = 0;
-    const update = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => setSpot(read()));
-    };
-    const settle = () => setTimeout(update, 0);
-    const clear = () => { if (document.getSelection()?.isCollapsed) setSpot(null); };
-    document.addEventListener('mouseup', settle);
-    document.addEventListener('keyup', settle);
-    document.addEventListener('touchend', settle);
-    document.addEventListener('selectionchange', clear);
-    globalThis.addEventListener('scroll', update, true);
-    globalThis.addEventListener('resize', update);
-    return () => {
-      cancelAnimationFrame(frame);
-      document.removeEventListener('mouseup', settle);
-      document.removeEventListener('keyup', settle);
-      document.removeEventListener('touchend', settle);
-      document.removeEventListener('selectionchange', clear);
-      globalThis.removeEventListener('scroll', update, true);
-      globalThis.removeEventListener('resize', update);
-    };
-  }, [read]);
 
   useEffect(() => {
     if (passage) input.current?.focus();
@@ -100,7 +56,7 @@ export function TopicAsk({ tag, title, scope }: { tag: string; title: string; sc
     setPassage(next);
     setTurns([]);
     setQuestion('');
-    setSpot(null);
+    clear();
   };
   const close = () => {
     setPassage(null);
@@ -139,18 +95,17 @@ export function TopicAsk({ tag, title, scope }: { tag: string; title: string; sc
       <button ref={opener} type="button" data-testid="topic-ask-open"
         // Keeps a highlight selected while the button is pressed, so it can be asked about.
         onMouseDown={(event) => event.preventDefault()}
-        onClick={() => { const current = read(); open(current ? { highlight: current.highlight, around: current.around } : { highlight: '', around: '' }); }}
+        onClick={() => { const current = read(); open(current ? { highlight: current.text, around: current.around } : { highlight: '', around: '' }); }}
         className="inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-md border border-[var(--line-strong)] px-3 py-1 font-mono text-[11.5px] text-muted-foreground transition-colors hover:border-[var(--brass)] hover:text-foreground">
         <IconAsk />Ask about this topic
       </button>
       <span className="font-mono text-[11px] text-dim">or highlight any passage to ask about it</span>
 
       {spot && !busy ? createPortal(
-        <button type="button" data-testid="topic-ask-highlight" className="topic-ask-spot" style={{ left: spot.left, top: spot.top, width: BUTTON_WIDTH }}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => open({ highlight: spot.highlight, around: spot.around })}>
-          <IconAsk />Ask about this
-        </button>, document.body) : null}
+        <div className="topic-ask-spot" style={{ left: spot.left, top: spot.top, width: BUTTON_WIDTH }} onMouseDown={(event) => event.preventDefault()}>
+          <button type="button" data-testid="topic-ask-highlight" onClick={() => open({ highlight: spot.text, around: spot.around })}><IconAsk />Ask about this</button>
+          <button type="button" data-testid="topic-explore-highlight" onClick={() => { clear(); exploreFrom(navigate, { kind: 'topic', id: tag, title }, spot.text); }}>Explore it</button>
+        </div>, document.body) : null}
 
       {passage ? createPortal(
         <aside role="dialog" aria-modal="false" aria-labelledby="topic-ask-title" data-testid="topic-ask-panel" className="topic-ask-panel"

@@ -8,6 +8,7 @@ import { ReadingMarks } from '../components/TopicMarks';
 import { api, invalidate, useQuery } from '../lib/api';
 import { CATEGORIES } from '../lib/categories';
 import { categoryColor, categoryLabel, compact, formatDate, plural } from '../lib/desk';
+import { exploreHref } from '../lib/explore';
 import {
   DEFAULT_SORT, isShelf, prepHref, SHELVES, shelfTest, SORTS, sorters, topicHref, useMediaQuery,
   type CategoryTopic, type Reading, type Shelf, type Sort, type TopicsV2, type WaitingClaim,
@@ -362,6 +363,7 @@ function TopicPreview({ topic, bookmarked, onBookmark }: { topic: CategoryTopic;
       <div className="mt-3 flex flex-wrap gap-2">
         <Link to={topicHref(topic.tag)} className={`${pill} border-[var(--brass)] bg-[color-mix(in_srgb,var(--brass)_14%,transparent)] text-foreground`}>Open topic</Link>
         {onBookmark ? <>
+        <Link to={exploreHref({ kind: 'topic', id: topic.tag, title: topic.title })} className={`${pill} border-[var(--line-strong)] text-foreground hover:border-[var(--brass)]`}>Explore</Link>
         <Link to={prepHref(topic.title, topic.tag)} className={`${pill} border-[var(--line-strong)] text-foreground hover:border-[var(--brass)]`}>Prep from this</Link>
         <button type="button" aria-pressed={bookmarked} onClick={onBookmark} className={`${pill} ${bookmarked ? 'border-[var(--brass)] text-foreground' : 'border-[var(--line-strong)] text-muted-foreground hover:border-[var(--brass)] hover:text-foreground'}`}>
           <span className={bookmarked ? 'text-[var(--brass)]' : ''}><IconBookmark filled={bookmarked} size={14} /></span>{bookmarked ? 'Bookmarked' : 'Bookmark'}

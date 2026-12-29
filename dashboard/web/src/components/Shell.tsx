@@ -2,15 +2,17 @@ import { Fragment, useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useQuery } from '../lib/api';
 import { useIsGuest } from '../lib/viewer';
+import { TRAIL_OPEN } from '../lib/explore';
 import { PLAN_CHANGED, today } from '../lib/prep';
 import { IconSettings } from './icons';
 
 const NAV=[
   {idx:'01',label:'Topics',to:'/',end:true},
-  {idx:'02',label:'Timeline',to:'/timeline'},
-  {idx:'03',label:'Prep',to:'/prep'},
-  {idx:'04',label:'Haseeb bot',to:'/haseeb'},
-  {idx:'05',label:'Tarun bot',to:'/tarun'},
+  {idx:'02',label:'Explore',to:'/explore'},
+  {idx:'03',label:'Timeline',to:'/timeline'},
+  {idx:'04',label:'Prep',to:'/prep'},
+  {idx:'05',label:'Haseeb bot',to:'/haseeb'},
+  {idx:'06',label:'Tarun bot',to:'/tarun'},
 ];
 /** Under Prep, while it is open. */
 const PREP_PAGES=[
@@ -45,12 +47,17 @@ export function Shell({children}:{children:React.ReactNode}){
   const location=useLocation();
   const guest=useIsGuest();
   // A guest sees Topics and the Timeline only, and none of the processing status.
-  const nav=guest?NAV.filter((item)=>item.to==='/'||item.to==='/timeline'):NAV;
+  const nav=guest?NAV.filter((item)=>item.to==='/'||item.to==='/timeline').map((item,index)=>({...item,idx:`0${index+1}`})):NAV;
   const counts=useQuery<SidebarResponse>(guest?null:'/sidebar');
   const inPrep=!guest&&location.pathname.startsWith('/prep');
   // How much is still to go out from today on.
   const open=useQuery<{open:number}>(inPrep?`/prep/plan/open?from=${today()}`:null,[location.pathname]);
   useEffect(()=>{window.addEventListener(PLAN_CHANGED,open.refetch);return()=>window.removeEventListener(PLAN_CHANGED,open.refetch)},[open.refetch]);
+  // The trail that is open stands under Explore by its name.
+  const inExplore=!guest&&location.pathname.startsWith('/explore');
+  const [trail,setTrail]=useState<{id:string;name:string}|null>(null);
+  useEffect(()=>{const follow=(event:Event)=>setTrail((event as CustomEvent).detail);window.addEventListener(TRAIL_OPEN,follow);return()=>window.removeEventListener(TRAIL_OPEN,follow)},[]);
+  const pages=(to:string):Array<{label:string;to:string;end:boolean;count?:number}>=>to==='/prep'&&inPrep?PREP_PAGES.map((page)=>({...page,end:true,count:page.to==='/prep/plan'?open.data?.open:undefined})):to==='/explore'&&inExplore&&trail?[{label:trail.name,to:`/explore/${trail.id}`,end:false},{label:'All trails',to:'/explore',end:true}]:[];
   const [theme,setTheme]=useState<'light'|'dark'>(()=>document.documentElement.dataset.theme==='dark'?'dark':'light');
   const [menuOpen,setMenuOpen]=useState(false);
   useEffect(()=>{window.scrollTo({top:0});setMenuOpen(false)},[location.pathname]);
@@ -92,7 +99,7 @@ export function Shell({children}:{children:React.ReactNode}){
       </div>
       <div id="site-menu" className={`${menuOpen?'flex':'hidden'} max-h-[calc(100dvh-3.5rem)] flex-col overflow-y-auto border-t border-[var(--line)] pt-2 pb-4 md:flex md:max-h-none md:flex-1 md:overflow-visible md:border-t-0 md:p-0`}>
       <nav aria-label="Surfaces" className="flex flex-col gap-px px-2.5">{nav.map((item)=><Fragment key={item.to}><NavLink to={item.to} end={item.end} className={({isActive})=>`flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 py-[9px] text-[14px] font-medium transition-all duration-200 md:min-h-0 md:items-baseline md:text-[13.5px] ${isActive?'bg-[var(--panel-2)] text-foreground shadow-[var(--shadow-card)]':'text-muted-foreground hover:bg-[var(--panel)] hover:text-foreground'}`}>{({isActive})=><><span className={`font-mono text-[11px] ${isActive?'text-[var(--accent-text)]':'text-dim'}`}>{item.idx}</span>{item.label}</>}</NavLink>
-        {item.to==='/prep'&&inPrep?PREP_PAGES.map((page)=><NavLink key={page.to} to={page.to} end className={({isActive})=>`ml-[27px] flex min-h-10 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[13px] leading-snug md:min-h-0 md:text-[12.5px] ${isActive?'font-medium text-foreground':'text-muted-foreground hover:text-foreground'}`}>{page.label}{page.to==='/prep/plan'&&open.data?.open?<span className="font-mono text-[10.5px] text-dim" aria-label={`${open.data.open} to go`}>{open.data.open}</span>:null}</NavLink>):null}</Fragment>)}</nav>
+        {pages(item.to).map((page)=><NavLink key={page.to} to={page.to} end={page.end} className={({isActive})=>`ml-[27px] flex min-h-10 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[13px] leading-snug md:min-h-0 md:text-[12.5px] ${isActive?'font-medium text-foreground':'text-muted-foreground hover:text-foreground'}`}>{page.label}{page.count?<span className="font-mono text-[10.5px] text-dim" aria-label={`${page.count} to go`}>{page.count}</span>:null}</NavLink>)}</Fragment>)}</nav>
       <div className="mt-4 px-2.5 md:mt-auto md:pt-5">
         {guest?(
           <div className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-3 shadow-[var(--shadow-card)]" data-testid="guest-note">
@@ -116,6 +123,6 @@ export function Shell({children}:{children:React.ReactNode}){
       </div>
       </div>
     </aside>
-    <main id="main" className="min-w-0 max-w-[1140px] px-5 pt-6 pb-20 md:px-10 md:pt-[34px] md:pb-[90px]"><div className="desk-rise">{children}</div></main>
+    <main id="main" className={`min-w-0 ${/^\/explore\/./.test(location.pathname)?'max-w-[1340px]':'max-w-[1140px]'} px-5 pt-6 pb-20 md:px-10 md:pt-[34px] md:pb-[90px]`}><div className="desk-rise">{children}</div></main>
   </div>;
 }

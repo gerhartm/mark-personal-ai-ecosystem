@@ -61,14 +61,16 @@ function standing(trail: Trail, stop: Stop) {
   return { path, last, before };
 }
 
-/** The claims a line of an answer rests on, when he marked words in it. */
-function behindPassage(answer: StopAnswer | null, passage: string | undefined) {
-  if (!answer || !passage) return [];
+/** The claims behind words he marked: those a line of the answer rests on, and a claim that says just that. */
+function behindPassage(answer: StopAnswer | null, passage: string | undefined, claims: ClaimRow[]) {
+  if (!passage) return [];
   const words = flat(passage);
+  const said = words.split(' ').length > 3 ? claims.filter((claim) => flat(claim.text).includes(words)).slice(0, 5).map((claim) => claim.ref) : [];
+  if (!answer) return said;
   const lines = [...answer.parts.flatMap((part) => part.lines), ...(answer.table?.groups ?? []).flatMap((group) => group.rows.flatMap((row) => row.cells.filter((cell): cell is Marked => cell !== null)))];
   const hit = lines.filter((line) => flat(line.text).includes(words) || words.includes(flat(line.text)));
   const ids = new Set(hit.flatMap((line) => line.cites.flatMap((cite) => cite.ids)));
-  return answer.items.flatMap((item) => (item.kind === 'claim' && ids.has(item.id) ? [item.claim.ref] : []));
+  return [...answer.items.flatMap((item) => (item.kind === 'claim' && ids.has(item.id) ? [item.claim.ref] : [])), ...said];
 }
 
 const strongest = (a: ClaimRow, b: ClaimRow) => b.significance - a.significance || (b.said_on ?? '').localeCompare(a.said_on ?? '');
@@ -390,7 +392,7 @@ export async function answerStop(_actor: string, body: any, stage: Stage = () =>
   const start = !stop.from ? claimsOfStart(trail.start, claims).map((claim) => claim.ref) : [];
   const read = claimsToRead({
     question: `${question} ${asked}`, topics: look.topics, words: look.words,
-    brings: [...stop.begins, ...behindPassage(last, stop.passage), ...start, ...(last?.items ?? []).flatMap((item) => (item.kind === 'claim' ? [item.claim.ref] : [])).slice(0, 12)],
+    brings: [...stop.begins, ...behindPassage(last, stop.passage, claims), ...start, ...(last?.items ?? []).flatMap((item) => (item.kind === 'claim' ? [item.claim.ref] : [])).slice(0, 12)],
   }, claims);
   const items: PackItem[] = [...claimItems(read.map((claim) => claim.ref)), ...facts.map((fact, index): PackItem => ({ id: `w${index + 1}`, kind: 'web', picked: true, fact }))];
   const kept = { trail: trail.id, stop: stop.id, run: randomUUID(), model: routeLabel(route ? routeNow(route) : effectiveRoute(EXPLORE_TASK)), looked_up: web ? todayUtc() : earlier?.looked_up ?? null, facts, ...(body?.web && !web ? { no_web: true } : {}) };

@@ -29,7 +29,9 @@ function mayAsk(actor: string) {
   if (asking.limit.over(actor)) throw new ExploreError('rate_limited', 'That was a lot at once. Wait a minute, then go on.', 429);
 }
 
-export const showTrail = (trail: Trail) => trailView(trail, (stop) => jobs.working('answer', `${trail.id}.${stop}`));
+/** web: whether the web can be searched at all, which needs OpenAI. */
+const canSearch = () => effectiveRoute(RESEARCH_TASK).via === 'openai';
+export const showTrail = (trail: Trail) => ({ ...trailView(trail, (stop) => jobs.working('answer', `${trail.id}.${stop}`)), web: canSearch() });
 type Going = { trail: ReturnType<typeof showTrail>; stop: string; job: PageJob<ExploreJobKind> | null };
 /** Has a stop answered. One that is being answered already is not asked twice. */
 function answering(actor: string, trail: string, stop: string, how: { web?: unknown; stronger?: unknown }): Going {
@@ -80,5 +82,5 @@ export function startExploreJob(actor: string, body: any) {
 
 /** The start page. */
 export const exploreStart = () => ({
-  trails: trailList(), ...ideaList(), web: effectiveRoute(RESEARCH_TASK).via === 'openai', model: routeLabel(effectiveRoute(EXPLORE_TASK)),
+  trails: trailList(), ...ideaList(), web: canSearch(), model: routeLabel(effectiveRoute(EXPLORE_TASK)),
 });

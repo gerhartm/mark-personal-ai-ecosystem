@@ -4,6 +4,7 @@ import { EmptyState, ErrorState, LoadingRows } from '../components/Desk';
 import { ExactDialog } from '../components/ExactDialog';
 import { api, invalidate, useQuery } from '../lib/api';
 import { categoryColor, categoryLabel, compact, currentCategory, formatDate, plainTitle, plural, readableText, sourceKind } from '../lib/desk';
+import { exploreHref } from '../lib/explore';
 import { GUEST_REFRESH_MS, useIsGuest } from '../lib/viewer';
 import './timeline.css';
 
@@ -626,6 +627,7 @@ function TimelineDialog({ pin, close, nextSignal, onChanged }: {
 
           <div data-testid="timeline-dossier-footer" className="mt-6 flex flex-wrap items-center gap-4">
             {nextSignal ? <button type="button" onClick={nextSignal} className="flex items-center gap-2 rounded-md bg-surface-800 py-2 pr-3 pl-2 text-xs font-medium text-foreground ring-1 ring-border transition-all hover:ring-line-strong active:scale-[0.98]"><span className="flex size-4 shrink-0 items-center justify-center rounded-full" style={{ background: `color-mix(in srgb, ${categoryColor(pin.primary_category)} 16%, transparent)` }}><span className="size-1.5 rounded-full" style={{ background: categoryColor(pin.primary_category) }} /></span>Next {categoryLabel(pin.primary_category)} Signal</button> : null}
+            {data.found && !guest ? <Link to={exploreHref({ kind: 'event', id: pin.event_id, title: pin.label || compact(pin.summary, 140) })} data-testid="timeline-explore" className="rounded-md border border-[var(--brass)] px-3 py-2 text-xs font-medium text-foreground hover:bg-surface-800">Explore what led to this</Link> : null}
             {data.verified_at ? <span className="font-mono text-[11.5px] text-dim">Added to the site {formatDate(data.verified_at)}</span> : null}
           </div>
           {data.found && !guest ? <EventControls key={pin.event_id} id={pin.event_id} dated={data.dated} canSearch={data.can_search === true && when.precision !== 'day' && data.dated?.by !== 'mark'} saving={saving} onSearched={() => { dossier.refetch(); onChanged(); }} /> : null}

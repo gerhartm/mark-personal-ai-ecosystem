@@ -126,6 +126,32 @@ export function rankClaims(claims: ClaimRow[], question: string, phrases: string
     .map((item) => item.claim);
 }
 
+/** In how many claims each word stands, to tell a rare one from one that is everywhere. */
+export function wordSpread(claims: ClaimRow[]) {
+  const spread = new Map<string, number>();
+  for (const claim of claims) for (const word of new Set(words(claim.text))) spread.set(word, (spread.get(word) ?? 0) + 1);
+  return spread;
+}
+/**
+ * The claim that is plainly about the same thing as a question, among those
+ * that came in later: it shares two words with it that few claims have, such as
+ * two names. Sharing only common words is no reason to interrupt Mark.
+ */
+export function closestClaim(question: string, later: ClaimRow[], spread: Map<string, number>, total: number): ClaimRow | null {
+  const wanted = searchWords(question);
+  const few = Math.max(3, total * 0.02);
+  let best: ClaimRow | null = null;
+  let top = 0;
+  for (const claim of later) {
+    const has = new Set(words(claim.text));
+    const shared = wanted.filter((word) => has.has(word));
+    if (shared.filter((word) => (spread.get(word) ?? 0) <= few).length < 2) continue;
+    const score = shared.reduce((sum, word) => sum + Math.log(1 + total / (spread.get(word) ?? 1)), 0) * (1 + 0.05 * (claim.significance - 3));
+    if (score > top) { best = claim; top = score; }
+  }
+  return best;
+}
+
 export const CANDIDATES = { topic: 7, search: 30, total: 90 };
 /**
  * The claims to choose connections from: the strongest of each topic picked,
@@ -183,7 +209,7 @@ export type PackItem = { id: string; picked: boolean; why?: string } & (
   | { kind: 'web'; fact: OutsideFact });
 export type Pack = { items: PackItem[]; counterpoints: Array<{ text: string; ids: string[] }> };
 
-export const PACK = { posts: 16, points: 24, passage: 600, otherPassage: 320, counterpoints: 5 };
+export const PACK = { posts: 16, points: 24, blog: 26, passage: 600, otherPassage: 320, counterpoints: 5 };
 
 /** Objections written on the pages of the topics these claims belong to, with the claims they rest on. */
 function counterpointsFor(refs: string[], live: Set<string>) {
@@ -208,7 +234,7 @@ export function buildPack(settings: PrepSettings, connections: Array<{ ref: stri
   const known = connections.filter((item) => live.has(item.ref));
   const picked = known.filter((item) => item.picked);
   const objections = counterpointsFor((picked.length ? picked : known).map((item) => item.ref), live);
-  const room = settings.format === 'points' ? PACK.points : PACK.posts;
+  const room = settings.format === 'points' || settings.format === 'blog' ? PACK[settings.format] : PACK.posts;
   const refs = [...new Set([...picked, ...known].map((item) => item.ref)), ...objections.flatMap((point) => point.refs)];
   for (const claim of rankClaims(claims, `${settings.question} ${settings.harder}`)) {
     if (new Set(refs).size >= room) break;
@@ -248,14 +274,14 @@ export function packText(pack: Pack, format: PrepSettings['format']) {
   const section = (title: string, items: PackItem[]) => (items.length ? [`${title}\n${items.map(line).join('\n')}`] : []);
   return [
     ...section('BUILD ON THESE (Mark ticked them)', claims.filter((item) => item.picked)),
-    ...section(!claims.some((item) => item.picked) ? 'CLAIMS' : format === 'points' ? 'MORE CLAIMS (for the other points, the answers and the questions)' : 'MORE CLAIMS (use one only where it does the job better, or as an objection)', claims.filter((item) => !item.picked)),
+    ...section(!claims.some((item) => item.picked) ? 'CLAIMS' : format === 'points' ? 'MORE CLAIMS (for the other points, the answers and the questions)' : format === 'blog' ? 'MORE CLAIMS (for the other sections, the examples and the objections)' : 'MORE CLAIMS (use one only where it does the job better, or as an objection)', claims.filter((item) => !item.picked)),
     ...section('OUTSIDE FACTS (from the web, not from the research)', pack.items.filter((item) => item.kind === 'web')),
     ...(pack.counterpoints.length ? [`OBJECTIONS FROM THE TOPIC PAGES\n${pack.counterpoints.map((point) => JSON.stringify({ text: point.text, claims: point.ids })).join('\n')}`] : []),
   ].join('\n\n');
 }
 
-/** Figures in a text that its evidence does not have. "24/7" is a way of saying always, not a figure. */
-export const missingFigures = (text: string, support: string) => ungroundedNumbers(text.replace(/\b24\/7\b/g, ''), support).filter((item) => /\d/.test(item));
+/** Figures in a text that its evidence does not have. "24/7" is a way of saying always, and a time of day sets a scene ("Saturday, 11 p.m."): neither is a figure. */
+export const missingFigures = (text: string, support: string) => ungroundedNumbers(text.replace(/\b24\/7\b|\b\d{1,2}(?::\d{2})? ?[ap]\.?m\b\.?|\b\d{1,2}:\d{2}\b/gi, ''), support).filter((item) => /\d/.test(item));
 
 /** Everything the question itself brings in: its names and figures may be used without a source. */
 export const questionWords = (settings: PrepSettings) => [settings.question, settings.harder, audienceText(settings)].join('\n');

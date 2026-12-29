@@ -40,8 +40,8 @@ const DEFINITIONS: PromptDefinition[] = [
   {
     id: 'prep',
     label: 'Prep',
-    purpose: 'Your voice, the four hook versions, and the rules for every draft and every set of talking points on the Prep page.',
-    application: 'Saved changes apply to the next draft or set of talking points. The site always checks lengths, openers, figures and names against the evidence, whatever is written here.',
+    purpose: 'Your voice, the four hook versions, and the rules for every draft, blog post and set of talking points on the Prep page.',
+    application: 'Saved changes apply to the next draft, blog post or set of talking points. The site always checks lengths, openers, figures and names against the evidence, whatever is written here.',
     instructions: DEFAULT_PREP_INSTRUCTION,
   },
   {

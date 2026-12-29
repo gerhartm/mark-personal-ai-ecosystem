@@ -14,7 +14,7 @@ export type PieceProps = {
 };
 
 /** The piece's question or title, the choices it was made with, and the way back to them. */
-export function PieceHead({ piece, setup, query, back, title }: Pick<PieceProps, 'piece' | 'setup' | 'query' | 'back'> & { title?: ReactNode }) {
+export function PieceHead({ piece, setup, query, back, title, also = [] }: Pick<PieceProps, 'piece' | 'setup' | 'query' | 'back'> & { title?: ReactNode; also?: string[] }) {
   const { settings } = piece;
   const ticked = piece.connections.filter((item) => item.picked).length;
   const openers = [...new Set(piece.drafts.map((draft) => draft.opener))].filter((opener): opener is string => Boolean(opener));
@@ -22,7 +22,7 @@ export function PieceHead({ piece, setup, query, back, title }: Pick<PieceProps,
   const chips = [
     labelOf(setup.formats, piece.format), audience ? `For ${lowerFirst(audience)}` : '', settings.tones.map((tone) => labelOf(setup.tones, tone)).join(' + '), `Goal: ${lowerFirst(labelOf(setup.goals, settings.goal))}`,
     openers.length ? `${openers.length > 1 ? 'Openers' : 'Opener'}: ${openers.map((opener) => labelOf(setup.openers, opener)).join(' · ')}` : '',
-    ticked ? plural(ticked, 'connection') : '', piece.points ? speakingTime(piece.points.seconds) : '',
+    ticked ? plural(ticked, 'connection') : '', piece.points ? speakingTime(piece.points.seconds) : '', ...also,
   ].filter(Boolean);
   return (
     <header className="prep-head">
@@ -82,6 +82,17 @@ export function Sources({ cited }: { cited: Cited[] }) {
   );
 }
 
+/** What did not pass at first and was put right before Mark saw it, folded away. */
+export function Fixed({ piece }: { piece: Piece }) {
+  if (!piece.fixed?.length) return null;
+  return (
+    <details className="prep-fixed" data-testid="prep-fixed">
+      <summary>{plural(piece.fixed.length, 'thing')} put right before you saw it</summary>
+      <ul className="prep-list">{piece.fixed.map((item) => <li key={item}>{item}</li>)}</ul>
+    </details>
+  );
+}
+
 /** What the site checked, what to look at before using it, and wording that has to stay. */
 export function FactCheck({ piece, cited }: { piece: Piece; cited: Cited[] }) {
   const claims = cited.filter(({ item }) => item.kind === 'claim').length;
@@ -93,6 +104,7 @@ export function FactCheck({ piece, cited }: { piece: Piece; cited: Cited[] }) {
       <Card id="prep-check" title="Check before you use it" kind="warning">
         <ul className="prep-list">{piece.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
         {piece.careful.map((note) => <p key={note} className="prep-note">{note}</p>)}
+        <Fixed piece={piece} />
       </Card>
     );
   }
@@ -101,26 +113,33 @@ export function FactCheck({ piece, cited }: { piece: Piece; cited: Cited[] }) {
       <p className="prep-note">Every figure is in the source it cites, and every name is in the evidence: {basis || 'nothing is cited'}.</p>
       {piece.compared === undefined ? null : <p className="prep-note">{piece.compared ? 'A second AI compared each sentence with its source and found nothing wrong.' : edited ? 'You changed the text since a second AI compared it with its sources.' : 'The second AI that compares each sentence with its source did not answer this time, so read it against the sources yourself.'}</p>}
       {piece.careful.map((note) => <p key={note} className="prep-note">{note}</p>)}
+      <Fixed piece={piece} />
     </Card>
   );
 }
 
-/** Asks for a change to the whole piece, in Mark's words or with one of the ready ones. */
-export function ChangeBox({ quick, placeholder, job, failure, act }: { quick: Array<{ label: string; body: Record<string, unknown> }>; placeholder: string; job: Job | null; failure: string; act: Act }) {
+/**
+ * Asks for a change to the whole piece, in Mark's words or with one of the
+ * ready ones. `kind`: what is changed, where that is not the text. `busy`:
+ * something else is being written, and is reported elsewhere.
+ */
+export function ChangeBox({ quick, placeholder, job, failure, act, kind = 'change', label = 'Ask for a change', busy = false }: {
+  quick: Array<{ label: string; body: Record<string, unknown> }>; placeholder: string; job: Job | null; failure: string; act: Act; kind?: 'change' | 'outline'; label?: string; busy?: boolean;
+}) {
   const [note, setNote] = useState('');
-  const running = Boolean(job && job.status === 'running');
+  const running = busy || Boolean(job && job.status === 'running');
   const ran = useRef(false);
   // The words are cleared once the change is there; after a failure they stay, to be sent again.
   useEffect(() => { if (running) { ran.current = true; return; } if (ran.current) { ran.current = false; if (!failure) setNote(''); } }, [running, failure]);
   return (
-    <form className="prep-box prep-noprint" data-testid="prep-change" onSubmit={(event) => { event.preventDefault(); if (note.trim() && !running) act('change', { note: note.trim() }); }}>
-      <label htmlFor="prep-change" className="prep-label">Ask for a change</label>
+    <form className="prep-box prep-noprint" data-testid="prep-change" onSubmit={(event) => { event.preventDefault(); if (note.trim() && !running) act(kind, { note: note.trim() }); }}>
+      <label htmlFor="prep-change" className="prep-label">{label}</label>
       <div className="prep-ask">
         <input id="prep-change" className="prep-input" maxLength={600} placeholder={placeholder} value={note} onChange={(event) => setNote(event.target.value)} />
         <button type="submit" className="prep-button" disabled={running || !note.trim()}>Rewrite</button>
       </div>
-      <div className="prep-quick">{quick.map((item) => <button key={item.label} type="button" className="prep-button is-plain" disabled={running} onClick={() => act('change', item.body)}>{item.label}</button>)}</div>
-      {running ? <p className="prep-mono" role="status"><span className="prep-pulse" aria-hidden="true" /> {job!.stage || 'Starting'}… {job!.seconds} s</p> : null}
+      <div className="prep-quick">{quick.map((item) => <button key={item.label} type="button" className="prep-button is-plain" disabled={running} onClick={() => act(kind, item.body)}>{item.label}</button>)}</div>
+      {running && job ? <p className="prep-mono" role="status"><span className="prep-pulse" aria-hidden="true" /> {job.stage || 'Starting'}… {job.seconds} s</p> : null}
       {failure && !running ? <p className="prep-alert" role="alert">{failure}</p> : null}
     </form>
   );

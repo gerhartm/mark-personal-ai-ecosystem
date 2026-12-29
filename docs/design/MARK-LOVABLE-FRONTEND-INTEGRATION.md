@@ -28,7 +28,7 @@ The earlier preserved export remains at `01-Source-Material/lovable/Timeline-Tal
 |---|---|---|---|
 | 01 | Topics | Browse themes already present in the corpus | Stored event tags, events, sources, and claims |
 | 02 | Timeline | Inspect unique events and every dated reference across all available years | Stored event dates and resolved connections |
-| 03 | Prep | Write a post or plan what to say in a meeting, from a question and the claims that fit it (redesigned with Mark, 26 December 2026) | OpenAI direct with a fixed pack of evidence, checks on figures, names and lengths, and exact sources |
+| 03 | Prep | Write a post or a blog post, or plan what to say in a meeting, from a question and the claims that fit it, and plan what goes out when (redesigned with Mark, 26 and 28 December 2026) | OpenAI direct with a fixed pack of evidence, checks on figures, names and lengths, and exact sources |
 | 04 | Haseeb bot | Generate in Haseeb's supplied creator reference | Existing Creator Reference lens, Hermes, stored evidence, and citations |
 | 05 | Tarun bot | Generate in Tarun's supplied creator reference | Existing Creator Reference lens, Hermes, stored evidence, and citations |
 

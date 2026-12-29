@@ -1076,23 +1076,26 @@ on the server. Calls on both models count toward the bots' usage in the panel.
 
 The Prep page (26 December 2026, from the design and the instructions Mark
 approved on 16 December) turns a question and the claims that bear on it into
-posts or talking points. It replaces the five-point brief Hermes wrote. Briefs
-made before stay readable from Saved work and cannot be changed there.
+posts, talking points or, since 28 December 2026, a blog post, and keeps a plan
+of what is meant for which day. It replaces the five-point brief Hermes wrote.
+Briefs made before stay readable from Saved work and cannot be changed there.
 
-**Set-up.** What he is making (X post, X thread, LinkedIn post or talking
-points), the question or a topic to start from, who it is for, one or two tones,
-a goal, and for posts a harder version of the question and two openers. The
-choices are listed in `prep-settings.ts`, so a tone or an opener is named in one
-place. A set of choices can be kept as a preset (`prep.presets` in
-`app_settings`, at most 12). What is on the page stays in that browser.
+**Set-up.** What he is making (X post, X thread, LinkedIn post, talking points
+or blog post), the question or a topic to start from, who it is for, one or two
+tones, a goal, for posts and blog posts a harder version of the question, for
+posts two openers, and for a blog post its length (about 600, 1,200 or 1,800
+words). The choices are listed in `prep-settings.ts`, so a tone or an opener is
+named in one place. A set of choices can be kept as a preset (`prep.presets` in
+`app_settings`, at most 12), and a question with its choices as an idea in the
+plan. What is on the page stays in that browser.
 
 **Connections.** The words of a question find few of the claims worth building
 on, so when he leaves the question the site looks for them with
 `crypto_prep_research`. A first request reads the titles of all topics and picks
 up to 14, and up to 10 phrases to look for. The strongest claims of those topics
 and the closest matches by word, at most 90, go into a second one, which chooses
-six (eight for talking points) with a reason for each, says what the research
-lacks, and suggests the harder setting. The first three are ticked. A reason, a
+six (eight for talking points and blog posts) with a reason for each, says what
+the research lacks, and suggests the harder setting. The first three are ticked. A reason, a
 summary or a setting with a figure or a date no claim has is not shown, and the
 short ids the AI chooses by are taken out of all three. The answer is kept in
 memory for an hour, so the same question is not paid for twice. How often the
@@ -1126,6 +1129,23 @@ facts, people and products introduced, and two examples of the form. High
 reasoning did not help: the posts were no better, and one took 109 seconds and 36
 cents, with a correction, instead of about 20 seconds and 8 cents.
 
+**A blog post** (`prep-blog.ts`) is planned before it is written. The first
+answer has four angles, the one thing the post argues, three titles (a contrast;
+the problem, then the answer; a number first), and an outline whose sections each
+say what they are about, how long they should be and which evidence they are built
+on, with evidence no section uses yet and what to look at before publishing. Mark
+picks a title or writes his own, changes the argument, and moves, renames, adds
+or drops sections without an AI; that is kept with the revision it was made on
+(`PUT /api/prep/outline`), and only dropping a section that is written makes a new
+one, so its text can be found again. Sections are written one at a time, or all
+that are left in one request, from the outline, the argument and what is written
+so far; a sentence that stands in another section is reported. Every section has
+an id that stays when it moves and keeps its own warnings and citations. A second
+answer brings back only the sections that had something to fix, and the texts go
+into the outline as it is by then. The finished post is copied as Markdown or as
+formatted text for a LinkedIn article, with up to six words before each citation
+as the link to its source; a claim without a public address gets no link.
+
 **Checks.** Every citation has to name an item of the pack. A figure has to be in
 an item cited there, a name or a date in the pack or the question, and words in
 quotation marks in a passage exactly like that. Length (as X counts it), openers,
@@ -1133,12 +1153,20 @@ the number of posts in a thread, emoji, hashtags and links are checked as well.
 Then a second model (`crypto_prep_research`, `prep-check.ts`) reads every text
 next to the evidence and lists what a source does not say: someone else did it,
 a plan told as done, another amount or product, a cause nobody gave. It has to
-quote words that are in the text, or the finding is ignored. A sharper line that
-does not hold up is left out. Everything else that fails goes back to the AI
-once, and what still fails is saved with a warning above the draft, because Mark
-reads and edits every draft before he uses it. When the second model does not
-answer, the piece is saved and its page says it was not compared (`compared`,
-`mismatches`). It is a model as well, so it can miss something.
+quote words that are in the text, or the finding is ignored. On the live site
+three posts out of three were written a second time, partly over sentences that
+were right, so since 28 December 2026 the same model looks at each of its
+findings again, with the whole passage, and only what it still finds wrong
+counts; a finding it says nothing about counts too. A sharper line that
+does not hold up is left out. A post or a thread post that is too long is cut to
+its limit by that model before anything is written again. The cut is used only
+when hardly a new word and no new figure came in, the opening is the same and a
+citation is left; otherwise the length is one more thing to fix. Everything else
+that fails goes back to the AI once, and what still fails is saved with a warning
+above the draft, because Mark reads and edits every draft before he uses it. What
+was put right is listed there as well, folded away (`fixed`). When the second
+model does not answer, the piece is saved and its page says it was not compared
+(`compared`, `mismatches`). It is a model as well, so it can miss something.
 
 **Afterwards** he can ask for a change, have another hook version drafted, turn a
 draft into another format (a piece of its own), or edit the text himself, after
@@ -1146,15 +1174,38 @@ which its figures and names are checked again; his own words are not sent to be
 compared. Each is a further revision in Saved work. Talking points can be
 practised with the answers hidden, printed as a card, or copied as notes.
 
+**Drafts and planning** (`/prep/plan`, `prep-plan.ts`, 28 December 2026) shows a
+week with what is meant for each day: test drafts, each on a day of its own,
+talking points with the time of the meeting, blog posts, and ideas nothing has
+been written for yet. The site never posts anything; "posted" is a mark Mark sets
+himself. An entry is a row of its own in `generation_meta` (`prep.plan.<id>`) that
+points to the piece and the test draft, so a text changed in Prep shows here as
+well. What he wrote in the last 30 days and has not put on a day waits below the
+week until it gets one or he puts it aside. A card says when a claim about the
+same thing came in after the draft was written. The menu counts what is still to
+go out from today on.
+
+The **morning batch** suggests eight topics: what was said lately, what matters
+most and what several sources touch on, no more than two from one section of the
+site and none that is in the plan already. Mark ticks up to seven or adds a
+question of his own, changes the day, the format or the tone of any row, and
+starts it. Each row becomes an idea on its day first, then a post with one test
+draft, two at a time in the background, with another format, tone, hook and opener
+from row to row (`BATCH`). A draft that fails stays as an idea with the reason, so
+it can be drafted from there, also after a restart.
+
 A draft takes longer than a page can wait for one answer, so every request is a
 job in the background (`prep-jobs.ts`; four at once, twenty started a minute, kept
 in memory for two hours): `POST /api/prep/jobs` with a `kind` (`connections`,
-`outside`, `write`, `change`, `hook` or `convert`), then `GET
-/api/prep/jobs/:id`. A job that is running when the site restarts has to be
+`outside`, `write`, `change`, `hook`, `convert`, `outline`, `sections`, `idea` or
+`batch`), then `GET /api/prep/jobs/:id`. A job that is running when the site restarts has to be
 started again; finished pieces are saved. The other routes are `GET
 /api/prep/setup`, `GET /api/prep/names?q=`, `PUT /api/prep/text`, `POST
-/api/prep/presets` and `DELETE /api/prep/presets/:id`. None of them is open to
-guests.
+/api/prep/presets` and `DELETE /api/prep/presets/:id`; for blog posts `PUT
+/api/prep/outline`, `PUT /api/prep/section` and `GET /api/prep/blog/:id/copy`; and
+for the plan `GET` and `PUT /api/prep/plan`, `GET /api/prep/plan/open`, `POST
+/api/prep/plan/ideas`, `DELETE /api/prep/plan/:id` and `GET /api/prep/suggest`.
+None of them is open to guests.
 
 ### AI connection
 
@@ -1177,8 +1228,8 @@ and Ask, and since 26 December 2026 Prep:
 | Dates from the web | `crypto_dates` | a web search for the day of one event |
 | Haseeb and Tarun bots | `crypto_creators` | each draft, and its one correction if the checks fail |
 | Ask | `crypto_ask` | each answer on a topic page |
-| Prep | `crypto_prep` | each draft or set of talking points, each change, and one correction if the checks fail |
-| Prep research | `crypto_prep_research` | two requests to find the claims for a question, a web search when Mark asks for one, and comparing each text with its sources |
+| Prep | `crypto_prep` | each draft, set of talking points, blog outline or request for sections, each change, and one correction if the checks fail |
+| Prep research | `crypto_prep_research` | two requests to find the claims for a question, a web search when Mark asks for one, comparing each text with its sources, a second look at what that found, and cutting a post that is too long |
 
 Each job has a route (OpenAI direct or Hermes), a model (`gpt-6.2-astra`,
 `gpt-6-astra`, `gpt-6.2-sol`, `gpt-5.6-sol` or `gpt-6.1-terra`; the three newer

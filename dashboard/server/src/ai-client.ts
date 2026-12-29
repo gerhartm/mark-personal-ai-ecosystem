@@ -69,8 +69,8 @@ export const AI_JOBS = [
   { task: 'crypto_dates', label: 'Dates from the web', detail: 'Searching the web for the day of an event that has only a rough date' },
   { task: 'crypto_creators', label: 'Haseeb and Tarun bots', detail: 'Your posts with their lines and opinions from every episode they speak on' },
   { task: 'crypto_ask', label: 'Ask', detail: 'Answers to questions asked from a topic page' },
-  { task: 'crypto_prep', label: 'Prep', detail: 'Hook versions, test drafts and talking points' },
-  { task: 'crypto_prep_research', label: 'Prep research', detail: 'Finding the claims that fit your question, and facts on the web when you ask for them' },
+  { task: 'crypto_prep', label: 'Prep', detail: 'Hook versions, test drafts, talking points and blog posts' },
+  { task: 'crypto_prep_research', label: 'Prep research', detail: 'Finding the claims that fit your question, facts on the web when you ask for them, and comparing each text with its sources' },
 ] as const;
 export type AiTask = (typeof AI_JOBS)[number]['task'];
 /** Jobs that search the web, which only OpenAI direct does for them (26 Dec 2026, approved by Mark). */

@@ -21,7 +21,7 @@ import { parseHermesJson } from './workflows.js';
 
 export const RESEARCH_TASK = 'crypto_prep_research';
 const CALL = { maxTokens: 8_000, timeoutMs: 240_000 };
-/** How many topics and phrases may be picked, how many connections come back (more for a meeting), and how often the web may be searched. */
+/** How many topics and phrases may be picked, how many connections come back (more for a meeting or a blog post), and how often the web may be searched. */
 export const RESEARCH_LIMITS = { topics: 14, phrases: 10, connections: { posts: 6, points: 8, more: 5 }, facts: 4, searches: 6 };
 
 export type Coverage = {
@@ -49,7 +49,7 @@ const connectRules = (count: number, more: boolean) => [
     ? `connections: ${count} more claims that say something ALREADY SHOWN does not, the strongest first. Fewer when the rest only share a word with the question.`
     : `connections: the ${count} claims that connect best with the question for this audience, the strongest first. The first three together should be able to carry the piece. At least two should be ones the audience would not expect. No two that make the same point, and no more than two from one source unless it is about exactly this. Fewer when the rest only share a word with the question.`,
   'why: one or two short, plain sentences, at most 200 characters, on what the claim shows about the question that one would not see at first. What it means, not what anyone should do or sell. Do not repeat the claim or its figures. When it works better as an objection or a risk than as the opening, say so.',
-  'coverage: what the research holds on the question and what it lacks, for Mark to read: one to three short sentences in everyday words, at most 320 characters in all. Name the closest claims by who said them and when. When the question turns on something no claim covers, such as an announcement or a deal, say that first.',
+  'coverage: whether the research can carry this, in two or three short sentences of at most 320 characters in all, the way a colleague who has read all of it would tell Mark over coffee. First what it is good on, then what it does not have. When the question turns on something no claim covers, such as an announcement or a deal, say that first. Whole sentences in everyday words. At most two names, each with who that is, and a month only where the age matters: no row of names with dates, no dates in brackets, nothing about claims as such. The form, about something else: "Your research is good on why airlines sell points and what banks pay for them, most of it from this autumn. It has nothing on what travelers think of it, and the only figure is from May."',
   'The ids are only for the answer: never write one in why or coverage.',
   'missing: what the question turns on that no claim covers, in 3 to 12 words with its names, the way one would type it into a web search. null when nothing like that is missing.',
   'harder: the toughest realistic version of the situation in the question, in 3 to 10 words with one or two conditions, the way "pre-med" is the toughest version of "studying". It is a setting that completes "Is it possible to do this in ...?", not a question, such as "a regulated market on a Sunday, with no pre-funding".',
@@ -79,6 +79,8 @@ export const withoutIds = (text: string) => text
   .replace(/\b[cw]\d{1,3}\b(?:\s*(?:,|;|&|and)\s*(?=[cw]\d))?[,;:]?\s*/g, '')
   .replace(/\s*(?:\(\s*\)|\[\s*\])/g, '').replace(/([([])\s+/g, '$1').replace(/\s+([)\].,;:!?])/g, '$1').replace(/\s{2,}/g, ' ').trim();
 
+/** A meeting and a blog post have room for more than a post. */
+const isLong = (format: PrepSettings['format']) => format === 'points' || format === 'blog';
 type Question = Pick<PrepSettings, 'question' | 'topic' | 'format' | 'audience' | 'audience_note' | 'harder'>;
 /** Recent answers, so that opening the page again or going back costs nothing. */
 const recent = new Map<string, { at: number; value: PrepResearch }>();
@@ -91,7 +93,7 @@ export const forgetResearch = () => recent.clear();
  */
 export async function findConnections(settings: Question, exclude: string[] = [], stage: (text: string) => void = () => undefined): Promise<PrepResearch> {
   const more = exclude.length > 0;
-  const key = JSON.stringify([settings.question.toLowerCase(), settings.topic, settings.format === 'points', settings.audience, settings.audience_note]);
+  const key = JSON.stringify([settings.question.toLowerCase(), settings.topic, isLong(settings.format), settings.audience, settings.audience_note]);
   const kept = more ? undefined : recent.get(key);
   if (kept && kept.at > Date.now() - KEEP_MS) return kept.value;
   const claims = loadClaims();
@@ -122,7 +124,7 @@ export async function findConnections(settings: Question, exclude: string[] = []
   if (!candidates.length) return { coverage: { text: plainCoverage(names, 0), missing: null, names }, connections: [], harder: '', model };
   stage(`Choosing among ${candidates.length} claims`);
   const byId = new Map(candidates.map((claim, index) => [`c${index + 1}`, claim]));
-  const wanted = more ? RESEARCH_LIMITS.connections.more : settings.format === 'points' ? RESEARCH_LIMITS.connections.points : RESEARCH_LIMITS.connections.posts;
+  const wanted = more ? RESEARCH_LIMITS.connections.more : isLong(settings.format) ? RESEARCH_LIMITS.connections.points : RESEARCH_LIMITS.connections.posts;
   const request = [
     `TODAY\n${todayUtc()}`, ...about,
     ...(already.length ? [`ALREADY SHOWN\n${already.map((claim) => claim.text).join('\n')}`] : []),

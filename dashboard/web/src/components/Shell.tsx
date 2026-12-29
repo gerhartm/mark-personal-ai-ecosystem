@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useQuery } from '../lib/api';
 import { useIsGuest } from '../lib/viewer';
+import { PLAN_CHANGED, today } from '../lib/prep';
 import { IconSettings } from './icons';
 
 const NAV=[
@@ -10,6 +11,11 @@ const NAV=[
   {idx:'03',label:'Prep',to:'/prep'},
   {idx:'04',label:'Haseeb bot',to:'/haseeb'},
   {idx:'05',label:'Tarun bot',to:'/tarun'},
+];
+/** Under Prep, while it is open. */
+const PREP_PAGES=[
+  {label:'Write',to:'/prep'},
+  {label:'Drafts and planning',to:'/prep/plan'},
 ];
 const UTILITY=[
   {to:'/sources',label:'Sources and imports'},
@@ -41,6 +47,10 @@ export function Shell({children}:{children:React.ReactNode}){
   // A guest sees Topics and the Timeline only, and none of the processing status.
   const nav=guest?NAV.filter((item)=>item.to==='/'||item.to==='/timeline'):NAV;
   const counts=useQuery<SidebarResponse>(guest?null:'/sidebar');
+  const inPrep=!guest&&location.pathname.startsWith('/prep');
+  // How much is still to go out from today on.
+  const open=useQuery<{open:number}>(inPrep?`/prep/plan/open?from=${today()}`:null,[location.pathname]);
+  useEffect(()=>{window.addEventListener(PLAN_CHANGED,open.refetch);return()=>window.removeEventListener(PLAN_CHANGED,open.refetch)},[open.refetch]);
   const [theme,setTheme]=useState<'light'|'dark'>(()=>document.documentElement.dataset.theme==='dark'?'dark':'light');
   const [menuOpen,setMenuOpen]=useState(false);
   useEffect(()=>{window.scrollTo({top:0});setMenuOpen(false)},[location.pathname]);
@@ -81,7 +91,8 @@ export function Shell({children}:{children:React.ReactNode}){
         </button>
       </div>
       <div id="site-menu" className={`${menuOpen?'flex':'hidden'} max-h-[calc(100dvh-3.5rem)] flex-col overflow-y-auto border-t border-[var(--line)] pt-2 pb-4 md:flex md:max-h-none md:flex-1 md:overflow-visible md:border-t-0 md:p-0`}>
-      <nav aria-label="Surfaces" className="flex flex-col gap-px px-2.5">{nav.map((item)=><NavLink key={item.to} to={item.to} end={item.end} className={({isActive})=>`flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 py-[9px] text-[14px] font-medium transition-all duration-200 md:min-h-0 md:items-baseline md:text-[13.5px] ${isActive?'bg-[var(--panel-2)] text-foreground shadow-[var(--shadow-card)]':'text-muted-foreground hover:bg-[var(--panel)] hover:text-foreground'}`}>{({isActive})=><><span className={`font-mono text-[11px] ${isActive?'text-[var(--accent-text)]':'text-dim'}`}>{item.idx}</span>{item.label}</>}</NavLink>)}</nav>
+      <nav aria-label="Surfaces" className="flex flex-col gap-px px-2.5">{nav.map((item)=><Fragment key={item.to}><NavLink to={item.to} end={item.end} className={({isActive})=>`flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 py-[9px] text-[14px] font-medium transition-all duration-200 md:min-h-0 md:items-baseline md:text-[13.5px] ${isActive?'bg-[var(--panel-2)] text-foreground shadow-[var(--shadow-card)]':'text-muted-foreground hover:bg-[var(--panel)] hover:text-foreground'}`}>{({isActive})=><><span className={`font-mono text-[11px] ${isActive?'text-[var(--accent-text)]':'text-dim'}`}>{item.idx}</span>{item.label}</>}</NavLink>
+        {item.to==='/prep'&&inPrep?PREP_PAGES.map((page)=><NavLink key={page.to} to={page.to} end className={({isActive})=>`ml-[27px] flex min-h-10 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[13px] leading-snug md:min-h-0 md:text-[12.5px] ${isActive?'font-medium text-foreground':'text-muted-foreground hover:text-foreground'}`}>{page.label}{page.to==='/prep/plan'&&open.data?.open?<span className="font-mono text-[10.5px] text-dim" aria-label={`${open.data.open} to go`}>{open.data.open}</span>:null}</NavLink>):null}</Fragment>)}</nav>
       <div className="mt-4 px-2.5 md:mt-auto md:pt-5">
         {guest?(
           <div className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-3 shadow-[var(--shadow-card)]" data-testid="guest-note">

@@ -3,14 +3,15 @@
  * tone marks are put on the page. The server sends each text with the places
  * its citations and marks belong to (see prep-text.ts there).
  */
+import { invalidate } from './api';
 import { formatDate, plainTitle } from './desk';
 
 export type Tone = 'spicy' | 'sharp' | 'neutral' | 'serious' | 'wry' | 'playful' | 'story' | 'teacher';
-export type Format = 'x' | 'thread' | 'linkedin' | 'points';
+export type Format = 'x' | 'thread' | 'linkedin' | 'points' | 'blog';
 export type HookId = 'plain' | 'number' | 'flip' | 'hard';
 export type Settings = {
   question: string; topic: string | null; format: Format; audience: string | null; audience_note: string;
-  tones: Tone[]; goal: string; harder: string; openers: string[];
+  tones: Tone[]; goal: string; harder: string; openers: string[]; length?: string;
 };
 export type Preset = { id: string; name: string; settings: Omit<Settings, 'question' | 'topic' | 'harder'> };
 export type Setup = {
@@ -21,6 +22,8 @@ export type Setup = {
   goals: Array<{ id: string; label: string }>;
   openers: Array<{ id: string; label: string; when_true: boolean }>;
   hooks: Array<{ id: HookId; label: string; about: string; short: string; test: string }>;
+  lengths: Array<{ id: string; label: string; words: number }>;
+  titles: Array<{ id: string; label: string }>;
   limits: { question: number; note: number; harder: number; tones: number; openers: number; post: number; linkedin: number };
   presets: Preset[];
   voice: string;
@@ -43,11 +46,18 @@ export type Points = {
   title: string; open: Marked; points: Array<{ say: Marked; back: Marked; why: Marked }>; pushback: Array<{ they: string; you: Marked }>;
   ask: Marked[]; close: Marked; line: string; careful: Marked[]; tones: ToneNote[]; seconds: number;
 };
+/** One section of a blog post; it has no body until it is written. */
+export type BlogSection = {
+  id: string; title: string; about: string; words: number; ids: string[]; body: Marked | null; tones: ToneNote[]; warnings: string[]; compared?: boolean; edited?: boolean;
+};
+export type Blog = {
+  titles: Array<{ id: string; text: string }>; title: string; argument: string; sections: BlogSection[]; checks: Array<{ text: string; done: boolean }>; add: Array<{ id: string; section: string; why: string }>;
+};
 export type PackItem = { id: string; picked: boolean } & ({ kind: 'claim'; claim: Claim } | { kind: 'web'; fact: Outside });
 export type Piece = {
   version: 2; id: string; revision: number; format: Format; settings: Settings; model: string; harder: string;
-  hooks: Array<{ id: HookId } & Marked>; drafts: Draft[]; spicier: Marked | null; could_name: string | null; points: Points | null;
-  careful: string[]; warnings: string[]; compared?: boolean; pack: { items: PackItem[] }; coverage: Coverage | null; connections: Connection[]; outside: Outside[];
+  hooks: Array<{ id: HookId } & Marked>; drafts: Draft[]; spicier: Marked | null; could_name: string | null; points: Points | null; blog?: Blog | null;
+  careful: string[]; warnings: string[]; compared?: boolean; fixed?: string[]; pack: { items: PackItem[] }; coverage: Coverage | null; connections: Connection[]; outside: Outside[];
   from?: { id: string; format: Format };
 };
 export type Job = { id: string; kind: string; status: 'running' | 'done' | 'failed'; stage: string; seconds: number; result?: any; error?: { code: string; message: string } };
@@ -87,15 +97,17 @@ export function stretches(marked: Marked, bold = 0): Stretch[] {
 
 /** Every text of a piece, in the order it is read. */
 export function textsOf(piece: Piece): Marked[] {
-  const { points } = piece;
+  const { points, blog } = piece;
+  if (blog) return blog.sections.flatMap((section) => section.body ?? []);
   if (points) return [points.open, ...points.points.flatMap((point) => [point.say, point.back, point.why]), ...points.pushback.map((item) => item.you), ...points.ask, points.close, ...points.careful];
   return [...piece.drafts.flatMap((draft) => draft.posts), ...(piece.spicier ? [piece.spicier] : []), ...piece.hooks];
 }
 
 export type Cited = { id: string; mark: string; item: PackItem };
-/** The evidence a piece cites, numbered in the order it comes up; outside facts are marked "web" instead. */
+const idsIn = (texts: Marked[]) => texts.flatMap((text) => text.cites.flatMap((cite) => cite.ids));
+/** The evidence a piece cites, numbered in the order it comes up; outside facts are marked "web" instead. A blog post counts what its outline is built on as well. */
 export function citedIn(piece: Piece): Cited[] {
-  const ids = [...new Set(textsOf(piece).flatMap((text) => text.cites.flatMap((cite) => cite.ids)))];
+  const ids = [...new Set(piece.blog ? piece.blog.sections.flatMap((section) => [...section.ids, ...idsIn(section.body ? [section.body] : [])]) : idsIn(textsOf(piece)))];
   const items = ids.flatMap((id) => piece.pack.items.find((item) => item.id === id) ?? []);
   const web = items.filter((item) => item.kind === 'web');
   let number = 0;
@@ -121,3 +133,55 @@ export function asNotes(points: Points) {
 }
 
 export const speakingTime = (seconds: number) => (seconds < 90 ? 'About a minute' : `About ${Math.round(seconds / 60)} minutes`);
+
+export const wordsIn = (text: string) => text.match(/\S+/g)?.length ?? 0;
+
+/* ------------------------------------------------------------------ *
+ * The plan
+ * ------------------------------------------------------------------ */
+
+export type PlanStatus = 'idea' | 'draft' | 'ready' | 'posted';
+export type PlanCard = {
+  id: string | null; day: string | null; time: string | null; status: PlanStatus; piece: string | null; hook: HookId | null; format: Format; test: string | null; text: string; detail: string;
+  unfinished: boolean; warnings: number; saved: string | null; news: { text: string; source_id: string; said: string | null } | null; problem: string | null; writing: boolean;
+};
+export type PlanView = { cards: PlanCard[]; loose: PlanCard[]; drafts: PlanCard[]; missed: { count: number; day: string } | null };
+/** A draft's place in the plan, as its own page shows it. */
+export type Place = { id: string; day: string | null; time: string | null; status: PlanStatus; hook: HookId | null; aside: boolean };
+export type Suggestion = { key: string; title: string; category: string; claims: number; newest: string };
+export type BatchRow = { format: Format; tone: Tone };
+
+/** Sent when something in the plan changed, so that the count in the menu follows. */
+export const PLAN_CHANGED = 'desk-plan-changed';
+export function planChanged() {
+  invalidate('/prep/plan');
+  invalidate('/prep/suggest');
+  window.dispatchEvent(new Event(PLAN_CHANGED));
+}
+
+const pad = (number: number) => String(number).padStart(2, '0');
+/** Today where Mark is, as 2026-12-31. */
+export const today = () => { const now = new Date(); return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`; };
+/** Days are plain dates; they are counted in UTC so that no clock change can move one. */
+const at = (day: string) => new Date(`${day}T00:00:00Z`);
+export const addDays = (day: string, count: number) => new Date(at(day).getTime() + count * 86_400_000).toISOString().slice(0, 10);
+/** The Monday of a day's week. */
+export const weekOf = (day: string) => addDays(day, -((at(day).getUTCDay() + 6) % 7));
+export const isWeekday = (day: string) => { const number = at(day).getUTCDay(); return number > 0 && number < 6; };
+const written = (day: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en', { ...options, timeZone: 'UTC' }).format(at(day));
+/** "Thu 31" at the top of a day. */
+export const dayName = (day: string) => `${written(day, { weekday: 'short' })} ${at(day).getUTCDate()}`;
+/** "Thu, Dec 31" where the month matters. */
+export const longDay = (day: string) => written(day, { weekday: 'short', month: 'short', day: 'numeric' });
+/** The day something was saved, where Mark is. */
+export const savedOn = (moment: string) => new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(new Date(moment));
+/** "Dec 28 – Jan 3", or "Dec 14 – 20" within one month. */
+export const weekLabel = (monday: string) => {
+  const sunday = addDays(monday, 6);
+  const start = written(monday, { month: 'short', day: 'numeric' });
+  return `${start} – ${monday.slice(0, 7) === sunday.slice(0, 7) ? at(sunday).getUTCDate() : written(sunday, { month: 'short', day: 'numeric' })}`;
+};
+export const planHref = (day?: string | null) => `/prep/plan${day ? `?week=${weekOf(day)}` : ''}`;
+/** Where a card leads: the piece, at the draft it stands for. */
+export const pieceHref = (card: Pick<PlanCard, 'piece' | 'hook'>) => `/prep?saved=${card.piece}${card.hook ? `#draft-${card.hook}` : ''}`;
+export const SHORT_FORMAT: Record<Format, string> = { x: 'X', thread: 'Thread', linkedin: 'LinkedIn', points: 'Meeting', blog: 'Blog' };

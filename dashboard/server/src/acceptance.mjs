@@ -78,6 +78,20 @@ const prepPiece = (source, settings) => {
   };
 };
 
+// A blog post as it is planned: titles and an outline, with nothing written yet.
+const prepBlog = (source, settings) => {
+  const section = (id, title, about, ids) => ({ id, title, about, words: 200, ids, body: null, tones: [], warnings: [] });
+  return {
+    ...prepPiece(source, settings), id: 'draft-browser-blog', format: 'blog', hooks: [], drafts: [], harder: '',
+    blog: {
+      titles: [{ id: 'flip', text: 'The product is easy to copy. Its users are not.' }, { id: 'hard', text: 'Every wrapper gets copied. Own the user instead.' }, { id: 'number', text: 'One thing decides who keeps the margin' }],
+      title: 'The product is easy to copy. Its users are not.', argument: 'Whoever owns the user keeps the margin, however good the product is.',
+      sections: [section('s1', 'A product anyone can copy', 'What happens to a margin when the product stops being special.', ['c1']), section('s2', 'Who owns the user', 'Why distribution decides it.', ['c1']), section('s3', 'What to watch next', 'How long the advantage lasts.', [])],
+      checks: [{ text: 'The research says nothing on how long it lasts.', done: false }], add: [],
+    },
+  };
+};
+
 const tweetText = (creator, index, revised) => {
   const base = creator === 'Haseeb'
     ? 'Fee compression is not mainly an execution story. Distribution decides who keeps margins after the wrapper becomes easy to copy, so watch who owns the user relationship.'
@@ -99,16 +113,21 @@ async function installGenerationMocks(context, source) {
     const entry = saved.get(id);
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ revisions: entry ? [entry] : [] }) });
   });
+  let written = '';
   const prepJob = (id, kind, status, result) => ({ id, kind, status, stage: 'Working', seconds: 1, ...(result ? { result } : {}) });
   await context.route('**/api/prep/jobs', async (route) => {
     if (route.request().method() !== 'POST') return route.continue();
     const input = route.request().postDataJSON();
-    if (input.kind === 'write') saved.set('draft-browser-prep', { revision: 0, kind: 'prep', result: prepPiece(source, input.settings), input });
+    if (input.kind === 'write') {
+      const piece = (input.settings.format === 'blog' ? prepBlog : prepPiece)(source, input.settings);
+      saved.set(piece.id, { revision: 0, kind: 'prep', result: piece, input });
+      written = piece.id;
+    }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(prepJob(`browser-${input.kind}`, input.kind, 'running')) });
   });
   await context.route('**/api/prep/jobs/browser-*', async (route) => {
     const kind = new URL(route.request().url()).pathname.split('browser-').at(-1);
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(prepJob(`browser-${kind}`, kind, 'done', kind === 'write' ? { id: 'draft-browser-prep', revision: 0 } : prepResearch(source))) });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(prepJob(`browser-${kind}`, kind, 'done', kind === 'write' ? { id: written, revision: 0 } : prepResearch(source))) });
   });
   // The bots are checked with one model: side by side, every draft would be on the page twice.
   await context.route('**/api/creator/material*', async (route) => {
@@ -275,6 +294,28 @@ async function desktopPass(browser) {
   await page.screenshot({ path: join(OUT, '03-prep-drafts.png'), fullPage: false });
   await checkViewport(page, 'Prep desktop');
 
+  await page.getByRole('link', { name: 'Write', exact: true }).click();
+  await page.getByRole('button', { name: 'Blog post' }).click();
+  check((await page.getByText('Openers to test', { exact: false }).count()) === 0, 'A blog post asks for no openers');
+  await page.getByTestId('prep-connections').waitFor();
+  await page.getByRole('button', { name: 'Write the titles and the outline' }).click();
+  await page.getByTestId('prep-blog').waitFor();
+  check((await page.getByTestId('prep-outline-row').count()) === 3, 'A blog post starts with its outline');
+  check((await page.getByTestId('prep-blog').locator('input[type=radio]').count()) >= 3, 'A blog post offers three titles');
+  check((await page.getByTestId('prep-argument').innerText()).includes('Whoever owns the user keeps the margin'), 'A blog post says what it argues');
+  check(await page.getByRole('button', { name: 'Write section 1' }).isVisible(), 'A blog post is written section by section');
+  check(!(await bodyHasRawMarkdown(page.locator('main'))), 'The blog outline has no raw Markdown');
+  await page.screenshot({ path: join(OUT, '03-prep-blog.png'), fullPage: false });
+  await checkViewport(page, 'Blog outline desktop');
+
+  await page.getByRole('link', { name: /Drafts and planning/ }).click();
+  await page.getByTestId('prep-plan').waitFor();
+  check((await page.locator('.plan-days [data-day]').count()) === 7, 'The plan shows the seven days of a week');
+  check(await page.getByTestId('plan-batch').isVisible(), 'The plan offers the morning batch');
+  check((await page.getByTestId('prep-plan').innerText()).includes('Nothing posts on its own'), 'The plan says that nothing posts on its own');
+  await page.screenshot({ path: join(OUT, '03-prep-plan.png'), fullPage: false });
+  await checkViewport(page, 'Drafts and planning desktop');
+
   await page.getByRole('link', { name: /Haseeb bot/ }).click();
   await page.locator('.creator-prompt').fill('Why protocol distribution matters more than execution speed');
   await page.getByRole('button', { name: 'Generate' }).click();
@@ -366,6 +407,7 @@ async function mobilePass(browser) {
     ['/', 'Topics'],
     ['/timeline', 'Timeline'],
     ['/prep', 'Prep'],
+    ['/prep/plan', 'Drafts and planning'],
     ['/haseeb', 'Haseeb bot'],
     ['/tarun', 'Tarun bot'],
     ['/control-center', 'Control center'],

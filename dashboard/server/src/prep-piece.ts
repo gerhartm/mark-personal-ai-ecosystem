@@ -461,7 +461,7 @@ export function connectionsFrom(value: unknown): Connection[] {
 }
 
 export function outsideFrom(value: unknown): OutsideFact[] {
-  return (Array.isArray(value) ? value : []).slice(0, 8).flatMap((item: any) => {
+  return (Array.isArray(value) ? value : []).slice(0, 16).flatMap((item: any) => {
     const fact = oneLine(item?.fact, 300);
     const url = String(item?.url ?? '').trim();
     if (fact.length < 20 || !/^https?:\/\/\S{4,500}$/i.test(url)) return [];

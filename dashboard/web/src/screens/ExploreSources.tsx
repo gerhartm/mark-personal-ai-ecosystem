@@ -177,7 +177,7 @@ function Around({ river, trail, stop, web }: { river: River; trail: string; stop
       ) : null}
       {river.missing ? (
         <section><h2 className="explore-h2">What's missing</h2><p>{river.missing}</p>
-          {web && river.search ? <button type="button" className="explore-button is-plain" disabled={busy} title={`Asks on your trail: ${river.search}`} onClick={() => void search()}>{busy ? 'Starting…' : 'Look it up on the web'}</button> : null}
+          {web && river.search ? <button type="button" className="explore-button is-plain" disabled={busy} title={`Asks on your trail: ${river.search}`} onClick={() => void search()}>{busy ? 'Starting…' : `Look it up on the web · ${COST.lookup}`}</button> : null}
           {problem ? <p className="explore-alert" role="alert">{problem}</p> : null}</section>
       ) : null}
     </div>

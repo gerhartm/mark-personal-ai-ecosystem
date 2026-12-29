@@ -43,8 +43,13 @@ type Amount = { claims: number; sources: number; newest: string | null };
 export type Idea = Amount & { question: string };
 export type ExploreStart = { trails: TrailCard[]; made_at: string | null; ideas: Idea[]; topics: Array<Amount & { key: string; title: string }>; web: boolean; model: string };
 
-/** What things cost, estimated on 29 December 2026 from the size of the requests; the page says it before a click that pays. */
-export const COST = { answer: 'about 15 cents', web: 'about 15 cents', river: 'about 10 cents', ideas: 'about 5 cents', stronger: 'about 35 cents' };
+/** What things cost, measured on the live site on 29 December 2026; the page says it before a click that pays. */
+export const COST = {
+  answer: 'about 8 cents',
+  /** Searching the web on top of an answer, and the two together. */
+  web: 'up to 30 cents', lookup: 'up to 40 cents',
+  river: 'about 6 cents', ideas: 'about 2 cents', stronger: 'about 20 cents',
+};
 /** The model that answers a question again when the usual one is not good enough. */
 export const STRONGER = 'gpt-6.2-astra';
 

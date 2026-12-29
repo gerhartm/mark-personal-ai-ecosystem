@@ -9,7 +9,7 @@ import { messageOf } from './Explore';
 import { useTrail } from './ExploreStop';
 import './explore.css';
 
-const W = 252, GAP = 48, SEEN = 134, OPEN = 62, ROW = 12;
+const W = 252, GAP = 48, SEEN = 134, OPEN = 80, ROW = 12;
 const WRITE: Array<{ format: Format; label: string; note: string }> = [
   { format: 'x', label: 'X post', note: 'One idea' }, { format: 'thread', label: 'X thread', note: 'The story in five to seven posts' }, { format: 'linkedin', label: 'LinkedIn post', note: 'For people outside crypto' },
   { format: 'points', label: 'Talking points', note: 'For a call or a meeting' }, { format: 'blog', label: 'Blog post', note: 'Your trail as the outline' },

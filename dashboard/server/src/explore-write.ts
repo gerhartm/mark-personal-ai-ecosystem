@@ -9,7 +9,7 @@ import type { Connection, OutsideFact } from './prep-evidence.js';
 import { connectionsFrom, coverageFrom } from './prep-piece.js';
 import { PREP_LIMITS } from './prep-settings.js';
 
-const MOST = { claims: 32, perStop: 2, facts: 8 };
+const MOST = { claims: 32, perStop: 2, facts: 12 };
 const lowerFirst = (text: string) => (/^\p{Lu}{2}/u.test(text) ? text : text.charAt(0).toLowerCase() + text.slice(1));
 
 /** The stops of a trail as one goes along it: each question, then everything that came from it. */

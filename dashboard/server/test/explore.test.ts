@@ -36,6 +36,7 @@ let timeline: typeof import('../src/timeline-events.js');
 let ai: typeof import('../src/ai-client.js');
 let jobs: typeof import('../src/explore-jobs.js');
 let access: typeof import('../src/guest-access.js');
+let pieces: typeof import('../src/prep-piece.js');
 let app: import('fastify').FastifyInstance;
 let ownerCookie = '';
 let guestCookie = '';
@@ -159,6 +160,7 @@ beforeAll(async () => {
   ai = await import('../src/ai-client.js');
   jobs = await import('../src/explore-jobs.js');
   access = await import('../src/guest-access.js');
+  pieces = await import('../src/prep-piece.js');
   app = (await import('../src/index.js')).app;
   await app.ready();
   ai.openAITiming.pollMs = 1;
@@ -388,6 +390,29 @@ describe('the check of an answer', () => {
     const answer = await answerOf(trail, stop);
     expect(answer.parts[0].lines[1].text).toBe('It could cost them $700 billion.');
     expect(answer).toMatchObject({ fixed: 0, checked: true, doubts: [{ at: 'p0.1', text: 'This line gives the figure 700, which the sources it cites do not have. Check it before you use it.' }] });
+    // It gets a second chance, and no third.
+    expect(sent('mend')).toHaveLength(2);
+    expect(JSON.parse(part(sent('mend')[1], 'LINES')!).text).toBe('It could cost them $700 billion.[c2]');
+  });
+
+  it('writes a line a second time when the first did not help', async () => {
+    answers.answer = [FIGHT({ take: 'Banks fear for $700 billion.', points: [{ head: 'The banks wanted it banned', lines: ['They asked for a ban on interest for holders, Marlow Dean says.[c2]', 'It would cost them $700 billion.[c2]'] }] })];
+    answers.mend = [
+      { lines: [{ line: 'p0.1', text: 'It could cost them $700 billion.[c2]' }, { line: 'take', text: 'Banks fear for their deposits.' }] },
+      { lines: [{ line: 'p0.1', text: 'They fear for their deposits.[c2]' }] },
+    ];
+    const { trail, stop } = await fight();
+    expect(part(sent('mend')[1], 'LINES')!.split('\n')).toHaveLength(1);
+    expect(await answerOf(trail, stop)).toMatchObject({ take: 'Banks fear for their deposits.', parts: [{ lines: [{}, { text: 'They fear for their deposits.' }] }], doubts: [], fixed: 2 });
+  });
+
+  it('gives up when nothing comes back for a line', async () => {
+    answers.answer = [FIGHT({ take: 'Banks fear for $700 billion.', line: 'The fight costs $6 billion.' })];
+    answers.mend = [{ lines: [] }];
+    const { trail, stop } = await fight();
+    expect(sent('mend')).toHaveLength(1);
+    // Even then a step of the trail is never told with what does not hold up in it.
+    expect(await answerOf(trail, stop)).toMatchObject({ take: 'Banks fear for $700 billion.', line: 'Banks fear for $700 billion.', fixed: 0, doubts: [{ at: 'take' }] });
   });
 
   it('checks the headings, the groups and the line for the trail like everything else', async () => {
@@ -818,6 +843,19 @@ describe('where a trail starts', () => {
     expect(answering.claimsWith('Orlo', claims)).toHaveLength(1);
     expect(answering.claimsWith('??', claims)).toEqual([]);
   });
+
+  it('counts a person by the last name as well, and nobody else of that name', () => {
+    const say = (text: string, index: number) => ({ ref: `x:${index}`, text }) as any;
+    const claims = ['Ines Calder wrote the bill.', "Senator Calder's bill passed.", 'Critics of Calder left early.', 'Calder and Lind agree.', 'Tom Calder runs a bakery.', 'Calder Rowe left.', 'Mrs. Calder said so.', 'The act came late.'].map(say);
+    const about = (name: string, rows = claims) => answering.claimsAbout(name, rows).map((claim: any) => Number(claim.ref.slice(2)));
+    expect(about('Ines Calder')).toEqual([0, 1, 2, 3, 6]);
+    expect(about('Tom Calder')).toEqual([1, 2, 3, 4, 6]);
+    expect(about('Calder')).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    // A last word that is also written small is no last name, and neither is one of a name in capitals.
+    expect(about('Harbor Act', [...claims, say('The Harbor Act passed.', 8), say('Another Act failed.', 9), say('Act now.', 10)])).toEqual([8]);
+    expect(about('HARBOR Act', [say('Act now.', 0), say('The HARBOR Act passed.', 1)])).toEqual([1]);
+    expect(about('Ines Calder', [])).toEqual([]);
+  });
 });
 
 describe('how the sources feed into a question', () => {
@@ -1025,6 +1063,14 @@ describe('writing from a trail', () => {
     const one = (await owner('GET', `/api/explore/trails/${trail}/prep?stops=s2`)).json();
     expect(one).toMatchObject({ question: 'Why did banks want to ban interest for coin holders?', trail: { story: [POINTS().line] } });
     expect(one.connections).toHaveLength(2);
+    // All that one search of the web can bring comes along, and Prep takes it.
+    const saved = trails.loadAnswer(trail, 's2')!;
+    const facts = Array.from({ length: 14 }, (_, index) => ({ fact: `Fact number ${index} about the Harbor Act and its rules.`, date: null, url: `https://news.example/${index}`, title: 'News', picked: true }));
+    trails.saveAnswer({ ...saved, items: [...saved.items, ...facts.map((fact, index) => ({ id: `w${index + 1}`, kind: 'web' as const, picked: true, fact }))], parts: [{ head: 'From outside', lines: facts.map((fact, index) => ({ text: fact.fact, cites: [{ at: 10, ids: [`w${index + 1}`] }], marks: [] })) }] });
+    const withFacts = (await owner('GET', `/api/explore/trails/${trail}/prep?stops=s2`)).json();
+    expect(withFacts.outside).toHaveLength(12);
+    expect(pieces.outsideFrom(withFacts.outside)).toHaveLength(12);
+    trails.saveAnswer(saved);
     // An open question has nothing to write from.
     expect((await owner('GET', `/api/explore/trails/${trail}/prep?stops=s3`)).json()).toMatchObject({ error: 'no_stops' });
 

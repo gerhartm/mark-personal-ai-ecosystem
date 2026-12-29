@@ -158,12 +158,12 @@ export const CANDIDATES = { topic: 7, search: 30, total: 90 };
  * then the best matches for the words of the question and the phrases to look
  * for. `exclude`: those already shown.
  */
-export function candidateClaims(input: { question: string; topics: TopicV2[]; phrases: string[]; exclude?: string[] }, claims = loadClaims()) {
+export function candidateClaims(input: { question: string; topics: TopicV2[]; phrases: string[]; exclude?: string[] }, claims = loadClaims(), limits = CANDIDATES) {
   const byRef = new Map(claims.map((claim) => [claim.ref, claim]));
   const taken = new Set(input.exclude ?? []);
   const chosen: ClaimRow[] = [];
   const take = (claim: ClaimRow | undefined) => {
-    if (!claim || taken.has(claim.ref) || chosen.length >= CANDIDATES.total) return false;
+    if (!claim || taken.has(claim.ref) || chosen.length >= limits.total) return false;
     taken.add(claim.ref);
     chosen.push(claim);
     return true;
@@ -171,11 +171,11 @@ export function candidateClaims(input: { question: string; topics: TopicV2[]; ph
   for (const topic of input.topics) {
     topic.claims.map((ref) => byRef.get(ref)).filter((claim): claim is ClaimRow => Boolean(claim))
       .sort((a, b) => b.significance - a.significance || (b.said_on ?? '').localeCompare(a.said_on ?? ''))
-      .filter((claim) => !taken.has(claim.ref)).slice(0, CANDIDATES.topic).forEach(take);
+      .filter((claim) => !taken.has(claim.ref)).slice(0, limits.topic).forEach(take);
   }
   let found = 0;
   for (const claim of rankClaims(claims, input.question, input.phrases)) {
-    if (found >= CANDIDATES.search) break;
+    if (found >= limits.search) break;
     if (take(claim)) found++;
   }
   return chosen;
@@ -221,6 +221,14 @@ function counterpointsFor(refs: string[], live: Set<string>) {
     .filter((point) => point.refs.length).slice(0, PACK.counterpoints);
 }
 
+/** Claims with the passage each was taken from, as items c1, c2 … in the order given. */
+export function claimItems(refs: string[]) {
+  const full = new Map(loadClaims({ refs, withEvidence: true }).map((claim) => [claim.ref, claim]));
+  const rows = refs.map((ref) => full.get(ref)).filter((claim): claim is ClaimRow => Boolean(claim));
+  const described = describeClaims(rows);
+  return rows.map((row, index) => ({ id: `c${index + 1}`, kind: 'claim' as const, picked: false, claim: described[index], about: row.about_on, passage: prose(row.evidence).slice(0, PACK.passage) }));
+}
+
 /**
  * Everything a draft may use: the claims Mark ticked, the others found with
  * them, the best matches for the question, objections from the topic pages with
@@ -240,13 +248,9 @@ export function buildPack(settings: PrepSettings, connections: Array<{ ref: stri
     if (new Set(refs).size >= room) break;
     refs.push(claim.ref);
   }
-  const ordered = [...new Set(refs)];
-  const full = new Map(loadClaims({ refs: ordered, withEvidence: true }).map((claim) => [claim.ref, claim]));
-  const rows = ordered.map((ref) => full.get(ref)).filter((claim): claim is ClaimRow => Boolean(claim));
-  const described = describeClaims(rows);
-  const items: PackItem[] = rows.map((row, index) => {
-    const connection = known.find((item) => item.ref === row.ref);
-    return { id: `c${index + 1}`, kind: 'claim', picked: Boolean(connection?.picked), ...(connection?.why ? { why: connection.why } : {}), claim: described[index], about: row.about_on, passage: prose(row.evidence).slice(0, connection?.picked ? PACK.passage : PACK.otherPassage) };
+  const items: PackItem[] = claimItems([...new Set(refs)]).map(({ claim, about, passage, ...item }) => {
+    const connection = known.find((given) => given.ref === claim.ref);
+    return { ...item, picked: Boolean(connection?.picked), ...(connection?.why ? { why: connection.why } : {}), claim, about, passage: passage.slice(0, connection?.picked ? PACK.passage : PACK.otherPassage) };
   });
   const idOf = new Map(items.map((item) => [item.kind === 'claim' ? item.claim.ref : '', item.id]));
   return {

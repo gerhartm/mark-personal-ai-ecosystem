@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { all, audit, db, one } from './db.js';
+import { DEFAULT_EXPLORE_INSTRUCTION } from './explore-settings.js';
 import { DEFAULT_PREP_INSTRUCTION, DEFAULT_PREP_TONES, missingEntries } from './prep-settings.js';
 import { DEFAULT_TIMELINE_INSTRUCTION } from './timeline-events.js';
 import { DEFAULT_ANALYSIS_INSTRUCTION } from './topic-analysis.js';
 import { DEFAULT_TOPICS_INSTRUCTION, groupWaitingClaims, previewTopicsV2, rebuildTopicsV2, type Progress } from './topic-organization.js';
 
-export const PROMPT_PAGE_IDS = ['topics', 'analysis', 'timeline', 'prep', 'prep_tones', 'haseeb', 'tarun'] as const;
+export const PROMPT_PAGE_IDS = ['topics', 'analysis', 'timeline', 'explore', 'prep', 'prep_tones', 'haseeb', 'tarun'] as const;
 export type PromptPageId = (typeof PROMPT_PAGE_IDS)[number];
 
 type PromptDefinition = {
@@ -37,6 +38,13 @@ const DEFINITIONS: PromptDefinition[] = [
     purpose: 'Controls which events the site takes from your sources for the Timeline, and what goes together in one entry.',
     application: 'Saved changes apply to the next sources read; sources read before can be read again. The site always checks every date against the words of the source, whatever is written here.',
     instructions: DEFAULT_TIMELINE_INSTRUCTION,
+  },
+  {
+    id: 'explore',
+    label: 'Explore',
+    purpose: 'How your questions on the Explore page are answered: what comes first, how much, when it is a table, and what kind of questions to go on with.',
+    application: 'Saved changes apply to the next question you ask or open. The site always checks figures, names and citations against your sources, whatever is written here.',
+    instructions: DEFAULT_EXPLORE_INSTRUCTION,
   },
   {
     id: 'prep',

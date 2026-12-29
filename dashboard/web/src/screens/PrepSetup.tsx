@@ -7,7 +7,7 @@ import { claimSource, labelOf, planChanged, type Coverage, type Job, type Outsid
 import { startJob, useJob, type Kept } from './Prep';
 
 const FORMAT_WRITES: Record<Settings['format'], string> = {
-  x: 'Write the hooks and 2 test drafts', thread: 'Write the hooks and 2 test threads', linkedin: 'Write the hooks and 2 test drafts', points: 'Write the talking points', blog: 'Write the titles and the outline',
+  x: 'Answer it and write two posts', thread: 'Answer it and write a thread', linkedin: 'Answer it and write two posts', points: 'Write the talking points', blog: 'Write the titles and the outline',
 };
 /** The shortest question worth looking through the research for by itself. */
 const ENOUGH = 8;
@@ -44,7 +44,7 @@ export function PrepSetup({ setup, refreshSetup, kept, setKept, failure, start }
     try {
       const { format, audience, audience_note, goal } = latest.current.settings;
       const exclude = more ? (latest.current.found?.research.connections ?? []).map((item) => item.ref) : [];
-      const job = await startJob('connections', { settings: { question: for_, topic, format, audience, audience_note, goal, tones: [], openers: [], harder: '' }, exclude });
+      const job = await startJob('connections', { settings: { question: for_, topic, format, audience, audience_note, goal, tones: [] }, exclude });
       setLooking({ id: job.id, question: for_, more });
     } catch (error) { setLookError(error instanceof Error ? error.message : 'That did not work. Try again.'); setWaiting(false); }
     if (pending.current === for_) pending.current = null;
@@ -63,11 +63,7 @@ export function PrepSetup({ setup, refreshSetup, kept, setKept, failure, start }
     const before = latest.current;
     const next: Kept = asked.more && before.found?.question === asked.question
       ? { ...before, found: { question: asked.question, research: { ...before.found.research, connections: [...before.found.research.connections, ...research.connections.filter((item) => !before.found!.research.connections.some((there) => there.ref === item.ref))] } } }
-      : {
-        ...before, found: { question: asked.question, research },
-        // A new question gets a new suggestion; a setting Mark wrote himself stays.
-        ...(!before.settings.harder || before.settings.harder === before.suggested ? { settings: { ...before.settings, harder: research.harder }, suggested: research.harder } : {}),
-      };
+      : { ...before, found: { question: asked.question, research } };
     setKept(next);
     if (asked.more && !research.connections.length) setLookError('Nothing else in your research connects with this question.');
     if (waiting) { setWaiting(false); if (next.found?.question === next.settings.question.trim()) void write(next); }
@@ -113,23 +109,14 @@ export function PrepSetup({ setup, refreshSetup, kept, setKept, failure, start }
   const pickTone = (id: Tone) => set({
     tones: settings.tones.includes(id) ? settings.tones.filter((tone) => tone !== id) : [...settings.tones.filter((tone) => tone !== clash[id]), id].slice(-setup.limits.tones),
   });
-  const pickOpener = (id: string) => set({ openers: settings.openers.includes(id) ? settings.openers.filter((opener) => opener !== id) : [...settings.openers, id].slice(-setup.limits.openers) });
   const format = setup.formats.find((item) => item.id === settings.format)!;
-  const posts = settings.format !== 'points' && settings.format !== 'blog';
   const blog = settings.format === 'blog';
   const others = (setup.topics ?? []).filter((topic) => topic.title !== question);
   const busy = waiting || sending;
 
-  const harder = (
-    <label className="prep-stack"><span className="prep-strong">Make the question harder</span>
-      <span className="prep-mono">The toughest version of the situation, like pre-med for studying. Prep suggests one{kept.suggested && kept.suggested === settings.harder ? '; this is its suggestion' : ''}.</span>
-      <input className="prep-input" maxLength={setup.limits.harder} value={settings.harder} onChange={(event) => set({ harder: event.target.value })} placeholder={looking ? 'Looking for one…' : 'e.g. on a Sunday, with no pre-funding'} />
-    </label>
-  );
-
   return (
     <section className="prep" data-testid="prep-setup">
-      <ViewHead title="Prep" actions={<span className="prep-actions"><Link className="prep-link prep-mono" to="/saved">Saved work</Link><Link className="prep-button is-plain" to="/prep/plan#batch">Morning batch: 5 drafts for the week</Link></span>}>Write a post, plan what to say in a meeting, or outline a blog post, from your research.</ViewHead>
+      <ViewHead title="Prep" actions={<span className="prep-actions"><Link className="prep-link prep-mono" to="/saved">Saved work</Link><Link className="prep-button is-plain" to="/prep/plan#ideas">Pick ideas for the week</Link></span>}>Ask a question. Prep answers it from your research and turns the answer into posts, talking points or a blog post.</ViewHead>
       <div className="prep-columns">
         <form className="prep-form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
           <Presets setup={setup} refresh={refreshSetup} apply={(preset) => set(preset.settings)} />
@@ -149,7 +136,7 @@ export function PrepSetup({ setup, refreshSetup, kept, setKept, failure, start }
           <Field label="Who is it for?">
             <Choices list={setup.audiences} on={(id) => id === settings.audience} pick={(id) => set({ audience: id === settings.audience ? null : id })} />
             <input className="prep-input" aria-label="A specific audience" maxLength={setup.limits.note} value={settings.audience_note} onChange={(event) => set({ audience_note: event.target.value })}
-              placeholder={posts || blog ? 'Anyone in particular? e.g. partnership teams who know rails, not perps' : 'Who are you meeting? e.g. coffee with a partnerships lead at a payments company'} />
+              placeholder={settings.format !== 'points' ? 'Anyone in particular? e.g. partnership teams who know rails, not perps' : 'Who are you meeting? e.g. coffee with a partnerships lead at a payments company'} />
           </Field>
 
           <Field label="Tone · pick up to two · Spicy and Neutral, or Serious and Playful, don't mix">
@@ -161,32 +148,11 @@ export function PrepSetup({ setup, refreshSetup, kept, setKept, failure, start }
             <Choices list={setup.goals} on={(id) => id === settings.goal} pick={(id) => set({ goal: id })} />
           </Field>
 
-          {posts ? <>
-            <Field label="Hook">
-              <p className="prep-note">Prep writes four versions of the hook, each sharper than the last, then drafts the strongest two for you to test.</p>
-              <ol className="prep-hooks">{setup.hooks.map((hook, index) => <li key={hook.id} className={index > 1 ? 'is-drafted' : ''}>{index + 1} · {hook.label}</li>)}</ol>
-              {harder}
-            </Field>
-
-            <Field label="Openers to test · pick two">
-              <Choices list={setup.openers.filter((opener) => !opener.when_true)} on={(id) => settings.openers.includes(id)} pick={pickOpener} />
-              <div className="prep-ticks">
-                <span className="prep-mono">Only when true:</span>
-                {setup.openers.filter((opener) => opener.when_true).map((opener) => <label key={opener.id}><input type="checkbox" checked={settings.openers.includes(opener.id)} onChange={() => pickOpener(opener.id)} />{opener.label}</label>)}
-              </div>
-              <p className="prep-mono">Each opener is paid off in the very next line. "I shouldn't be saying this" is off: it can read as inside information.</p>
-            </Field>
-          </> : null}
-
-          {blog ? <>
+          {blog ? (
             <Field label="Length">
               <Choices list={setup.lengths} on={(id) => id === (settings.length ?? 'medium')} pick={(id) => set({ length: id })} />
             </Field>
-            <Field label="Title and outline">
-              <p className="prep-note">Prep writes three titles: a contrast, the problem with its answer, and one that opens with a number. The outline says what each section is about and what it is built on. You change it as you like, then have the sections written from it.</p>
-              {harder}
-            </Field>
-          </> : null}
+          ) : null}
 
           <Field label="Your voice"><p className="prep-note">{setup.voice} <Link className="prep-link" to="/control-center?page=prep">Edit</Link></p></Field>
 

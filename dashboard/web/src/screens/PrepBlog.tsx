@@ -3,7 +3,7 @@ import { useQuery } from '../lib/api';
 import { plural } from '../lib/desk';
 import { citedIn, claimSource, labelOf, lowerFirst, wordsIn, type Blog, type BlogSection, type Cited, type Piece } from '../lib/prep';
 import { DayControl, usePlaces } from './PrepDay';
-import { Card, ChangeBox, CopyButton, Fixed, MarkedText, PieceHead, Sources, type PieceProps } from './PrepParts';
+import { Card, ChangeBox, CopyButton, Deeper, Fixed, MarkedText, PieceHead, Sources, type PieceProps } from './PrepParts';
 
 type Change = Record<string, unknown>;
 type Props = PieceProps & { latest: boolean; arrange: (change: Change) => Promise<void>; saveSection: (section: string, text: string) => Promise<void> };
@@ -64,9 +64,10 @@ export function PrepBlog(props: Props) {
           {written.length ? blog.sections.map((section) => (section.body
             ? <Section key={section.id} section={section} number={place(section)} cited={cited} setup={setup} locked={!latest || running} rewrite={(note) => write([section.id], note)} save={(text) => saveSection(section.id, text)} />
             : <div key={section.id} id={`section-${section.id}`} className="prep-unwritten"><p className="prep-note"><b>Section {place(section)}</b> · {section.title}</p>{latest ? <button type="button" className="prep-textlink" disabled={running} onClick={() => write([section.id])}>Write it</button> : null}</div>)) : null}
+          {latest ? <Deeper {...props} /> : null}
           {latest ? (
             <ChangeBox kind="outline" label="Ask for a change to the outline" placeholder="e.g. open on the cost, and drop the section on history" job={null} failure="" busy={running} act={act} quick={[
-              { label: 'Another argument', body: { note: 'Argue something else: the next best angle in the evidence. Change the titles and the sections to fit it.' } },
+              { label: 'Another argument', body: { note: 'Argue something else that also answers the question: the next strongest reading of the evidence. Change the titles and the sections to fit it.' } },
               { label: 'Another opening', body: { note: 'Give it another opening section: another scene, figure or choice to start on. Keep the other sections.' } },
               { label: 'Fewer sections', body: { note: 'One section fewer: join the two that belong together most, or drop the one the story needs least.' } },
               { label: 'Tougher objection', body: { note: 'Make the section with the objection tougher: the strongest case against the argument that the evidence allows.' } },

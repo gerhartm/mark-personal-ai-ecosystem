@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, useQuery } from '../lib/api';
 import { keptSettings } from './Prep';
-import { addDays, longDay, planChanged, planHref, today, type HookId, type Place, type PlanStatus } from '../lib/prep';
+import { addDays, longDay, planChanged, planHref, today, type Place, type PlanStatus } from '../lib/prep';
 
 /** What an entry can be set to; talking points are held, not posted, and a blog post is an outline until all of it is written. */
 export const statusLabels = (format: string, planned = false): Array<[PlanStatus, string]> => [
@@ -63,7 +63,7 @@ export function usePlaces(piece: string) {
 }
 
 /** Puts one draft, the talking points or a blog post on a day, and says how far along it is. */
-export function DayControl({ piece, hook = null, format, places, unfinished = false }: { piece: string; hook?: HookId | null; format: string; places: ReturnType<typeof usePlaces>; unfinished?: boolean }) {
+export function DayControl({ piece, hook = null, format, places, unfinished = false }: { piece: string; hook?: string | null; format: string; places: ReturnType<typeof usePlaces>; unfinished?: boolean }) {
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const place = places.entries.find((entry) => entry.hook === hook && !entry.aside);
@@ -96,7 +96,7 @@ export function KeepTopic({ title, topic, className }: { title: string; topic: s
     setState('keeping');
     try {
       const { format, ...choices } = keptSettings();
-      await api('/prep/plan/ideas', { method: 'POST', body: JSON.stringify({ settings: { ...choices, format: format === 'points' ? 'x' : format, question: title, topic, harder: '' } }) });
+      await api('/prep/plan/ideas', { method: 'POST', body: JSON.stringify({ settings: { ...choices, format: format === 'points' ? 'x' : format, question: title, topic } }) });
       planChanged();
       setState('kept');
     } catch { setState('failed'); }

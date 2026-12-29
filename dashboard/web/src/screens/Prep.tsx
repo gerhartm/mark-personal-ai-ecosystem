@@ -16,13 +16,11 @@ export type Kept = {
   /** What was found for a question, and which question that was. */
   found: { question: string; research: Research } | null;
   outside: Outside[];
-  /** The harder setting Prep suggested, so a new suggestion replaces it but never words of Mark's own. */
-  suggested: string;
 };
 const STORE = 'intel-desk:prep';
 const START: Kept = {
-  settings: { question: '', topic: null, format: 'x', audience: 'payments', audience_note: '', tones: ['spicy', 'serious'], goal: 'conversation', harder: '', openers: ['question', 'nobody'], length: 'medium' },
-  found: null, outside: [], suggested: '',
+  settings: { question: '', topic: null, format: 'x', audience: 'payments', audience_note: '', tones: ['spicy', 'serious'], goal: 'conversation', length: 'medium' },
+  found: null, outside: [],
 };
 function readKept(): Kept {
   try {
@@ -72,12 +70,12 @@ export function useJob(id: string | null, finished: (job: Job) => void) {
 
 export const startJob = (kind: string, body: Record<string, unknown>) => api<Job>('/prep/jobs', { method: 'POST', body: JSON.stringify({ kind, ...body }) });
 
-/** What a finished piece can ask for: a change, another hook version, the draft in another format, or a blog post's outline and sections. */
-export type Act = (kind: 'change' | 'hook' | 'convert' | 'outline' | 'sections', body: Record<string, unknown>) => void;
+/** What a finished piece can ask for: a change, one more post, a draft in another format, or a blog post's outline and sections. */
+export type Act = (kind: 'change' | 'another' | 'convert' | 'outline' | 'sections', body: Record<string, unknown>) => void;
 
 /**
- * Prep: from a question to hook versions with two test drafts, or to talking
- * points for a meeting, built on claims from the research. The address holds
+ * Prep: from a question to its answer and posts built on it, to talking points
+ * for a meeting, or to a blog post, all from the research. The address holds
  * what is open: a saved piece, its revision, and the job that is running, so a
  * refresh or the back button lands in the same place.
  */
@@ -86,6 +84,8 @@ export function Prep() {
   const setup = useQuery<Setup>('/prep/setup');
   const [kept, setKept] = useKept();
   const [failure, setFailure] = useState('');
+  /** What was started last, so that a piece says what went wrong where it was asked for. */
+  const [started, setStarted] = useState('');
   const savedId = params.get('saved');
   const jobId = params.get('job');
   const revision = params.get('revision');
@@ -101,15 +101,16 @@ export function Prep() {
     invalidate('/workflows');
     planChanged();
     if (id === savedId) saved.refetch();
-    // A draft turned into another format is a new page to go back from, so the finished job leaves the address
-    // of the piece it came from first; everything else replaces what was there.
-    const turned = finished.kind === 'convert' && savedId;
-    if (turned) setParams({ saved: savedId }, { replace: true });
-    setParams({ saved: id }, { replace: !turned });
+    // Another piece that came out of the one that is open is a page to go back from, so the finished job leaves
+    // the address of that one first; everything else replaces what was there.
+    const from = savedId && id !== savedId;
+    if (from) setParams({ saved: savedId }, { replace: true });
+    setParams({ saved: id }, { replace: !from });
     if (id !== savedId) window.scrollTo({ top: 0 });
   });
   const start = useCallback(async (kind: string, body: Record<string, unknown>) => {
     setFailure('');
+    setStarted(kind);
     try {
       const { id } = await startJob(kind, body);
       setParams((current) => { const next = new URLSearchParams(current); for (const name of ['topic', 'from']) next.delete(name); next.set('job', id); return next; }, { replace: true });
@@ -135,9 +136,9 @@ export function Prep() {
     /** Back to the set-up page with this piece's choices, claims and outside facts. */
     const settings = () => {
       setKept({
-        // Only posts have openers and only a blog post a length, so what was picked for the others stays.
-        settings: { ...kept.settings, ...piece.settings, openers: piece.drafts.length ? piece.settings.openers : kept.settings.openers }, outside: piece.outside, suggested: piece.harder,
-        found: piece.connections.length ? { question: piece.settings.question, research: { coverage: piece.coverage ?? { text: '', missing: null, names: [] }, connections: piece.connections, harder: piece.harder, model: '' } } : null,
+        // Only a blog post has a length, so what was picked for one stays.
+        settings: { ...kept.settings, ...piece.settings }, outside: piece.outside,
+        found: piece.connections.length ? { question: piece.settings.question, research: { coverage: piece.coverage ?? { text: '', missing: null, names: [] }, connections: piece.connections, model: '' } } : null,
       });
       setFailure('');
       setParams({});
@@ -145,8 +146,17 @@ export function Prep() {
     };
     const again = () => { invalidate('/workflows'); planChanged(); saved.refetch(); };
     const props = {
-      piece, setup: setup.data, query: saved, job, failure, back: settings,
+      piece, setup: setup.data, query: saved, job, failure: started === 'write' ? '' : failure, nextFailure: started === 'write' ? failure : '', back: settings,
       act: ((kind, body) => void start(kind, { id: piece.id, revision: piece.revision, ...body })) as Act,
+      /** A piece of its own: on a harder question, which gets its own claims, or in a format that holds more, on the same ones. */
+      next: (change: Partial<Settings>) => void start('write', {
+        settings: { ...piece.settings, ...change }, ...(change.question ? {} : { connections: piece.connections, coverage: piece.coverage, outside: piece.outside }),
+      }),
+      swap: async (hook: string, opening: number) => {
+        await api('/prep/opening', { method: 'PUT', body: JSON.stringify({ id: piece.id, revision: piece.revision, hook, opening }) });
+        again();
+        setParams({ saved: piece.id }, { replace: true });
+      },
       saveText: async (hook: string, post: number, text: string) => {
         await api('/prep/text', { method: 'PUT', body: JSON.stringify({ id: piece.id, revision: piece.revision, hook, post, text }) });
         again();

@@ -163,19 +163,29 @@ to that source.
 3. Tick the claims to build on. "Search the web" looks up what is missing (about
    10 cents). What it finds is marked "web" everywhere, because it is not in your
    research.
-4. Pick who it is for, one or two tones and a goal. For a post, also pick two
-   openers and check the harder version of your question. For a blog post, pick how
-   long it should be.
-5. Press Write. It takes about half a minute and about 10 cents, and up to twice
-   that when something had to be put right. You can leave the page: the result is
-   kept in Saved work. No time now? "Keep it for later" puts the question with all
-   your choices under Ideas in Drafts and planning.
+4. Pick who it is for, one or two tones and a goal. For a blog post, pick how long
+   it should be as well. First lines to choose from and harder questions come with
+   the result, so there is nothing to think up here.
+5. Press the green button. It takes about a minute and about 10 cents, and up to
+   twice that when something had to be put right. You can leave the page: the
+   result is kept in Saved work. No time now? "Keep it for later" puts the question
+   with all your choices among the ideas in Drafts and planning.
 
 What you get:
 
-- **A post** comes as four versions of the hook and two test drafts, A and B. Post
-  them on different days and compare. "Draft this" writes a draft for one of the
-  other two hooks.
+- **A post** starts with **the answer** to your question: first in a sentence or
+  two, then what it rests on, with the source of each part, then what your sources
+  leave open. "Look it up or add a source" takes you back to find that. Below it
+  stand two posts built on the answer, or one thread. A label says what each is
+  about.
+- Under each post stand **three other first lines**. "Use it" puts one above the
+  post; the old one stays in the list, so you can go back. "Write another post"
+  adds one about something else the answer says.
+- **Make the question harder**, under every result, proposes three to five tougher
+  versions of your question. Click one and Prep answers it the same way, on a page
+  of its own.
+- When your question would work better in another format, a line above the posts
+  says so. Its button takes the same question there.
 - **Talking points** come with what backs each one up, answers to pushback,
   questions to ask and a close. "Practice" hides the answers; "Print as a card"
   and "Copy as notes" are for the meeting itself.
@@ -196,16 +206,20 @@ What you get:
 **Drafts and planning**, under Prep in the menu, is your week. Give a draft, a
 meeting or a blog post a day with "Put it on a day", here or on its own page, and
 move it by dragging or with "Move". Set it to Ready, and to Posted once you have
-posted it: the site never posts anything itself. Drafts without a day wait below the
-week; "Not now" hides one there, and it stays in Saved work. The number in the menu
-is what is still to go out.
+posted it: the site never posts anything itself. The number in the menu is what is
+still to go out. Below the week are two lists:
 
-The **morning batch**, on the same page, writes five drafts over coffee. It
-suggests topics from your research and gives each draft its own day, format and
-tone. Change what you like, or add a question of your own, and press "Write 5
-drafts". It takes a few minutes and about 15 to 25 cents a draft, because each one
-also looks for its claims first. You can leave the page; each draft shows up on its
-day. One that fails stays there as an idea with the reason and a "Try again".
+- **Written, needs a day** is what you have written and not put on a day yet. "Not
+  now" hides one there; it stays in Saved work.
+- **Ideas from your sources** is not written yet. The site suggests topics from
+  your research. Tick the ones you like and press "Suggest others": the ticked ones
+  stay and the rest are swapped for new ones, as often as you want, until you have
+  five. Ideas you kept and questions of your own are in the same list. Each one you
+  tick gets a day, a format and a tone, which you can change. "Write these 5"
+  writes the answer and one post for each. It takes a few minutes and about 15 to 25
+  cents each, because each one also looks for its claims first. You can leave the
+  page; each post shows up on its day. One that fails stays there as an idea with
+  the reason and a "Try again".
 
 Your voice and the rules are in Control center under Prep. What each tone and goal
 asks for is under "Prep tones and goals". The models are in Control center, AI

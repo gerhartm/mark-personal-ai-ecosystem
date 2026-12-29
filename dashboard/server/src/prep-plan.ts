@@ -4,8 +4,9 @@
  *
  * What is meant for which day: posts to put out, talking points for a meeting,
  * a blog post in the making, and ideas nothing has been written for yet. The
- * plan only says when; the site never posts anything. The morning batch writes
- * five drafts in the background, each for a day of its own.
+ * plan only says when; the site never posts anything. Ideas are those Mark kept
+ * and topics his sources say much about; the ones he picks are written in the
+ * background, each for a day of its own.
  *
  * Each entry is a row of its own in generation_meta (prep.plan.<id>), so the
  * plan needed no change to the database. The text stays in the piece, which an
@@ -13,13 +14,10 @@
  */
 import { randomUUID } from 'node:crypto';
 import { all, audit, one, run } from './db.js';
-import {
-  PREP_FORMATS, PREP_HOOKS, PREP_TONES, PrepError, prepSettings,
-  type PrepFormat, type PrepGoal, type PrepHook, type PrepOpener, type PrepSettings, type PrepTone,
-} from './prep-settings.js';
+import { PREP_FORMATS, PREP_TONES, PrepError, prepSettings, type PostFormat, type PrepFormat, type PrepGoal, type PrepSettings, type PrepTone } from './prep-settings.js';
 import { closestClaim, wordSpread, type Connection, type OutsideFact } from './prep-evidence.js';
 import type { Coverage } from './prep-research.js';
-import { connectionsFrom, coverageFrom, labelOf, list, loadPiece, outsideFrom, problemOf, type PrepPiece, type Stage } from './prep-piece.js';
+import { connectionsFrom, coverageFrom, draftName, labelOf, list, loadPiece, outsideFrom, problemOf, type PrepPiece, type Stage } from './prep-piece.js';
 import { writeOutline } from './prep-blog.js';
 import { postLength } from './prep-text.js';
 import { writePiece } from './prep-write.js';
@@ -28,7 +26,12 @@ import { activeOrganizationV2, loadClaims, readJson, writeJson, type ClaimRow } 
 export const PLAN_STATUS = ['idea', 'draft', 'ready', 'posted'] as const;
 export type PlanStatus = (typeof PLAN_STATUS)[number];
 /** Something to write later: the question with its choices, and what was found for it when Mark had looked already. */
-export type PlanIdea = { settings: PrepSettings; tests: PrepHook[]; connections: Connection[]; coverage: Coverage | null; outside: OutsideFact[] };
+export type PlanIdea = {
+  settings: PrepSettings;
+  /** One draft for its day, instead of as many as usual. `tests` said so before 29 December 2026. */
+  single?: boolean; tests?: string[];
+  connections: Connection[]; coverage: Coverage | null; outside: OutsideFact[];
+};
 export type PlanEntry = {
   id: string;
   /** The day it is for, as 2026-12-31; null while it has none. */
@@ -36,9 +39,9 @@ export type PlanEntry = {
   /** When a meeting starts, as 10:00. */
   time: string | null;
   status: PlanStatus;
-  /** The piece it stands for, and which of its test drafts. */
+  /** The piece it stands for, and which of its drafts. */
   piece: string | null;
-  hook: PrepHook | null;
+  hook: string | null;
   idea: PlanIdea | null;
   /** Mark put it aside: it stays in Saved work and leaves the plan. */
   aside: boolean;
@@ -51,8 +54,8 @@ export type PlanEntry = {
 export type PlanCard = Pick<PlanEntry, 'day' | 'time' | 'status' | 'piece' | 'hook' | 'problem'> & {
   id: string | null;
   format: PrepFormat;
-  /** A, B … when the piece has more than one draft. */
-  test: string | null;
+  /** "Post 2" when the piece has more than one draft. */
+  name: string | null;
   /** How it starts, its title, or the question of an idea. */
   text: string;
   /** Tones and length, or how many points, questions and sections there are. */
@@ -64,10 +67,12 @@ export type PlanCard = Pick<PlanEntry, 'day' | 'time' | 'status' | 'piece' | 'ho
   /** A claim about the same thing that came in after it was written. */
   news: { text: string; source_id: string; said: string | null } | null;
   writing: boolean;
+  /** The tones an idea is to be written in. */
+  tones?: PrepTone[];
 };
 
 const KEY = 'prep.plan.';
-const LOOSE = { drafts: 12, days: 30 };
+const LOOSE = { drafts: 40, days: 30 };
 const now = () => new Date().toISOString();
 
 /* ------------------------------------------------------------------ *
@@ -131,12 +136,11 @@ export function keepIdea(actor: string, body: any): PlanEntry {
   const settings = prepSettings(body?.settings);
   const entry = keep({
     id: randomUUID(), day: dayFrom(body?.day), time: null, status: 'idea', piece: null, hook: null, aside: false, problem: null, created_at: now(), updated_at: '',
-    idea: { settings, tests: testsOf(body?.tests), connections: connectionsFrom(body?.connections), coverage: coverageFrom(body?.coverage), outside: outsideFrom(body?.outside) },
+    idea: { settings, ...(body?.single === true ? { single: true } : {}), connections: connectionsFrom(body?.connections), coverage: coverageFrom(body?.coverage), outside: outsideFrom(body?.outside) },
   });
   audit(actor, 'prep.plan.idea', entry.id, { format: settings.format, day: entry.day });
   return entry;
 }
-const testsOf = (value: unknown) => list(value).filter((id): id is PrepHook => PREP_HOOKS.some((hook) => hook.id === id)).slice(0, 2);
 
 /** Takes an entry out of the plan. A piece stays in Saved work; an idea is gone. */
 export function dropEntry(actor: string, id: string) {
@@ -161,19 +165,19 @@ export function opening(text: string, most = 170) {
 const count = (number: number, one: string) => `${number} ${one}${number === 1 ? '' : 's'}`;
 const tonesOf = (settings: PrepSettings) => settings.tones.map((tone) => labelOf(PREP_TONES, tone)).join(' + ');
 
-function shown(piece: PrepPiece, hook: PrepHook | null): Pick<PlanCard, 'format' | 'test' | 'text' | 'detail' | 'unfinished' | 'warnings'> {
+function shown(piece: PrepPiece, hook: string | null): Pick<PlanCard, 'format' | 'name' | 'text' | 'detail' | 'unfinished' | 'warnings'> {
   const { format, settings, points, blog } = piece;
   if (points) {
-    return { format, test: null, unfinished: false, warnings: piece.warnings.length, text: `Talking points: ${settings.audience_note || points.title}`, detail: [count(points.points.length, 'point'), count(points.pushback.length, 'answer'), count(points.ask.length, 'question')].join(' · ') };
+    return { format, name: null, unfinished: false, warnings: piece.warnings.length, text: `Talking points: ${settings.audience_note || points.title}`, detail: [count(points.points.length, 'point'), count(points.pushback.length, 'answer'), count(points.ask.length, 'question')].join(' · ') };
   }
   if (blog) {
     const written = blog.sections.filter((section) => section.body).length;
-    return { format, test: null, unfinished: written < blog.sections.length, warnings: piece.warnings.length + blog.sections.reduce((sum, section) => sum + section.warnings.length, 0), text: blog.title, detail: `${count(blog.sections.length, 'section')} · ${written} written` };
+    return { format, name: null, unfinished: written < blog.sections.length, warnings: piece.warnings.length + blog.sections.reduce((sum, section) => sum + section.warnings.length, 0), text: blog.title, detail: `${count(blog.sections.length, 'section')} · ${written} written` };
   }
   const draft = piece.drafts.find((item) => item.hook === hook) ?? piece.drafts[0];
   const text = draft?.posts[0]?.text ?? settings.question;
   const length = format === 'thread' ? count(draft?.posts.length ?? 0, 'post') : `${(format === 'linkedin' ? text.length : postLength(text)).toLocaleString('en-US')} characters`;
-  return { format, test: piece.drafts.length > 1 ? PREP_HOOKS.find((item) => item.id === draft?.hook)?.test ?? null : null, unfinished: false, warnings: piece.warnings.length, text: opening(text), detail: [tonesOf(settings), length].filter(Boolean).join(' · ') };
+  return { format, name: draft && piece.drafts.length > 1 ? draftName(draft.hook, false, format) : null, unfinished: false, warnings: piece.warnings.length, text: opening(text), detail: [tonesOf(settings), length].filter(Boolean).join(' · ') };
 }
 
 /** Entries an AI is writing right now; empty after a restart, when they can be started again. */
@@ -220,7 +224,7 @@ export function planView(query: { from?: unknown; to?: unknown; piece?: unknown 
     if (!entry.piece) {
       if (!entry.idea) return [];
       const { settings } = entry.idea;
-      return [{ ...base, format: settings.format, test: null, text: settings.question, detail: [`${labelOf(PREP_FORMATS, settings.format)} idea`, tonesOf(settings)].filter(Boolean).join(' · '), unfinished: false, warnings: 0, saved: null, news: null }];
+      return [{ ...base, format: settings.format, name: null, text: settings.question, detail: [`${labelOf(PREP_FORMATS, settings.format)} idea`, tonesOf(settings)].filter(Boolean).join(' · '), unfinished: false, warnings: 0, saved: null, news: null, tones: settings.tones }];
     }
     try {
       const piece = loadPiece(entry.piece);
@@ -242,28 +246,27 @@ export function openCount(from: unknown) {
 }
 
 /* ------------------------------------------------------------------ *
- * The morning batch
+ * Ideas from the sources, and writing several at once
  * ------------------------------------------------------------------ */
 
-/** How the drafts of a batch differ: another format, tone and way in each time, and never the same opener twice. */
-export const BATCH: ReadonlyArray<{ format: 'x' | 'linkedin' | 'thread'; tone: PrepTone; hook: PrepHook; opener: PrepOpener | null }> = [
-  { format: 'x', tone: 'spicy', hook: 'hard', opener: 'question' },
-  { format: 'linkedin', tone: 'teacher', hook: 'flip', opener: 'nobody' },
-  { format: 'x', tone: 'serious', hook: 'number', opener: 'bet' },
-  { format: 'thread', tone: 'story', hook: 'flip', opener: null },
-  { format: 'x', tone: 'wry', hook: 'hard', opener: 'whatif' },
+/** How the posts of a batch differ unless Mark says otherwise: another format and tone each time. */
+export const BATCH: ReadonlyArray<{ format: PostFormat; tone: PrepTone }> = [
+  { format: 'x', tone: 'spicy' }, { format: 'linkedin', tone: 'teacher' }, { format: 'x', tone: 'serious' }, { format: 'thread', tone: 'story' }, { format: 'x', tone: 'wry' },
 ];
 /** An X post asks; where there is room to explain, it shows what he knows. */
-const GOAL: Record<'x' | 'linkedin' | 'thread', PrepGoal> = { x: 'conversation', linkedin: 'expertise', thread: 'expertise' };
+const GOAL: Record<PostFormat, PrepGoal> = { x: 'conversation', linkedin: 'expertise', thread: 'expertise' };
 const AT_A_TIME = 2;
+/** How many ideas are offered in all, how many the page shows together, and how many of those come from one section of the site at the most. */
+export const IDEAS = { most: 60, together: 5, alike: 2 };
 
 const days = (from: string, to: string) => (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
 /**
  * Topics worth a post, the strongest first: what was said lately, what matters
- * most and what several sources touch on, no more than two of one section of the
- * site, and none that is in the plan already.
+ * most and what several sources touch on, and none that is in the plan already.
+ * The page shows five and goes on down the list for those Mark does not take, so
+ * each five in a row hold no more than two of one section of the site.
  */
-export function suggestTopics(most = 8) {
+export function suggestTopics(most = IDEAS.most) {
   const topics = activeOrganizationV2()?.topics ?? [];
   const claims = new Map(loadClaims().map((claim) => [claim.ref, claim]));
   const used = new Set(planEntries().flatMap((entry) => {
@@ -277,12 +280,15 @@ export function suggestTopics(most = 8) {
   }).filter((row) => row.count > 1 && row.said.length);
   const last = rows.map((row) => row.said.at(-1)!).sort().at(-1) ?? '';
   const score = ({ said, sources, weight }: (typeof rows)[number]) => weight * 8 + Math.min(said.filter((date) => days(date, last) <= 60).length, 8) * 3 + Math.min(sources, 4) * 2 - Math.min(days(said.at(-1)!, last), 200) * 0.3;
-  const taken = new Map<string, number>();
-  return rows.sort((a, b) => score(b) - score(a) || b.count - a.count || a.topic.title.localeCompare(b.topic.title)).filter(({ topic }) => {
-    const before = taken.get(topic.category) ?? 0;
-    taken.set(topic.category, before + 1);
-    return before < 2;
-  }).slice(0, most).map(({ topic, count: total, said }) => ({ key: topic.key, title: topic.title, category: topic.category, claims: total, newest: said.at(-1)! }));
+  const ranked = rows.sort((a, b) => score(b) - score(a) || b.count - a.count || a.topic.title.localeCompare(b.topic.title));
+  const chosen: typeof ranked = [];
+  while (ranked.length && chosen.length < most) {
+    const beside = chosen.slice(chosen.length - (chosen.length % IDEAS.together));
+    const at = ranked.findIndex(({ topic }) => beside.filter((row) => row.topic.category === topic.category).length < IDEAS.alike);
+    // Where every topic left is from the same section, the strongest goes on.
+    chosen.push(...ranked.splice(Math.max(at, 0), 1));
+  }
+  return chosen.map(({ topic, count: total, said }) => ({ key: topic.key, title: topic.title, category: topic.category, claims: total, newest: said.at(-1)! }));
 }
 
 /** Writes what an idea asks for and puts the piece in its place in the plan. */
@@ -291,8 +297,8 @@ async function writeEntry(actor: string, entry: PlanEntry, stage: Stage): Promis
   if (writing.has(entry.id)) throw new PrepError('busy', 'That is being written already.', 409);
   writing.add(entry.id);
   try {
-    const { settings, tests, connections, coverage, outside } = entry.idea;
-    const body = { settings, connections, coverage, outside, ...(tests.length ? { tests } : {}) };
+    const { settings, single, tests, connections, coverage, outside } = entry.idea;
+    const body = { settings, connections, coverage, outside, ...(single || tests?.length ? { drafts: 1 } : {}) };
     const piece = settings.format === 'blog' ? await writeOutline(actor, body, stage) : await writePiece(actor, body, stage);
     // Mark may have moved it to another day in the meantime, or taken it out of the plan; the piece is in Saved work either way.
     const latest = readJson<PlanEntry>(`${KEY}${entry.id}`);
@@ -308,24 +314,36 @@ export async function draftIdea(actor: string, body: any, stage: Stage) {
   return { entry: id, id: piece! };
 }
 
+/** What one row of a batch is to be: an idea Mark kept, on the day and in the form he gives it now, or a topic or question of its own. Refuses what cannot be written; keeps nothing yet. */
+function rowFrom(row: any, index: number, body: any): { kept: PlanEntry | null; settings: PrepSettings; day: string | null } {
+  const kept = row?.idea ? entryOf(row.idea) : null;
+  if (kept && !kept.idea) throw new PrepError('nothing_to_write', 'One of these is written already.', 409);
+  const before = kept?.idea?.settings;
+  const plan = BATCH[index % BATCH.length];
+  const form = (Object.keys(GOAL) as PostFormat[]).find((id) => id === row?.format);
+  const tone = PREP_TONES.find((item) => item.id === row?.tone)?.id;
+  // An idea keeps both of its tones, or none, unless it gets another one here.
+  const tones = before && (!tone || tone === before.tones[0]) ? before.tones : [tone ?? plan.tone];
+  const settings = before
+    ? { ...before, format: form ?? before.format, tones }
+    : { question: row?.question, topic: row?.topic, format: form ?? plan.format, audience: body?.audience, audience_note: body?.audience_note, tones, goal: GOAL[form ?? plan.format] };
+  return { kept, settings: prepSettings(settings), day: dayFrom(row?.day) };
+}
+
 /**
- * Writes a draft for each row, two at a time. Every row is in the plan from the
+ * Writes a post for each row, two at a time. Every row is in the plan from the
  * start, as an idea on its day, so nothing is lost when one of them fails or
- * the site restarts: it can be drafted from there.
+ * the site restarts: it can be written from there.
  */
 export async function writeBatch(actor: string, body: any, stage: Stage) {
   const rows = list(body?.rows).slice(0, 7);
-  if (!rows.length) throw new PrepError('no_rows', 'Pick at least one topic.');
-  const ideas = rows.map((row, index) => {
-    const plan = BATCH[index % BATCH.length];
-    const format = (Object.keys(GOAL) as Array<keyof typeof GOAL>).find((id) => id === row?.format) ?? plan.format;
-    const tone = PREP_TONES.find((item) => item.id === row?.tone)?.id ?? plan.tone;
-    const settings = { question: row?.question, topic: row?.topic, format, audience: body?.audience, audience_note: body?.audience_note, tones: [tone], goal: GOAL[format], harder: '', openers: plan.opener ? [plan.opener] : [] };
-    return { settings: prepSettings(settings), tests: [plan.hook], day: dayFrom(row?.day) };
-  });
-  const entries = ideas.map((idea) => keepIdea(actor, idea));
+  if (!rows.length) throw new PrepError('no_rows', 'Pick at least one idea.');
+  // Every row is looked at before the first is kept, so that a refusal leaves no half of it behind.
+  const entries = rows.map((row, index) => rowFrom(row, index, body)).map(({ kept, settings, day }) => (kept
+    ? keep({ ...kept, day, idea: { ...kept.idea!, single: true, settings } })
+    : keepIdea(actor, { settings, single: true, day })));
   let [next, done, failed] = [0, 0, 0];
-  const say = () => stage(`${done} of ${entries.length} drafts written`);
+  const say = () => stage(`${done} of ${entries.length} ${entries.length === 1 ? 'post' : 'posts'} written`);
   say();
   const work = async () => {
     while (next < entries.length) {
@@ -336,6 +354,6 @@ export async function writeBatch(actor: string, body: any, stage: Stage) {
   };
   await Promise.all(Array.from({ length: Math.min(AT_A_TIME, entries.length) }, work));
   // All of them failing has one cause, such as an account without credits; that is worth saying once.
-  if (!done) throw new PrepError('batch_failed', readJson<PlanEntry>(`${KEY}${entries[0].id}`)?.problem ?? 'None of the drafts could be written. Try again.', 503);
+  if (!done) throw new PrepError('batch_failed', readJson<PlanEntry>(`${KEY}${entries[0].id}`)?.problem ?? 'None of them could be written. Try again.', 503);
   return { written: done, failed };
 }

@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 /**
- * The Prep page: finding what the research holds on a question, writing hook
- * versions, test drafts and talking points from it, and checking them. The
+ * The Prep page: finding what the research holds on a question, answering it,
+ * writing posts, talking points and blog posts from it, and checking them. The
  * tests run on a copy of the database that is emptied and given an invented
  * market below, so they mean the same on any corpus. OpenAI is a stand-in that
  * answers what each test sets; Hermes fails the test if called.
@@ -59,26 +59,32 @@ const CLAIMS: Array<[string, string, number, string]> = [
 ];
 const ref = (event: string) => `${event}:0`;
 const QUESTION = 'How can harborpay capitalize on NORVIK\'s announcement with perp[abc]?';
-const choices = { question: QUESTION, topic: null, format: 'x', audience: 'payments', audience_note: '', tones: ['spicy', 'serious'], goal: 'conversation', harder: '', openers: ['question', 'nobody'] };
+const choices = { question: QUESTION, topic: null, format: 'x', audience: 'payments', audience_note: '', tones: ['spicy', 'serious'], goal: 'conversation' };
 const picked = [{ ref: ref(WEEKEND), why: 'A market that never closes needs money that moves when banks do not.', picked: true }, { ref: ref(FUNDS), why: 'What it costs to fund a venue in advance.', picked: true }, { ref: ref(REPAID), why: 'The risk a regulated venue has to fix.', picked: false }];
 const outside = [{ fact: 'NORVIK and Perp[ABC] announced a planned US-regulated perps market on 29 October 2026, pending approval.', date: '2026-10-29', url: 'https://news.example/norvik', title: 'Norvik plans a perps market', picked: true }];
 
 /** c1 weekend funding, c2 the filing, c3 the repayment, w1 the announcement: the ids a pack made from `picked` and `outside` gives. */
-const HARD = 'I have a question:\nis it possible to fund a regulated market on a Sunday without pre-funding?\n\n<spicy>On bank rails, no. On stablecoin rails, yes.</spicy> <serious>Harborpay already funds cards through weekends and holidays.[c1]</serious>\n\nNORVIK\'s planned market needs exactly that.[w1] Who owns that at a broker?';
-const FLIP = 'Nobody tells you this:\n<spicy>most people read NORVIK\'s deal as a trading story. It is a payments story.</spicy>\n\n<serious>About $60 billion of institutional capital sits stranded in pre-funded accounts, per Quillex\'s filing.[c2]</serious>\n\nWhich of your clients would move that money first?';
-const HOOKS = [
-  { id: 'plain', text: "What NORVIK's perps market means for stablecoin payments." },
-  { id: 'number', text: 'What a perps market that never closes means for $60 billion in pre-funded accounts.[c2]' },
-  { id: 'flip', text: "Most people read NORVIK's deal as a trading story. It is a payments story: $60 billion already sits in pre-funded accounts.[c2]" },
-  { id: 'hard', text: 'Is it possible to fund a regulated market on a Sunday without pre-funding a dollar?' },
-];
+const SUNDAY = "Is it possible to fund a regulated market on a Sunday?\n\n<spicy>On bank rails, no. On stablecoin rails, yes.</spicy> <serious>Harborpay already funds cards through weekends and holidays.[c1]</serious>\n\nNORVIK's planned market needs exactly that.[w1] Who owns that at a broker?";
+const STORY = "<spicy>Most people read NORVIK's deal as a trading story. It is a payments story.</spicy>\n\n<serious>About $60 billion of institutional capital sits stranded in pre-funded accounts, per Quillex's filing.[c2]</serious>\n\nWhich of your clients would move that money first?";
+/** Other first lines for each of the two. */
+const LINES = {
+  sunday: ['A market that never closes has a banking problem.', '$60 billion sits in accounts, waiting for Monday.[c2]', 'Nobody tells you this: the market never closes, but your bank does.'],
+  story: ["The interesting part of NORVIK's deal is not the trading.", 'NORVIK plans a market. Who built the way to pay for it?', 'Everyone looks at who trades. Look at the money that waits.'],
+};
+const ANSWER = {
+  short: 'By funding it. A market that never closes needs money that moves on a Sunday, and Harborpay already moves it for cards.',
+  parts: [
+    { head: 'What NORVIK plans', text: 'A regulated perps market with Perp[ABC] that still needs approval.[w1]' }, { head: 'What Harborpay has', text: 'It funds cards around the clock, including weekends and bank holidays.[c1]' },
+    { head: 'What it is worth', text: "About $60 billion of institutional capital sits in pre-funded accounts, per Quillex's filing.[c2]" },
+  ],
+  open: 'Nothing here says which brokers NORVIK wants to bring in.',
+};
+const DEEPER = ['If NORVIK is approved, who covers a margin call on a Sunday?', 'Who loses when nobody has to fund an account in advance?', 'What does Harborpay do when a payment fails on a holiday?'];
 const NOTES = [{ tone: 'spicy', how: 'takes a side, bank rails against stablecoin rails' }, { tone: 'serious', how: 'the proof is one sourced fact' }];
-const draft = (hook: string, post: string | string[]) => ({ hook, posts: [post].flat(), pays_off: 'asks the hard question, and the next line answers it', tones: NOTES });
-const POSTS = (change: Record<string, unknown> = {}) => ({
-  harder: 'a regulated market, on a Sunday, with no pre-funding', hooks: HOOKS, drafts: [draft('hard', HARD), draft('flip', FLIP)],
-  spicier: { text: "Quillex called its repayment a one-time decision. A regulated market can't run on one-time decisions.[c3]" },
-  careful: ['"Planned" stays, because the market still needs approval.'], could_name: 'Quillex', ...change,
-});
+const draft = (about: string, posts: string | string[], openings: string[]) => ({ about, posts: [posts].flat(), openings, tones: NOTES });
+const P1 = draft('Money has to move on a Sunday', SUNDAY, LINES.sunday);
+const P2 = draft("It's a payments story", STORY, LINES.story);
+const POSTS = (change: Record<string, unknown> = {}) => ({ answer: ANSWER, drafts: [P1, P2], deeper: DEEPER, better: null, careful: ['"Planned" stays, because the market still needs approval.'], ...change });
 const POINTS = {
   title: 'What a market that never closes means for Harborpay',
   open: 'NORVIK plans a regulated perps market with Perp[ABC], pending approval.[w1] The interesting part for Harborpay is not the venue. It is who moves the money when banks are closed.',
@@ -90,10 +96,26 @@ const POINTS = {
   pushback: [{ they: 'Perps are a crypto niche.', you: 'They were. Open interest in perps on tokenized stocks is $4.9 billion now.[c4]' }, { they: 'Banks will do this themselves.', you: 'Some will. None funds cards through a bank holiday today, as far as I know.[c1]' }],
   ask: ['Are brokers asking you for weekend funding yet?', 'Who owns that problem at a broker?', 'What would a pilot need from us?'],
   close: 'If NORVIK gets approval, can I send you a one-pager on who needs weekend funding first?', line: 'Norvik built the market. Stablecoin rails decide whether money can reach it on a Sunday.',
-  careful: ['Say planned: the market still needs approval.[w1]'], tones: NOTES,
+  deeper: DEEPER, careful: ['Say planned: the market still needs approval.[w1]'], tones: NOTES,
 };
 /** The four claims of the pack for talking points: c4 is the open interest, found by the words of the question. */
 const forPoints = [...picked, { ref: ref(OPEN), why: 'How big the market is that would need funding.', picked: false }];
+
+/** The Prep instruction the site came with on 26 December 2026. */
+const FIRST_DEFAULT = [
+  'Voice: Sophisticated but conversational; well read, never stiff or MBA-speak.',
+  "Facts: Only from the claims. What comes from outside Mark's research is marked as outside. Never stretch a claim, and never make up a quote.",
+  'Two tones: The first sets the structure, the second the texture.',
+  [
+    'Hook versions: Four, each sharper than the last.',
+    '1 Plain topic: what it is about.',
+    '2 Add a number: a figure from the evidence that makes it specific.',
+    '3 Flip the usual view: what most people think against what is true, with numbers from the evidence.',
+    '4 Ask the hard question: the toughest version of the situation, asked as "Is it possible...?"',
+  ].join('\n'),
+  'Test drafts: The first is built on the hard question, the second on the flipped view. Each starts with its opener, and the very next line pays the opener off. Never write "I shouldn\'t be saying this", and never add a line about Mark\'s credentials.',
+  'Talking points: Made to be said out loud to one person. Open with the news and what is interesting about it for them, in about 15 seconds. Each point is one sentence to say, then what backs it up, then why it matters to them. Take the pushback they are most likely to raise, and answer it by first granting what is true.',
+].join('\n\n');
 
 /** The claims a request offers to choose from. */
 const claimLines = (request: Request): any[] => request.input.split('\nCLAIMS\n')[1].split('\n').filter((line) => line.startsWith('{')).map((line) => JSON.parse(line));
@@ -245,38 +267,32 @@ describe('a draft\'s text', () => {
     const twice = text.readMarked('Money moves on Sunday. Then again, money moves on Sunday.[c1]', ids);
     expect(text.moveMarks(twice, 'Money moves on Sunday. Then again, money moves on Sunday. Yes.').cites).toEqual([{ at: 57, ids: ['c1'] }]);
   });
+
+  it('comes apart at any place and goes together again, with each citation and mark on its side', () => {
+    const marked = text.readMarked('<spicy>The first line.[c1] And the rest</spicy> of it.[c2]', ids, ['spicy']);
+    const [first, rest] = text.splitMarked(marked, 'The first line.'.length);
+    expect(first).toEqual({ text: 'The first line.', cites: [{ at: 15, ids: ['c1'] }], marks: [{ start: 0, end: 15, tone: 'spicy' }] });
+    expect(rest).toEqual({ text: ' And the rest of it.', cites: [{ at: 20, ids: ['c2'] }], marks: [{ start: 0, end: 13, tone: 'spicy' }] });
+    expect(text.joinMarked(first, rest)).toMatchObject({ text: marked.text, cites: marked.cites });
+    expect(text.joinMarked(rest, first)).toEqual({ text: ' And the rest of it.The first line.', cites: [{ at: 20, ids: ['c2'] }, { at: 35, ids: ['c1'] }], marks: [{ start: 0, end: 13, tone: 'spicy' }, { start: 20, end: 35, tone: 'spicy' }] });
+  });
 });
 
 describe('the choices on the page', () => {
   it('refuses what cannot be made and keeps the order the tones were picked in', () => {
-    expect(settings.prepSettings({ ...choices, tones: ['serious', 'spicy'], question: '  Who   pays? ' })).toMatchObject({ question: 'Who pays?', tones: ['serious', 'spicy'], audience: 'payments', openers: ['question', 'nobody'] });
+    expect(settings.prepSettings({ ...choices, tones: ['serious', 'spicy'], question: '  Who   pays? ' })).toMatchObject({ question: 'Who pays?', tones: ['serious', 'spicy'], audience: 'payments' });
     for (const [change, code] of [[{ question: ' ' }, 'no_question'], [{ format: 'podcast' }, 'invalid_format'], [{ goal: 'win' }, 'invalid_goal'], [{ tones: ['spicy', 'neutral'] }, 'tones_clash'], [{ tones: ['serious', 'playful'] }, 'tones_clash'],
-      [{ tones: ['spicy', 'sharp', 'wry'] }, 'too_many_tones'], [{ openers: ['question', 'nobody', 'bet'] }, 'too_many_openers']] as Array<[object, string]>) {
+      [{ tones: ['spicy', 'sharp', 'wry'] }, 'too_many_tones']] as Array<[object, string]>) {
       expect(() => settings.prepSettings({ ...choices, ...change }), code).toThrow(expect.objectContaining({ code }));
     }
-    // An audience or opener that does not exist is left out; talking points have no openers.
-    expect(settings.prepSettings({ ...choices, audience: 'everyone', openers: ['shout'] })).toMatchObject({ audience: null, openers: [] });
-    expect(settings.prepSettings({ ...choices, format: 'points' }).openers).toEqual([]);
+    // An audience that does not exist is left out, and so is what the page asked for before 29 December 2026.
+    expect(settings.prepSettings({ ...choices, audience: 'everyone', openers: ['question'], harder: 'on a Sunday' })).toEqual({ ...choices, audience: null });
     expect(settings.audienceText({ audience: 'payments', audience_note: 'They know rails, not perps' })).toBe('Payments and fintech operators. They know rails, not perps');
-  });
-
-  it('gives the opener that asks to the draft that asks', () => {
-    const pair = (...openers: any[]) => [writing.openerFor({ openers }, 'hard'), writing.openerFor({ openers }, 'flip')];
-    expect(pair('question', 'nobody')).toEqual(['question', 'nobody']);
-    expect(pair('nobody', 'question')).toEqual(['question', 'nobody']);
-    expect(pair('bet', 'whatif')).toEqual(['whatif', 'bet']);
-    // Two of a kind go in the order they were picked; one alone goes where it fits.
-    expect(pair('cost', 'bet')).toEqual(['cost', 'bet']);
-    expect(pair('whatif', 'question')).toEqual(['whatif', 'question']);
-    expect(pair('question')).toEqual(['question', null]);
-    expect(pair('nobody')).toEqual([null, 'nobody']);
-    expect(pair()).toEqual([null, null]);
-    expect([writing.openerFor({ openers: ['nobody', 'question'] }, 'number'), writing.openerFor({ openers: ['nobody', 'question'] }, 'plain')]).toEqual(['question', 'nobody']);
   });
 
   it('keeps presets by name', async () => {
     const saved = await owner('POST', '/api/prep/presets', { name: 'Payments, spicy', settings: choices });
-    expect(saved.json().presets).toEqual([{ id: expect.any(String), name: 'Payments, spicy', settings: { format: 'x', audience: 'payments', audience_note: '', tones: ['spicy', 'serious'], goal: 'conversation', openers: ['question', 'nobody'] } }]);
+    expect(saved.json().presets).toEqual([{ id: expect.any(String), name: 'Payments, spicy', settings: { format: 'x', audience: 'payments', audience_note: '', tones: ['spicy', 'serious'], goal: 'conversation' } }]);
     const again = (await owner('POST', '/api/prep/presets', { name: 'payments, SPICY', settings: { ...choices, goal: 'persuade' } })).json().presets;
     expect(again).toHaveLength(1);
     expect(again[0]).toMatchObject({ id: saved.json().presets[0].id, settings: { goal: 'persuade' } });
@@ -374,7 +390,7 @@ describe('what the research holds', () => {
 describe('finding connections', () => {
   const connect = (list: Array<[string, string]>, more: Record<string, unknown> = {}) => (request: Request) => {
     const ids = new Map(claimLines(request).map((row) => [row.claim, row.id]));
-    return { connections: list.map(([event, why]) => ({ id: ids.get(CLAIMS.find(([id]) => id === event)?.[3] ?? '') ?? event, why })), coverage: 'Your research has nothing on the announcement itself. The closest is a claim from October 2026 on the plan.', missing: 'NORVIK Perp[ABC] announcement', harder: 'a regulated market, on a Sunday, with no pre-funding.', ...more };
+    return { connections: list.map(([event, why]) => ({ id: ids.get(CLAIMS.find(([id]) => id === event)?.[3] ?? '') ?? event, why })), coverage: 'Your research has nothing on the announcement itself. The closest is a claim from October 2026 on the plan.', missing: 'NORVIK Perp[ABC] announcement', ...more };
   };
 
   it('picks topics by their titles, then claims with a reason, and says what is missing', async () => {
@@ -389,7 +405,8 @@ describe('finding connections', () => {
     expect(found.connections[1]).toMatchObject({ why: 'A market that never closes needs money that moves.', source: 'The weekend money episode', said: '2026-09-18' });
     expect(found.coverage).toMatchObject({ missing: 'NORVIK Perp[ABC] announcement', names: [expect.objectContaining({ name: 'Harborpay' }), expect.objectContaining({ name: 'NORVIK' }), expect.objectContaining({ name: 'Perp[ABC]' })] });
     expect(found.coverage.text).toMatch(/^Your research has nothing on the announcement/);
-    expect(found.harder).toBe('a regulated market, on a Sunday, with no pre-funding');
+    expect(sent('connections')[0].instructions).toContain('the 8 claims that connect best with the question for this audience, the strongest first. First those that answer it');
+    expect(sent('connections')[0].instructions).not.toContain('harder');
 
     // The same question again costs nothing; another one does.
     await research.findConnections(settings.prepSettings({ ...choices, tones: [], goal: 'persuade' }));
@@ -398,13 +415,12 @@ describe('finding connections', () => {
     expect(requests).toHaveLength(4);
   });
 
-  it('never shows a reason, a summary or a harder setting with a figure or date nobody gave', async () => {
+  it('never shows a reason or a summary with a figure or date nobody gave', async () => {
     answers.topics = [{ topics: [1], words: [] }];
-    answers.connections = [connect([[WEEKEND, 'It covers 75% of all cards already.'], [KYC, 'Reused checks are the fastest way in.']], { coverage: 'The newest claim is from March 2025 and names 12 banks.', harder: 'a market with 500 banks' })];
+    answers.connections = [connect([[WEEKEND, 'It covers 75% of all cards already.'], [KYC, 'Reused checks are the fastest way in.']], { coverage: 'The newest claim is from March 2025 and names 12 banks.' })];
     const found = await research.findConnections(settings.prepSettings(choices));
     expect(found.connections.map((item) => item.ref)).toEqual([ref(KYC)]);
     expect(found.coverage.text).toMatch(/^Your research mentions Harborpay in 2 claims .*The closest claims are below\.$/);
-    expect(found.harder).toBe('');
   });
 
   it('takes the ids the AI chooses by out of what Mark reads', async () => {
@@ -412,17 +428,16 @@ describe('finding connections', () => {
     expect(research.withoutIds('Claims c1, c2 and c14 say so. See [c9, w2].')).toBe('Claims say so. See.');
     expect(research.withoutIds('The W3C and C4 stay.')).toBe('The W3C and C4 stay.');
     answers.topics = [{ topics: [1], words: [] }];
-    answers.connections = [connect([[WEEKEND, 'With c2 it shows money that moves when banks do not.']], { coverage: 'Two claims come close: the weekend one (c1) and the one on KYC (c2, September 2026).', harder: 'a Sunday (c1)' })];
+    answers.connections = [connect([[WEEKEND, 'With c2 it shows money that moves when banks do not.']], { coverage: 'Two claims come close: the weekend one (c1) and the one on KYC (c2, September 2026).' })];
     const found = await research.findConnections(settings.prepSettings(choices));
     expect(found.connections[0].why).toBe('With it shows money that moves when banks do not.');
     expect(found.coverage.text).toBe('Two claims come close: the weekend one and the one on KYC (September 2026).');
-    expect(found.harder).toBe('a Sunday');
     expect(sent('connections')[0].instructions).toContain('never write one in why or coverage');
   });
 
   it('asks once more when no connection was usable, and finds others when asked for more', async () => {
     answers.topics = [{ topics: [1], words: [] }];
-    answers.connections = [{ connections: [{ id: 'c77', why: 'Not a claim here at all.' }], coverage: '', missing: null, harder: '' }, connect([[WEEKEND, 'Money that moves when banks do not.']])];
+    answers.connections = [{ connections: [{ id: 'c77', why: 'Not a claim here at all.' }], coverage: '', missing: null }, connect([[WEEKEND, 'Money that moves when banks do not.']])];
     const found = await research.findConnections(settings.prepSettings(choices));
     expect(sent('connections')).toHaveLength(2);
     expect(sent('connections')[1].input).toMatch(/no usable connection/);
@@ -467,7 +482,7 @@ describe('finding connections', () => {
 describe('writing a post', () => {
   const write = (change: Record<string, unknown> = {}, body: Record<string, unknown> = {}) => writing.writePiece('mark', { settings: { ...choices, ...change }, connections: picked, outside, ...body });
 
-  it('writes four hook versions and two test drafts from the evidence, and saves them', async () => {
+  it('answers the question first, then writes two posts from the answer, and saves them', async () => {
     answers.write = [POSTS()];
     const piece = await write({}, { coverage: { text: 'Nothing on the announcement itself.', missing: 'the announcement', names: [{ name: 'Harborpay', claims: 2, newest: '2026-09-18' }] } });
     expect(requests.map((item) => item.kind)).toEqual(['write', 'compare']);
@@ -479,103 +494,194 @@ describe('writing a post', () => {
     expect(request.instructions).toContain('GOAL\nStart a conversation. Take a position');
     expect(request.instructions).not.toContain('Teacher');
     expect(request.instructions).toContain('Voice: Sophisticated but conversational');
-    expect(request.instructions).toContain('Hook versions: Four');
-    expect(request.instructions).not.toContain('Talking points: Made to be said');
-    expect(request.input).toContain('OPENERS\nhard: I have a question\nflip: Nobody tells you this');
+    expect(request.instructions).toContain('Openings: The first line earns the second.');
+    expect(request.instructions).toContain('Two examples of the form');
+    expect(request.instructions).not.toMatch(/Talking points: Made to be said|Blog post: One story/);
+    // The answer comes before any post, and no post leaves it.
+    expect(request.instructions.indexOf('answer: before you think of a post')).toBeLessThan(request.instructions.indexOf('drafts: two, built on the answer.'));
+    expect(request.instructions).toContain('Never write about something the answer does not say, however catchy it is.');
+    // A topic picked from the site is a title and asks nothing by itself.
+    expect(request.instructions).toContain('When it only names a subject, as a title does, answer what AUDIENCE would ask about it first');
+    expect(request.instructions).toContain('Return JSON only: {"answer":{"short":"..."');
+    expect(request.input).toContain(`QUESTION\n${QUESTION}`);
+    expect(request.input).not.toMatch(/HARDER|OPENERS/);
     expect(request.input).toContain('"id":"c1","claim":"Ada Renner said Harborpay funds cards');
+    expect(request.input).toContain('MORE CLAIMS (for the answer, and in a post where one does the job better)');
 
-    expect(piece).toMatchObject({ version: 2, revision: 0, format: 'x', model: 'gpt-6.2-astra', harder: 'a regulated market, on a Sunday, with no pre-funding', could_name: null, warnings: [], points: null });
-    expect(piece.hooks.map((hook) => hook.id)).toEqual(['plain', 'number', 'flip', 'hard']);
-    expect(piece.drafts.map((item) => [item.hook, item.opener, item.posts[0].text.slice(0, item.opener_end)])).toEqual([['hard', 'question', 'I have a question:'], ['flip', 'nobody', 'Nobody tells you this:']]);
+    expect(piece).toMatchObject({ version: 2, revision: 0, format: 'x', model: 'gpt-6.2-astra', deeper: DEEPER, better: null, warnings: [], points: null, compared: true });
+    expect(piece.answer!.short).toEqual({ text: ANSWER.short, cites: [], marks: [] });
+    expect(piece.answer!.parts.map((part) => [part.head, part.text.cites[0].ids])).toEqual([['What NORVIK plans', ['w1']], ['What Harborpay has', ['c1']], ['What it is worth', ['c2']]]);
+    expect(piece.answer!.open).toBe('Nothing here says which brokers NORVIK wants to bring in.');
+    expect(piece.drafts.map((item) => [item.hook, item.about, item.posts[0].text.slice(0, item.opener_end)])).toEqual([
+      ['p1', 'Money has to move on a Sunday', 'Is it possible to fund a regulated market on a Sunday?'], ['p2', "It's a payments story", "Most people read NORVIK's deal as a trading story. It is a payments story."]]);
     const [first] = piece.drafts;
     expect(first.posts[0].text).not.toMatch(/\[|<|>/);
     expect(first.posts[0].marks.map((mark) => mark.tone)).toEqual(['spicy', 'serious']);
+    expect(first.openings!.map((line) => [line.text, line.cites.length])).toEqual([[LINES.sunday[0], 0], ['$60 billion sits in accounts, waiting for Monday.', 1], [LINES.sunday[2], 0]]);
     expect(first.tones).toEqual(NOTES);
-    expect(piece.spicier?.cites[0].ids).toEqual(['c3']);
     expect(piece.careful).toEqual(['"Planned" stays, because the market still needs approval.']);
     expect(piece.coverage).toMatchObject({ missing: 'the announcement' });
     expect(piece.connections[0]).toMatchObject({ ref: ref(WEEKEND), picked: true, source: 'The weekend money episode' });
 
     const stored = (await owner('GET', `/api/workflows/${piece.id}`)).json();
     expect(stored.revisions[0].result).toEqual(piece);
+    // The site of before reads these without asking, and has to open a piece after going back to it.
+    expect([piece.hooks, piece.settings.openers]).toEqual([[], []]);
     expect(stored.draft.revisions[0]).toMatchObject({ author: 'OpenAI gpt-6.2-astra' });
+    expect(stored.draft.revisions[0].body).toContain(`## The answer\n\n${ANSWER.short}\n\nWhat NORVIK plans: `);
+    expect(stored.draft.revisions[0].body).toContain(`## Post 1: Money has to move on a Sunday\n\nIs it possible`);
     expect(stored.draft.revisions[0].body).toContain(`weekends and holidays. [${WEEKEND}]`);
     const listed = (await owner('GET', '/api/workflows')).json().results.find((row: any) => row.id === piece.id);
     expect(listed).toMatchObject({ kind: 'prep', format: 'x', focus: QUESTION, template_type: 'x_post' });
   });
 
   it('has what does not pass written again once, and uses the better answer', async () => {
-    answers.write = [POSTS({ drafts: [draft('hard', HARD.replace('Harborpay already funds', 'Tessaro funds 75% of')), draft('flip', FLIP)] }), POSTS()];
+    answers.write = [POSTS({ drafts: [draft('Money', SUNDAY.replace('Harborpay already funds', 'Tessaro funds 75% of'), LINES.sunday), P2] }), POSTS()];
     const piece = await write();
     expect(sent('write')).toHaveLength(2);
     const again = sent('write')[1].input;
-    expect(again).toContain('* Test A: the figure 75 is not in the evidence. Leave it out.');
-    expect(again).toContain('* Test A: Tessaro is not in the evidence or the question. Leave that name out.');
-    expect(again).toContain('YOUR LAST ANSWER\n{"harder"');
+    expect(again).toContain('* Post 1: the figure 75 is not in the evidence. Leave it out.');
+    expect(again).toContain('* Post 1: Tessaro is not in the evidence or the question. Leave that name out.');
+    expect(again).toContain('YOUR LAST ANSWER\n{"answer"');
     expect(piece.warnings).toEqual([]);
     expect(piece.drafts[0].posts[0].text).toContain('Harborpay already funds');
   });
 
-  it('has five angles weighed before it writes, and keeps those that rest on evidence', async () => {
-    answers.write = [POSTS({ angles: [{ id: 'c2', angle: 'They think funding is free; $60 billion sits still, so it is the cost to attack.' }, { id: '[w1]', angle: 'They read a trading story; it is a payments story for whoever funds it.' }, { id: 'c99', angle: 'This one rests on nothing in the evidence at all.' }, { id: 'c1', angle: 'Too short.' }] })];
+  it('is told what the answer leaves out of what Mark asked, and answers that too', async () => {
+    answers.write = [POSTS()];
+    answers.compare = [{ issues: [], missed: ['who pays for it on a holiday.', 'who pays for it on a holiday', 'short', { not: 'words' }, 'how [c1] it works at night', 'what a broker gets', 'one more than there is room for'] }, { issues: [], missed: [] }];
     const piece = await write();
-    expect(piece.angles?.map((angle) => angle.id)).toEqual(['c2', 'w1']);
-    expect(sent('write')[0].instructions).toContain('angles: before anything else, five different ones');
-    expect(sent('write')[0].instructions).toContain('Return JSON only: {"angles":[{"id":"c4"');
-    expect(sent('write')[0].instructions).toContain('Two examples of the form');
-    answers.write = [{ drafts: [draft('hard', HARD), draft('flip', FLIP)] }];
-    const next = await writing.changePiece('mark', { id: piece.id, note: 'Shorter' });
-    expect(sent('write').at(-1)!.instructions).not.toContain('angles:');
-    expect(next.angles).toEqual(piece.angles);
+    expect(requests.map((request) => request.kind)).toEqual(['write', 'compare', 'write', 'compare']);
+    const [compare] = sent('compare');
+    expect(compare.input).toMatch(new RegExp(`^QUESTION\n${QUESTION.replace(/[?[\]]/g, '\\$&')}\n\nTEXTS\nThe short answer:\n`));
+    expect(compare.instructions).toContain('missed: what QUESTION plainly asks and the answer does not say, although EVIDENCE has it');
+    const again = sent('write')[1].input;
+    expect(again).toContain('* The answer does not say who pays for it on a holiday. QUESTION asks for it and the evidence has it: answer it too.');
+    expect(again.match(/\* The answer does not say/g)).toHaveLength(3);
+    expect(again).toContain('* The answer does not say how it works at night.');
+    expect(piece).toMatchObject({ warnings: [], fixed: ['The answer does not say who pays for it on a holiday, although your sources do.', 'The answer does not say how it works at night, although your sources do.', 'The answer does not say what a broker gets, although your sources do.'] });
+    // Still missing after the second try, it stands above the posts, also when Mark goes on with one of them.
+    answers.compare = [{ issues: [], missed: ['who pays for it on a holiday'] }];
+    const left = await write();
+    expect(left.warnings).toEqual(['The answer does not say who pays for it on a holiday, although your sources do.']);
+    const edited = (await owner('PUT', '/api/prep/text', { id: left.id, hook: 'p1', post: 0, text: `${left.drafts[0].posts[0].text} Yes?` })).json();
+    expect([edited.warnings, edited.mismatches]).toEqual([left.warnings, left.mismatches]);
+    answers.write = [{ drafts: [P1] }];
+    answers.compare = [{ issues: [] }];
+    expect((await writing.convertDraft('mark', { id: left.id, hook: 'p1', format: 'linkedin' })).warnings).toEqual(left.warnings);
+    // Posts alone answer nothing, so nothing is asked about an answer.
+    expect(sent('compare').at(-1)!.input).toMatch(/^TEXTS\nThe post:\n/);
+    expect(sent('compare').at(-1)!.instructions).not.toContain('missed:');
+  });
+
+  it('checks the answer like everything else', async () => {
+    const answer = (change: Record<string, unknown>) => ({ answer: { ...ANSWER, ...change } });
+    const [plans, has, worth] = ANSWER.parts;
+    answers.write = [POSTS(answer({ short: 'By funding it, as 45 banks do.', parts: [plans, { ...has, text: has.text.replace('[c1]', '') }, { ...worth, text: 'About $61 billion sits in pre-funded accounts.[c2]' }, { head: 'Tessaro', text: 'It quotes the market at night.[c1][c99]' }, { head: 'x', text: 'A head of one letter is none.[c1]' }, { head: 'Nothing', text: 'Short.' }] }))];
+    const piece = await write();
+    expect(sent('write')).toHaveLength(2);
+    expect(piece.warnings).toEqual([
+      'The part "Tessaro" had a citation that is not in the evidence. It was taken out.'.replace('Tessaro', 'Tessaro'),
+      'The part "What Harborpay has" cites no evidence.',
+      'The part "What it is worth" gives the figure 61, which the sources it cites do not have. Check it before you use it.',
+      'The part "Tessaro" names Tessaro, which neither your question nor the evidence mentions.',
+      'The short answer gives the figure 45, which the sources it cites do not have. Check it before you use it.',
+    ].sort((a, b) => piece.warnings.indexOf(a) - piece.warnings.indexOf(b)));
+    expect(piece.answer!.parts.map((part) => part.head)).toEqual(['What NORVIK plans', 'What Harborpay has', 'What it is worth', 'Tessaro']);
+    // A figure of the short answer may be cited where the parts explain it.
+    answers.write = [POSTS(answer({ short: 'By moving money on a Sunday: $60 billion waits for it.' }))];
+    expect((await write()).warnings).toEqual([]);
+    // One part is thin but fine; none at all is asked for again.
+    answers.write = [POSTS(answer({ parts: [plans] }))];
+    expect(await write()).toMatchObject({ warnings: [], fixed: [] });
+    answers.write = [POSTS(answer({ parts: [] }))];
+    expect((await write()).warnings).toEqual(['The answer rests on nothing; give at least 2 parts.']);
+    // More than eight are too many to read, and nothing open is null.
+    answers.write = [POSTS(answer({ parts: Array.from({ length: 11 }, (_, index) => ({ ...has, head: `Part ${index + 1}.` })), open: null }))];
+    const long = (await write()).answer!;
+    expect([long.parts.length, long.parts[0].head, long.open]).toEqual([8, 'Part 1', null]);
+    // Posts without an answer are not what was asked for.
+    answers.write = [POSTS({ answer: undefined }), POSTS()];
+    expect((await write()).answer!.short.text).toBe(ANSWER.short);
+    expect(sent('write').at(-1)!.input).toContain('* The answer to the question is missing.');
+    answers.write = [POSTS({ answer: { short: 'Yes.' } })];
+    await expect(write()).rejects.toMatchObject({ code: 'not_usable' });
+  });
+
+  it('offers other first lines only where they fit and hold up', async () => {
+    const lines = ['Tessaro never sleeps, and neither does the money.', 'A market with 500 banks behind it.', 'A line that cites nothing there is.[c99]', 'Is it possible to fund a regulated market on a Sunday?', 'Too short', 'An emoji 🚀 is no opening.', LINES.sunday[0], LINES.sunday[0].replace('.', '!'), LINES.sunday[1], `${'A first line that goes on and on. '.repeat(4)}`, LINES.sunday[2], 'And one more than there is room for.'];
+    answers.write = [POSTS({ drafts: [draft('Money', SUNDAY, lines), P2] })];
+    const piece = await write();
+    // Nothing is written again over a first line; what does not hold up is left out. Three at the most, then one of them is too long for its post.
+    expect(sent('write')).toHaveLength(1);
+    expect(piece.drafts[0].openings!.map((line) => line.text)).toEqual([LINES.sunday[0], '$60 billion sits in accounts, waiting for Monday.']);
+    expect(piece.warnings).toEqual([]);
+    // Neither is one that the second AI finds wrong.
+    answers.write = [POSTS()];
+    answers.compare = [{ issues: [{ where: 'Post 1, other first line 2', says: 'waiting for Monday', source: 'The filing does not say what it waits for' }] }];
+    const calm = await write();
+    expect(sent('compare').at(-1)!.input).toContain('Post 1, other first line 2:\n$60 billion sits in accounts, waiting for Monday.[c2]');
+    expect(calm).toMatchObject({ warnings: [], compared: true });
+    expect(calm.drafts[0].openings!.map((line) => line.text)).toEqual([LINES.sunday[0], LINES.sunday[2]]);
+    expect(calm.drafts[1].openings).toHaveLength(3);
+    // A post of one paragraph has no first line that could be swapped.
+    answers.write = [POSTS({ drafts: [draft('Money', SUNDAY.replace(/\n+/g, ' '), LINES.sunday), P2] })];
+    expect((await write()).drafts[0]).toMatchObject({ opener_end: 0, openings: [] });
+  });
+
+  it('goes on with harder questions that are questions, and with nothing nobody gave', async () => {
+    answers.write = [POSTS({ deeper: [QUESTION, 'Who loses when nobody has to fund an account in advance?', 'Not a question at all.', 'Why not?', 'What if 700 banks do it at once?', 'Would Tessaro take a stablecoin as margin?', 'who loses when nobody has to fund an account in advance?', 'What happens when NORVIK is not approved?', 'Who pays when a card fails on a holiday?', 'Which broker needs this first, and why?', 'What would a pilot have to prove?', 'And a sixth one that is too much?'] })];
+    expect((await write()).deeper).toEqual(['Who loses when nobody has to fund an account in advance?', 'What happens when NORVIK is not approved?', 'Who pays when a card fails on a holiday?', 'Which broker needs this first, and why?', 'What would a pilot have to prove?']);
+    expect(sent('write')).toHaveLength(1);
+  });
+
+  it('names a format that fits better only when there is one', async () => {
+    const better = async (value: unknown, format = 'linkedin') => { answers.write = [POSTS({ better: value })]; return (await write({ format })).better; };
+    expect(await better({ format: 'points', why: 'It is a list of people to know before a call.' }, 'x')).toEqual({ format: 'points', why: 'It is a list of people to know before a call' });
+    for (const value of [null, { format: 'linkedin', why: 'The same one again.' }, { format: 'x', why: 'Never a shorter one.' }, { format: 'podcast', why: 'Not one of them.' }, { format: 'blog', why: 'Short' }, { format: 'blog' }]) expect(await better(value), JSON.stringify(value)).toBeNull();
   });
 
   it('has each sentence compared with its source, and what does not match written again', async () => {
-    const wrong = FLIP.replace("per Quillex's filing", 'because brokers asked for it');
-    answers.write = [POSTS({ drafts: [draft('hard', HARD), draft('flip', wrong)] }), POSTS()];
-    answers.compare = [{ issues: [{ where: 'Test B', says: 'because brokers asked for it', source: 'The filing gives the amount and no reason [c2]' }] }, { issues: [] }];
+    const wrong = STORY.replace("per Quillex's filing", 'because brokers asked for it');
+    answers.write = [POSTS({ drafts: [P1, draft('Story', wrong, LINES.story)] }), POSTS()];
+    answers.compare = [{ issues: [{ where: 'Post 2', says: 'because brokers asked for it', source: 'The filing gives the amount and no reason [c2]' }] }, { issues: [] }];
     const piece = await write();
     expect(requests.map((request) => request.kind)).toEqual(['write', 'compare', 'confirm', 'write', 'compare']);
     const [compare] = sent('compare');
     expect(compare).toMatchObject({ model: 'gpt-6.2-sol', effort: 'medium' });
-    expect(compare.input).toContain('The hook version "Add a number":\nWhat a perps market that never closes means for $60 billion in pre-funded accounts.[c2]');
-    expect(compare.input).toContain('Test B:\nNobody tells you this:');
-    expect(compare.input).toContain('The spicier line:\n');
+    expect(compare.input).toContain('The part "What it is worth":\nWhat it is worth: About $60 billion of institutional capital sits in pre-funded accounts');
+    expect(compare.input).toContain("Post 2:\nMost people read NORVIK's deal");
     expect(compare.input).toContain('EVIDENCE\n{"id":"c1","claim":"Ada Renner said');
     // The text goes without its tone tags, and the reasons an AI gave for a claim are no evidence.
     expect(compare.input).not.toMatch(/<spicy>|why_it_connects|What it costs to fund a venue/);
-    expect(sent('write')[1].input).toContain('* Test B says "because brokers asked for it". The evidence does not: The filing gives the amount and no reason. Say only what the evidence says, or leave it out.');
+    expect(sent('write')[1].input).toContain('* Post 2 says "because brokers asked for it". The evidence does not: The filing gives the amount and no reason. Say only what the evidence says, or leave it out.');
     expect(piece).toMatchObject({ warnings: [], mismatches: [], compared: true });
   });
 
   it('warns about what still does not match, until Mark takes those words out', async () => {
-    const issue = { where: 'Test B', says: 'It is a payments story', source: 'Nobody in the evidence calls it that' };
+    const issue = { where: 'Post 2', says: 'It is a payments story', source: 'Nobody in the evidence calls it that' };
     answers.write = [POSTS()];
-    answers.compare = [{ issues: [issue, { where: 'Test A', says: 'words that are in no text here', source: 'Something else entirely' }, { where: 'Test A', says: 'Harborpay already funds cards', source: '' }] }];
+    answers.compare = [{ issues: [issue, { where: 'Post 1', says: 'words that are in no text here', source: 'Something else entirely' }, { where: 'Post 1', says: 'Harborpay already funds cards', source: '' }] }];
     const piece = await write();
     expect(sent('write')).toHaveLength(2);
-    // The same words stand in a hook version, but it was Test B that was named.
-    expect(piece.warnings).toEqual(['Test B says "It is a payments story". Its source says something else: Nobody in the evidence calls it that.']);
+    expect(piece.warnings).toEqual(['Post 2 says "It is a payments story". Its source says something else: Nobody in the evidence calls it that.']);
     expect(piece.mismatches).toHaveLength(1);
     const text = (hook: string, words: string) => owner('PUT', '/api/prep/text', { id: piece.id, hook, post: 0, text: words }).then((response) => response.json());
-    const first = await text('hard', `${piece.drafts[0].posts[0].text} Yes?`);
+    const first = await text('p1', `${piece.drafts[0].posts[0].text} Yes?`);
     expect(first).toMatchObject({ compared: false, warnings: piece.warnings });
-    const second = await text('flip', piece.drafts[1].posts[0].text.replace('It is a payments story.', ''));
+    const second = await text('p2', piece.drafts[1].posts[0].text.replace(' It is a payments story.', ''));
     expect(second).toMatchObject({ compared: false, warnings: [], mismatches: [] });
   });
 
-  it('finds the text an AI names wrongly by its words, and drops a sharper line that does not hold up', async () => {
+  it('finds the text an AI names wrongly by its words', async () => {
     answers.write = [POSTS()];
-    answers.compare = [{ issues: [{ where: 'Draft 2', says: 'About $60 billion of institutional capital', source: 'The filing says about $60 billion was stranded' }] }];
-    expect((await write()).warnings).toEqual([expect.stringMatching(/^Test B says "About \$60 billion/)]);
-    answers.write = [POSTS()];
-    answers.compare = [{ issues: [{ where: 'The spicier line', says: "A regulated market can't run on one-time decisions", source: 'The evidence says nothing about regulated markets' }] }];
-    const calm = await write();
-    expect(calm).toMatchObject({ spicier: null, warnings: [], compared: true });
+    answers.compare = [{ issues: [{ where: 'Draft 2', says: 'Which of your clients would move that money first', source: 'The filing says nothing about clients at all' }] }];
+    expect((await write()).warnings).toEqual([expect.stringMatching(/^Post 2 says "Which of your clients/)]);
   });
 
   it('takes no notice of a report that does not hold up at a second look', async () => {
-    const fine = { where: 'Test A', says: 'Harborpay already funds cards through weekends', source: 'The claim says around the clock' };
-    const wrong = { where: 'Test B', says: 'It is a payments story', source: 'Nobody in the evidence calls it that' };
+    const fine = { where: 'Post 1', says: 'Harborpay already funds cards through weekends', source: 'The claim says around the clock' };
+    const wrong = { where: 'Post 2', says: 'It is a payments story', source: 'Nobody in the evidence calls it that' };
     answers.write = [POSTS()];
     answers.compare = [{ issues: [fine] }];
     answers.confirm = [{ verdicts: [{ id: 1, because: 'the passage says so', right: false }] }];
@@ -585,24 +691,24 @@ describe('writing a post', () => {
     expect(piece).toMatchObject({ warnings: [], mismatches: [], fixed: [], compared: true });
     const [look] = sent('confirm');
     expect(look).toMatchObject({ model: 'gpt-6.2-sol', effort: 'medium' });
-    expect(look.input).toMatch(/^REPORTED\n\{"id":1,"where":"Test A","says":"Harborpay already funds cards through weekends","reader":"The claim says around the clock\."\}\n\nTEXTS\nTest A:\nI have a question:/);
+    expect(look.input).toMatch(/^REPORTED\n\{"id":1,"where":"Post 1","says":"Harborpay already funds cards through weekends","reader":"The claim says around the clock\."\}\n\nTEXTS\nPost 1:\nIs it possible/);
     // Only the text the report is about, and all of the evidence.
-    expect(look.input).not.toContain('Test B:');
+    expect(look.input).not.toContain('Post 2:');
     expect(look.input).toContain('EVIDENCE\n{"id":"c1"');
 
     answers.write = [POSTS()];
     answers.compare = [{ issues: [fine, wrong] }, { issues: [] }];
     const half = await write();
-    expect(sent('write').at(-1)!.input).toContain('* Test B says "It is a payments story"');
-    expect(sent('write').at(-1)!.input).not.toContain('* Test A says');
-    expect(half).toMatchObject({ warnings: [], fixed: ['Test B says "It is a payments story". Its source says something else: Nobody in the evidence calls it that.'] });
+    expect(sent('write').at(-1)!.input).toContain('* Post 2 says "It is a payments story"');
+    expect(sent('write').at(-1)!.input).not.toContain('* Post 1 says');
+    expect(half).toMatchObject({ warnings: [], fixed: ['Post 2 says "It is a payments story". Its source says something else: Nobody in the evidence calls it that.'] });
   });
 
   it('counts every report when the second look has no answer', async () => {
     answers.write = [POSTS()];
-    answers.compare = [{ issues: [{ where: 'Test B', says: 'It is a payments story', source: 'Nobody in the evidence calls it that' }] }];
+    answers.compare = [{ issues: [{ where: 'Post 2', says: 'It is a payments story', source: 'Nobody in the evidence calls it that' }] }];
     fail.confirm = { status: 500, code: 'server_error' };
-    expect((await write()).warnings).toEqual([expect.stringMatching(/^Test B says "It is a payments story"/)]);
+    expect((await write()).warnings).toEqual([expect.stringMatching(/^Post 2 says "It is a payments story"/)]);
     fail.confirm = undefined;
     answers.write = [POSTS()];
     for (const verdicts of [[{ id: 7, right: false }], [{ id: 1, right: 'no' }], [{ id: 1 }], [null], 'fine']) {
@@ -611,77 +717,79 @@ describe('writing a post', () => {
     }
   });
 
-  const LONG = HARD.replace('Who owns that at a broker?', 'And that is before anyone has said a word about what happens to all of the collateral over a long holiday weekend. Who owns that at a broker?');
+  const LONG = SUNDAY.replace('Who owns that at a broker?', 'And that is before anyone has said a word about what happens to all of the collateral over a long holiday weekend. Who owns that at a broker?');
   it('cuts a post that is too long before it is compared, instead of having it all written again', async () => {
     expect(text.postLength(text.readMarked(LONG, new Set(['c1', 'w1']), ['spicy', 'serious']).text)).toBeGreaterThan(280);
-    answers.write = [POSTS({ drafts: [draft('hard', LONG), draft('flip', FLIP)] })];
-    answers.cut = [{ texts: [{ id: 1, text: HARD }] }];
+    answers.write = [POSTS({ drafts: [draft('Money', LONG, LINES.sunday), P2] })];
+    answers.cut = [{ texts: [{ id: 1, text: SUNDAY }] }];
     const piece = await write();
     expect(requests.map((request) => request.kind)).toEqual(['write', 'cut', 'compare']);
     expect(sent('cut')[0]).toMatchObject({ model: 'gpt-6.2-sol' });
-    expect(sent('cut')[0].input).toMatch(/^TEXTS\n\{"id":1,"now":3\d\d,"most":280,"text":"I have a question:\\nis it possible/);
+    expect(sent('cut')[0].input).toMatch(/^TEXTS\n\{"id":1,"now":3\d\d,"most":280,"text":"Is it possible to fund/);
     expect(sent('cut')[0].input).toContain('holidays.</serious>[c1]');
     expect(sent('compare')[0].input).not.toContain('long holiday weekend');
-    expect(piece.drafts[0]).toMatchObject({ opener: 'question', opener_end: 18 });
+    expect(piece.drafts[0].opener_end).toBe(54);
+    // The other first lines are measured against the post as it is now.
+    expect(piece.drafts[0].openings).toHaveLength(3);
     expect(piece.drafts[0].posts[0].text).toMatch(/exactly that\. Who owns that at a broker\?$/);
     expect(piece.drafts[0].posts[0].cites.map((cite) => cite.ids)).toEqual([['c1'], ['w1']]);
-    expect(piece).toMatchObject({ warnings: [], fixed: [expect.stringMatching(/^Test A was 3\d\d characters, so it was cut to 2\d\d\.$/)] });
+    expect(piece).toMatchObject({ warnings: [], fixed: [expect.stringMatching(/^Post 1 was 3\d\d characters, so it was cut to 2\d\d\.$/)] });
   });
 
   it('does not take a cut that says something else', async () => {
     const cut = async (words: string) => {
-      answers.write = [POSTS({ drafts: [draft('hard', LONG), draft('flip', FLIP)] })];
+      answers.write = [POSTS({ drafts: [draft('Money', LONG, LINES.sunday), P2] })];
       answers.cut = [{ texts: [{ id: 1, text: words }] }];
       const piece = await write();
       expect(piece.fixed).toEqual([]);
       return piece.warnings;
     };
-    const tooLong = [expect.stringMatching(/^Test A is 3\d\d characters; the limit is 280\.$/)];
-    expect(await cut(HARD.replace('already funds', 'and 12 banks fund'))).toEqual(tooLong);
-    expect(await cut(HARD.replace('Harborpay already funds cards through weekends', 'Nobody else moves any cash on such days'))).toEqual(tooLong);
+    const tooLong = [expect.stringMatching(/^Post 1 is 3\d\d characters; the limit is 280\.$/)];
+    expect(await cut(SUNDAY.replace('already funds', 'and 12 banks fund'))).toEqual(tooLong);
+    expect(await cut(SUNDAY.replace('Harborpay already funds cards through weekends', 'Nobody else moves any cash on such days'))).toEqual(tooLong);
     // Half of it gone is no cut any more, and an id nobody gave stands for nothing.
-    expect(await cut(HARD.replace(/<serious>[\s\S]*$/, '[c1]'))).toEqual(tooLong);
-    expect(await cut(HARD.replace('[c1]', '[c1][c99]'))).toEqual(tooLong);
-    expect(await cut(HARD.replace('I have a question:\nis', 'Is'))).toEqual(tooLong);
-    expect(await cut(HARD.replace(/\[[cw]1\]/g, ''))).toEqual(tooLong);
+    expect(await cut(SUNDAY.replace(/<serious>[\s\S]*$/, '[c1]'))).toEqual(tooLong);
+    expect(await cut(SUNDAY.replace('[c1]', '[c1][c99]'))).toEqual(tooLong);
+    // The first line stays: the others were written for what follows it.
+    expect(await cut(SUNDAY.replace('Is it possible to fund a regulated market', 'Fund a regulated market'))).toEqual(tooLong);
+    expect(await cut(SUNDAY.replace(/\[[cw]1\]/g, ''))).toEqual(tooLong);
     expect(await cut(LONG)).toEqual(tooLong);
     expect(await cut('')).toEqual(tooLong);
     fail.cut = { status: 500, code: 'server_error' };
-    expect(await cut(HARD)).toEqual(tooLong);
+    expect(await cut(SUNDAY)).toEqual(tooLong);
   });
 
   it('counts a LinkedIn post the way LinkedIn does, not the way X does', async () => {
     const shown = (words: string) => text.readMarked(words, new Set(['c1', 'w1']), ['spicy', 'serious']).text;
-    let long = `${HARD}\n\nEach € has to wait.`;
+    let long = `${SUNDAY}\n\nEach € has to wait.`;
     while (shown(`${long} Each € has to wait.`).length <= settings.PREP_LIMITS.linkedin) long += ' Each € has to wait.';
     // X counts a euro sign as two.
     expect(text.postLength(shown(long))).toBeGreaterThan(settings.PREP_LIMITS.linkedin);
-    answers.write = [POSTS({ drafts: [draft('hard', long), draft('flip', FLIP)] })];
+    answers.write = [POSTS({ drafts: [draft('Money', long, LINES.sunday), P2] })];
     const piece = await write({ format: 'linkedin' });
     expect(sent('cut')).toEqual([]);
     expect(piece.warnings.filter((warning) => /characters/.test(warning))).toEqual([]);
   });
 
   it('tells the second answer what the first was cut to', async () => {
-    answers.write = [POSTS({ drafts: [draft('hard', LONG), draft('flip', FLIP.replace('[c2]', '[c1]'))] }), POSTS()];
-    answers.cut = [{ texts: [{ id: 1, text: HARD }] }];
+    answers.write = [POSTS({ drafts: [draft('Money', LONG, LINES.sunday), draft('Story', STORY.replace('[c2]', '[c1]'), [])] }), POSTS()];
+    answers.cut = [{ texts: [{ id: 1, text: SUNDAY }] }];
     const piece = await write();
-    expect(sent('write')[1].input).toContain(`* Test A was too long. It has been cut to this, so write it like this: ${JSON.stringify(text.writeMarked(text.readMarked(HARD, new Set(['c1', 'w1']), ['spicy', 'serious'])))}`);
-    expect(piece.fixed).toEqual(['Test B gives the figure 60, which the sources it cites do not have. Check it before you use it.']);
+    expect(sent('write')[1].input).toContain(`* Post 1 was too long. It has been cut to this, so write it like this: ${JSON.stringify(text.writeMarked(text.readMarked(SUNDAY, new Set(['c1', 'w1']), ['spicy', 'serious'])))}`);
+    expect(piece.fixed).toEqual(['Post 2 gives the figure 60, which the sources it cites do not have. Check it before you use it.']);
   });
 
-  it('writes one draft on the hook version asked for, with the opener picked for it', async () => {
-    answers.write = [POSTS({ drafts: [draft('number', "I bet you didn't know this:\n<spicy>$60 billion sits still.</spicy> <serious>That is what pre-funded accounts hold.[c2]</serious> Who would move it first?")] })];
-    const piece = await write({ openers: ['bet'] }, { tests: ['number', 'nonsense'] });
-    expect(sent('write')[0].input).toContain("OPENERS\nnumber: I bet you didn't know this\n\nWRITE\nOnly one test draft this time, built on the hook version number");
-    expect(sent('write')[0].instructions).toContain('write the hook versions and the draft from those');
-    expect(piece.drafts.map((item) => [item.hook, item.opener, item.opener_end > 0])).toEqual([['number', 'bet', true]]);
-    expect(piece.hooks).toHaveLength(4);
-    expect(piece.warnings).toEqual([]);
-    // Two at the most, whatever is asked for; and a blog post starts another way.
-    answers.write = [POSTS()];
-    expect((await write({}, { tests: ['hard', 'flip', 'number'] })).drafts).toHaveLength(2);
-    expect(sent('write').at(-1)!.input).toMatch(/OPENERS\nhard: .*\nflip: .*\n\n/);
+  it('writes one post when one is asked for, and never more than usual', async () => {
+    answers.write = [POSTS({ drafts: [P1] })];
+    const piece = await write({}, { drafts: 1 });
+    expect(sent('write')[0].instructions).toContain('drafts: one, built on the answer. It takes one thing the answer says');
+    expect([piece.drafts.map((item) => item.hook), piece.answer!.parts.length, piece.warnings]).toEqual([['p1'], 3, []]);
+    for (const drafts of [9, 'many', -1, 0]) {
+      answers.write = [POSTS()];
+      // No more are asked for either: one that was and did not come would be missed.
+      const some = await write({}, { drafts });
+      expect([some.drafts.length, some.warnings], String(drafts)).toEqual([drafts === -1 ? 1 : 2, []]);
+    }
     await expect(write({ format: 'blog' })).rejects.toMatchObject({ code: 'invalid_format' });
   });
 
@@ -691,60 +799,60 @@ describe('writing a post', () => {
     const piece = await write();
     expect(sent('write')).toHaveLength(1);
     expect(piece).toMatchObject({ warnings: [], compared: false, mismatches: [] });
+    expect(piece.drafts[0].openings).toHaveLength(3);
   });
 
   it('keeps the first answer when the second is worse', async () => {
-    const wrong = HARD.replace('Harborpay already funds', 'Tessaro already funds');
-    answers.write = [POSTS({ drafts: [draft('hard', wrong), draft('flip', FLIP)] }), POSTS({ drafts: [draft('hard', wrong.replace('weekends', '80% of weekends')), draft('flip', FLIP)] })];
+    const wrong = SUNDAY.replace('Harborpay already funds', 'Tessaro already funds');
+    answers.write = [POSTS({ drafts: [draft('Money', wrong, LINES.sunday), P2] }), POSTS({ drafts: [draft('Money', wrong.replace('weekends', '80% of weekends'), LINES.sunday), P2] })];
     const piece = await write();
     expect(sent('write')).toHaveLength(2);
-    expect(piece.warnings).toEqual(['Test A names Tessaro, which neither your question nor the evidence mentions.']);
+    expect(piece.warnings).toEqual(['Post 1 names Tessaro, which neither your question nor the evidence mentions.']);
   });
 
   it('saves what still fails with a warning Mark can check', async () => {
-    const long = `${HARD} ${'And on it goes. '.repeat(6)}`;
-    answers.write = [POSTS({ drafts: [draft('hard', long), draft('flip', FLIP.replace('[c2]', '[c1]').replace('Nobody tells you this:', 'Here is a thing:'))] })];
+    const long = `${SUNDAY} ${'And on it goes. '.repeat(6)}`;
+    answers.write = [POSTS({ drafts: [draft('Money', long, LINES.sunday), draft('Story', STORY.replace('[c2]', '[c1]'), [])] })];
     const piece = await write();
     expect(sent('write')).toHaveLength(2);
-    expect(sent('write')[1].input).toContain('Test B: the figure 60 is not in the evidence cited there. c2 may have it: cite the right item, or leave the figure out.');
-    expect(piece.warnings).toEqual([
-      expect.stringMatching(/^Test A is \d{3} characters; the limit is 280\.$/),
-      'Test B does not start with its opener, "Nobody tells you this".',
-      'Test B gives the figure 60, which the sources it cites do not have. Check it before you use it.',
-    ]);
+    expect(sent('write')[1].input).toContain('Post 2: the figure 60 is not in the evidence cited there. c2 may have it: cite the right item, or leave the figure out.');
+    expect(piece.warnings).toEqual([expect.stringMatching(/^Post 1 is \d{3} characters; the limit is 280\.$/), 'Post 2 gives the figure 60, which the sources it cites do not have. Check it before you use it.']);
     // What is still wrong was not put right.
     expect(piece.fixed).toEqual([]);
+    // A post that did not come at all is asked for again.
+    answers.write = [POSTS({ drafts: [P1] }), POSTS()];
+    expect((await write()).fixed).toEqual(['Post 2 is missing.']);
   });
 
   it('catches emoji, hashtags, links, invented dates and quotes nobody said', async () => {
-    const bad = `${HARD.replace('Who owns that at a broker?', '')}🚀 #perps https://x.example In March 2024 Ada said “we will replace every bank by Sunday”. Agreed?`;
-    answers.write = [POSTS({ drafts: [draft('hard', bad), draft('flip', FLIP)] })];
+    const bad = `${SUNDAY.replace('Who owns that at a broker?', '')}🚀 #perps https://x.example In March 2024 Ada said “we will replace every bank by Sunday”. Agreed?`;
+    answers.write = [POSTS({ drafts: [draft('Money', bad, []), P2] })];
     const { warnings } = await write();
-    expect(warnings).toEqual(expect.arrayContaining(['Test A has an emoji.', 'Test A has a hashtag.', 'Test A has a link.', 'Test A gives the date March 2024, which no source has.', 'Test A puts "we will replace every bank by Sunday" in quotation marks, but no source has those exact words.']));
-    const exact = HARD.replace('Who owns that at a broker?', 'Ada: “funds cards around the clock, including weekends”.[c1] Agreed?');
-    answers.write = [POSTS({ drafts: [draft('hard', exact), draft('flip', FLIP)] })];
+    expect(warnings).toEqual(expect.arrayContaining(['Post 1 has an emoji.', 'Post 1 has a hashtag.', 'Post 1 has a link.', 'Post 1 gives the date March 2024, which no source has.', 'Post 1 puts "we will replace every bank by Sunday" in quotation marks, but no source has those exact words.']));
+    const exact = SUNDAY.replace('Who owns that at a broker?', 'Ada: “funds cards around the clock, including weekends”.[c1] Agreed?');
+    answers.write = [POSTS({ drafts: [draft('Money', exact, []), P2] })];
     expect((await write()).warnings.filter((warning) => /quotation/.test(warning))).toEqual([]);
   });
 
-  it('says when a draft cites nothing or talks about the research', async () => {
-    answers.write = [POSTS({ drafts: [draft('hard', HARD.replace(/\[[cw]1\]/g, '')), draft('flip', FLIP.replace('Which of your clients would move that money first?', 'My research shows who pays. Who moves first?'))] })];
-    expect((await write()).warnings).toEqual(['Test A cites no evidence.', 'Test B talks about the research itself ("My research shows").']);
+  it('says when a post cites nothing or talks about the research', async () => {
+    answers.write = [POSTS({ drafts: [draft('Money', SUNDAY.replace(/\[[cw]1\]/g, ''), []), draft('Story', STORY.replace('Which of your clients would move that money first?', 'My research shows who pays. Who moves first?'), [])] })];
+    expect((await write()).warnings).toEqual(['Post 1 cites no evidence.', 'Post 2 talks about the research itself ("My research shows").']);
   });
 
-  it('has nothing against his own reading or the words of the trade', async () => {
-    const plain = HARD.replace('Who owns that at a broker?', 'My reading: ACH rests. Whose job?');
-    answers.write = [POSTS({ drafts: [draft('hard', plain), draft('flip', FLIP)] })];
+  it('has nothing against his own reading, the words of the trade or a title in front of a name', async () => {
+    const plain = SUNDAY.replace('Who owns that at a broker?', 'My reading: ACH rests. Whose job?');
+    answers.write = [POSTS({ drafts: [draft('Money', plain, []), draft('Story', STORY.replace('Which of your clients would move that money first?', 'Secretary, Senator or Chair: who signs?'), [])] })];
     expect((await write()).warnings).toEqual([]);
     expect(sent('write')).toHaveLength(1);
   });
 
   it('gives LinkedIn 1,300 characters and says when a post is longer', async () => {
-    const long = `${HARD}\n\n${'Money that waits for Monday is money that cannot trade on Sunday. '.repeat(9)}Who owns that at a broker?`;
-    answers.write = [POSTS({ drafts: [draft('hard', long), draft('flip', `${FLIP}\n\n${'It adds up. '.repeat(100)}Who pays?`)] })];
+    const long = `${SUNDAY}\n\n${'Money that waits for Monday is money that cannot trade on Sunday. '.repeat(9)}Who owns that at a broker?`;
+    answers.write = [POSTS({ drafts: [draft('Money', long, []), draft('Story', `${STORY}\n\n${'It adds up. '.repeat(100)}Who pays?`, [])] })];
     const piece = await write({ format: 'linkedin' });
     expect(piece.drafts[0].posts[0].text.length).toBeGreaterThan(800);
-    expect(piece.warnings).toEqual([expect.stringMatching(/^Test B is 1,\d{3} characters; the limit is 1,300\.$/)]);
-    expect(sent('write')[0].instructions).toContain('Each draft is one LinkedIn post of 700 to 1,300 characters');
+    expect(piece.warnings).toEqual([expect.stringMatching(/^Post 2 is 1,\d{3} characters; the limit is 1,300\.$/)]);
+    expect(sent('write')[0].instructions).toContain('A draft is one LinkedIn post of 700 to 1,300 characters');
   });
 
   it('follows the words Mark gives a tone, and takes outside facts only from a web address', async () => {
@@ -756,55 +864,78 @@ describe('writing a post', () => {
     expect(piece.outside.map((item) => item.url)).toEqual(['https://news.example/norvik']);
   });
 
+  it('follows a page of Mark\'s own, without what it says about hook versions, and with the rules for posts it lacks', () => {
+    const own = 'Voice: Plain.\n\nHook versions: Four, each sharper.\n1 Plain topic.\n\nTest drafts: Two of them.\n\nTalking points: Short.\n\nBlog post: One story.';
+    const page = writing.pageText(own, 'x');
+    expect(page).toMatch(/^Voice: Plain\.\n\nAnswer: Comes before any post\./);
+    expect(page).toContain('Openings: The first line earns the second.');
+    expect(page).not.toMatch(/Hook versions|Test drafts|Talking points|Blog post/);
+    expect(writing.pageText(`${own}\n\nPosts: My way.`, 'linkedin')).toBe('Voice: Plain.\n\nPosts: My way.');
+    expect(writing.pageText(own, 'points')).toBe('Voice: Plain.\n\nTalking points: Short.');
+    expect(writing.pageText(own, 'blog')).toBe('Voice: Plain.\n\nBlog post: One story.');
+  });
+
+  it('follows the default of today when the page only holds a copy of an earlier one', () => {
+    const before = prompts.getPromptControl('prep').revision;
+    prompts.savePromptControl('prep', FIRST_DEFAULT, 'mark');
+    try {
+      expect(prompts.getPromptControl('prep')).toMatchObject({ instructions: settings.DEFAULT_PREP_INSTRUCTION, customized: false, revision: before + 1 });
+      // One word of his own, and it is his page.
+      prompts.savePromptControl('prep', `${FIRST_DEFAULT} Mine.`, 'mark');
+      expect(prompts.getPromptControl('prep')).toMatchObject({ instructions: `${FIRST_DEFAULT} Mine.`, customized: true });
+      // On another page the same text would be his.
+      prompts.savePromptControl('haseeb', FIRST_DEFAULT, 'mark');
+      expect(prompts.getPromptControl('haseeb')).toMatchObject({ instructions: FIRST_DEFAULT, customized: true });
+      expect(settings.DEFAULT_PREP_INSTRUCTION.length).toBeLessThanOrEqual(4_000);
+    } finally { prompts.restorePromptControl('prep', 'mark'); prompts.restorePromptControl('haseeb', 'mark'); }
+  });
+
   it('does not write again over a tone that is not marked or a missing question', async () => {
-    answers.write = [POSTS({ drafts: [draft('hard', HARD.replace(/<\/?serious>/g, '')), draft('flip', FLIP.replace('Which of your clients would move that money first?', 'That is all.'))] })];
+    answers.write = [POSTS({ drafts: [draft('Money', SUNDAY.replace(/<\/?serious>/g, ''), []), draft('Story', STORY.replace('Which of your clients would move that money first?', 'That is all.'), [])] })];
     const piece = await write();
     expect(sent('write')).toHaveLength(1);
     expect(piece.warnings).toEqual([]);
   });
 
-  it('leaves out a spicier line that does not hold up, and one nobody asked for', async () => {
-    answers.write = [POSTS({ spicier: { text: 'Quillex lost 99% of its users over it, and nobody there will say so.[c3]' } })];
-    expect((await write()).spicier).toBeNull();
-    answers.write = [POSTS({ spicier: { text: 'Quillex called its repayment a one-time decision, and nobody asked why.' } })];
-    expect((await write()).spicier).toBeNull();
-    answers.write = [POSTS({ drafts: [draft('hard', HARD.replace(/<\/?spicy>/g, '')), draft('flip', FLIP.replace(/<\/?spicy>/g, ''))] })];
-    const calm = await write({ tones: ['serious'] });
-    expect(calm.spicier).toBeNull();
-    expect(sent('write').at(-1)!.instructions).not.toContain('spicier');
-  });
-
-  it('suggests a name only when the evidence has it and the drafts do not', async () => {
-    answers.write = [POSTS({ could_name: 'Perp[ABC]' })];
-    expect((await write()).could_name).toBe('Perp[ABC]');
-    answers.write = [POSTS({ could_name: 'Tessaro' })];
-    expect((await write()).could_name).toBeNull();
-  });
-
-  it('writes threads of five to seven posts, without the numbers the AI put on them', async () => {
-    const posts = [HARD.split('\n\n')[0], '<spicy>Banks close. Markets that never close do not wait for them.</spicy>', '<serious>Harborpay funds cards around the clock.[c1]</serious>', 'About $60 billion sits in pre-funded accounts.[c2]', 'So who at a broker owns weekend funding?'];
-    answers.write = [POSTS({ drafts: [draft('hard', posts.map((post, index) => `${index + 1}/5 ${post}`)), draft('flip', posts.slice(0, 3))] })];
+  it('writes a thread of five to seven posts, without the numbers the AI put on them', async () => {
+    const posts = ['Is it possible to fund a regulated market on a Sunday?', '<spicy>Banks close. Markets that never close do not wait for them.</spicy>', '<serious>Harborpay funds cards around the clock.[c1]</serious>', 'About $60 billion sits in pre-funded accounts.[c2]', 'So who at a broker owns weekend funding?'];
+    answers.write = [POSTS({ drafts: [draft('Money', posts.map((post, index) => `${index + 1}/5 ${post}`), LINES.sunday)] })];
     const piece = await write({ format: 'thread' });
-    expect(piece.drafts[0].posts.map((post) => post.text.slice(0, 14))).toEqual(['I have a quest', 'Banks close. M', 'Harborpay fund', 'About $60 bill', 'So who at a br']);
-    expect(piece.drafts[0].opener_end).toBe(18);
-    expect(piece.warnings).toEqual(expect.arrayContaining(['Test B has 3 posts instead of 5 to 7.']));
-    expect(sent('write')[0].instructions).toContain('Each draft is a thread of 5 to 7 posts');
+    expect(piece.drafts).toHaveLength(1);
+    expect(piece.drafts[0].posts.map((post) => post.text.slice(0, 14))).toEqual(['Is it possible', 'Banks close. M', 'Harborpay fund', 'About $60 bill', 'So who at a br']);
+    // The first post is nothing but the first line, so all of it can be swapped.
+    expect(piece.drafts[0]).toMatchObject({ opener_end: 54, openings: [{ text: LINES.sunday[0] }, {}, {}] });
+    expect(piece.warnings).toEqual([]);
+    expect(sent('write')[0].instructions).toContain('A draft is a thread of 5 to 7 posts');
+    expect(sent('write')[0].instructions).toContain('drafts: one, built on the answer.');
+    answers.write = [POSTS({ drafts: [draft('Money', posts.slice(0, 3), [])] })];
+    expect((await write({ format: 'thread' })).warnings).toEqual(['The thread has 3 posts instead of 5 to 7.']);
+    // Too long, that first post can be cut as a whole.
+    const long = `Is it possible to fund a regulated market on a Sunday when ${'nobody is there and '.repeat(12)}banks sleep?`;
+    answers.write = [POSTS({ drafts: [draft('Money', [long, ...posts.slice(1)], [])] })];
+    answers.cut = [{ texts: [{ id: 1, text: `Is it possible to fund a regulated market on a Sunday when ${'nobody is there and '.repeat(5)}banks sleep?` }] }];
+    const cut = await write({ format: 'thread' });
+    expect(cut).toMatchObject({ warnings: [], fixed: [expect.stringMatching(/^The thread, post 1 was \d+ characters, so it was cut to \d+\.$/)] });
+    expect(cut.drafts[0].opener_end).toBe(cut.drafts[0].posts[0].text.length);
   });
 
   it('looks for connections itself when none were sent', async () => {
     answers.topics = [{ topics: [1, 2], words: [] }];
-    answers.connections = [(request: Request) => ({ connections: [{ id: claimLines(request)[0].id, why: 'Money that moves when banks do not.' }], coverage: 'One claim is close to the question, from September 2026.', missing: null, harder: 'on a Sunday, with no pre-funding' })];
-    answers.write = [POSTS({ hooks: HOOKS.map((hook) => ({ ...hook, text: hook.text.replace(/\$60 billion|\[c2\]/g, 'money') })), drafts: [draft('hard', HARD.replace('[w1]', '')), draft('flip', FLIP.replace(/About.*?\[c2\]/, 'Money sits still over a weekend.[c1]'))] })];
+    answers.connections = [(request: Request) => ({ connections: [{ id: claimLines(request)[0].id, why: 'Money that moves when banks do not.' }], coverage: 'One claim is close to the question, from September 2026.', missing: null })];
+    const only = { head: 'What Harborpay has', text: 'It funds cards around the clock, including weekends.[c1]' };
+    answers.write = [POSTS({ answer: { short: 'By moving money on a Sunday, as it does for cards.', parts: [only, { ...only, head: 'What that shows' }], open: null }, drafts: [draft('Money', SUNDAY.replace('[w1]', ''), []), draft('Story', STORY.replace(/About.*?\[c2\]/, 'Money sits still over a weekend.[c1]'), [])] })];
     const piece = await write({}, { connections: [], outside: [] });
     expect(requests.map((request) => request.kind)).toEqual(['topics', 'connections', 'write', 'compare']);
     expect(piece.connections).toEqual([expect.objectContaining({ ref: ref(WEEKEND), picked: true })]);
     expect(piece.coverage?.text).toBe('One claim is close to the question, from September 2026.');
-    expect(sent('write')[0].input).toContain('HARDER\non a Sunday, with no pre-funding');
+    // The question stays the one Mark asked; nothing is made harder behind his back.
+    expect(sent('write')[0].input).toContain(`QUESTION\n${QUESTION}\n\nAUDIENCE\n`);
+    expect(piece.settings).toEqual({ ...choices, question: QUESTION, openers: [] });
   });
 
   it('refuses to write from nothing, and reports an AI that does not answer without its own words', async () => {
     answers.topics = [{ topics: [], words: [] }];
-    answers.connections = [{ connections: [], coverage: '', missing: null, harder: '' }];
+    answers.connections = [{ connections: [], coverage: '', missing: null }];
     await expect(write({ question: 'Zzyzx?' }, { connections: [], outside: [] })).rejects.toMatchObject({ code: 'no_evidence', status: 409 });
     answers.write = ['not json at all'];
     await expect(write()).rejects.toMatchObject({ code: 'not_usable', status: 503 });
@@ -829,110 +960,176 @@ async function finished(id: string) {
 
 describe('changing a piece', () => {
   const start = async () => { answers.write = [POSTS()]; return writing.writePiece('mark', { settings: choices, connections: picked, outside }); };
-
-  it('rewrites the drafts as asked, from the text as it stands, and keeps the hook versions', async () => {
+  /** A draft as it is sent back to the AI: each id behind the words and their tag. */
+  const again = (part: typeof P1) => { const tidy = (words: string) => text.writeMarked(text.readMarked(words, new Set(['c1', 'c2', 'w1']), ['spicy', 'serious'])); return { ...part, posts: part.posts.map(tidy), openings: part.openings.map(tidy) }; };
+  /** A piece as they were before 29 December 2026: four hook versions, two test drafts, no answer. */
+  const earlier = async () => {
     const piece = await start();
-    answers.write = [{ drafts: [draft('hard', HARD.replace('On bank rails, no. ', '')), draft('flip', FLIP)], careful: [] }];
-    const next = await writing.changePiece('mark', { id: piece.id, note: 'Shorter' });
+    const { answer: _answer, deeper: _deeper, better: _better, ...rest } = piece;
+    const before = piece.drafts.map(({ about: _about, openings: _openings, ...item }, index) => ({ ...item, hook: ['hard', 'flip'][index], opener: ['question', 'nobody'][index], opener_end: 10, pays_off: 'asks and answers' }));
+    database.run('UPDATE workflow_results SET response_json = ? WHERE draft_id = ?', JSON.stringify({ ...rest, settings: { ...choices, harder: 'on a Sunday', openers: ['question', 'nobody'] }, harder: 'on a Sunday', drafts: before, spicier: null, could_name: 'Quillex', hooks: [{ id: 'plain', text: 'The plain topic.', cites: [], marks: [] }] }), piece.id);
+    return writing.loadPiece(piece.id);
+  };
+
+  it('rewrites the answer and the posts as asked, from the text as it stands', async () => {
+    const piece = await start();
+    answers.write = [{ answer: { ...ANSWER, short: `${ANSWER.short} Banks do not.` }, drafts: [draft('Money', SUNDAY.replace('On bank rails, no. ', ''), LINES.sunday), P2], careful: [] }];
+    const next = await writing.changePiece('mark', { id: piece.id, note: 'Shorter, and say what banks do' });
     const request = sent('write').at(-1)!;
-    expect(request.input).toContain('CHANGE\nShorter\nChange only what CHANGE asks for');
-    expect(request.input).toContain(JSON.stringify({ hook: 'hard', posts: [HARD], pays_off: NOTES && 'asks the hard question, and the next line answers it', tones: NOTES }).slice(0, 120));
-    expect(request.instructions).not.toContain('hooks: the four versions');
-    expect(next).toMatchObject({ id: piece.id, revision: 1, hooks: piece.hooks, careful: piece.careful });
+    expect(request.input).toContain('CHANGE\nShorter, and say what banks do\nChange only what CHANGE asks for');
+    expect(request.input).toContain(`CURRENT\n${JSON.stringify({ answer: ANSWER, drafts: [again(P1), again(P2)] })}`);
+    // The harder questions stay as they are, so nothing asks for them again.
+    expect(request.instructions).not.toMatch(/deeper:|better:/);
+    expect(next).toMatchObject({ id: piece.id, revision: 1, deeper: piece.deeper, careful: piece.careful });
+    expect(next.answer!.short.text).toMatch(/Banks do not\.$/);
     expect(next.drafts[0].posts[0].text).not.toContain('On bank rails, no.');
     expect(writing.loadPiece(piece.id, 0).drafts[0].posts[0].text).toContain('On bank rails, no.');
     await expect(writing.changePiece('mark', { id: piece.id, note: ' ' })).rejects.toMatchObject({ code: 'no_change' });
   });
 
-  it('keeps a warning about a hook version while only the drafts change', async () => {
-    answers.write = [POSTS()];
-    answers.compare = [{ issues: [{ where: 'The hook version "Plain topic"', says: 'means for stablecoin payments', source: 'The evidence says nothing about payments' }] }];
+  it('still opens and changes a piece from before, under the names it had', async () => {
+    const piece = await earlier();
+    expect(piece.drafts.map((item) => item.hook)).toEqual(['hard', 'flip']);
+    answers.write = [{ drafts: [draft('Money', SUNDAY.replace('Harborpay already', 'Tessaro already'), LINES.sunday), P2] }];
+    const next = await writing.changePiece('mark', { id: piece.id, note: 'Shorter' });
+    expect(sent('write').at(-1)!.instructions).not.toContain('answer: before you think');
+    expect(next).toMatchObject({ revision: 1, hooks: [{ id: 'plain' }], warnings: ['Test A names Tessaro, which neither your question nor the evidence mentions.'] });
+    expect(next.answer).toBeUndefined();
+    expect(next.drafts.map((item) => [item.hook, item.openings!.length])).toEqual([['hard', 3], ['flip', 3]]);
+    answers.write = [{ drafts: [draft('Another', STORY, LINES.story)] }];
+    const more = await writing.anotherPost('mark', { id: piece.id });
+    expect(sent('write').at(-1)!.input).toContain('One more draft from what the evidence says on QUESTION');
+    expect(more.drafts.map((item) => item.hook)).toEqual(['hard', 'flip', 'p3']);
+    // Its harder version of the question still counts as Mark's own words when he edits it.
+    expect((await owner('PUT', '/api/prep/text', { id: piece.id, hook: 'flip', post: 0, text: `${more.drafts[1].posts[0].text} On a Sunday?` })).json().warnings).toEqual(next.warnings);
+  });
+
+  it('puts another first line above a post without an AI, and back again', async () => {
+    const piece = await start();
+    const swap = async (id: string, hook: string, opening: unknown) => owner('PUT', '/api/prep/opening', { id, hook, opening });
+    const asked = requests.length;
+    const next = (await swap(piece.id, 'p1', 1)).json();
+    const [post] = next.drafts[0].posts;
+    expect(post.text).toBe(piece.drafts[0].posts[0].text.replace('Is it possible to fund a regulated market on a Sunday?', '$60 billion sits in accounts, waiting for Monday.'));
+    // Its own citation comes with it, and those behind it move along.
+    expect(post.cites.map((cite: any) => [post.text.slice(0, cite.at).split(' ').at(-1), cite.ids])).toEqual([['Monday.', ['c2']], ['holidays.', ['c1']], ['that.', ['w1']]]);
+    expect(post.marks.map((mark: any) => post.text.slice(mark.start, mark.end))).toEqual(piece.drafts[0].posts[0].marks.map((mark) => piece.drafts[0].posts[0].text.slice(mark.start, mark.end)));
+    expect(next).toMatchObject({ revision: 1, compared: true, warnings: [] });
+    expect(next.drafts[0].openings.map((line: any) => line.text)).toEqual([LINES.sunday[0], 'Is it possible to fund a regulated market on a Sunday?', LINES.sunday[2]]);
+    const back = (await swap(piece.id, 'p1', 1)).json();
+    expect(back.drafts).toEqual(piece.drafts);
+    // A first line that carries a tone takes it along.
+    const story = (await swap(piece.id, 'p2', 0)).json();
+    expect(story.drafts[1].openings[0].marks).toEqual([{ start: 0, end: story.drafts[1].openings[0].text.length, tone: 'spicy' }]);
+    expect(story.drafts[1].posts[0].marks.map((mark: any) => mark.tone)).toEqual(['serious']);
+    expect(requests).toHaveLength(asked);
+    expect((await swap(piece.id, 'p1', 3)).statusCode).toBe(404);
+    expect((await swap(piece.id, 'p1', undefined)).statusCode).toBe(404);
+    expect((await swap(piece.id, 'p9', 0)).json().error).toBe('not_found');
+  });
+
+  it('takes a warning about a first line away with it, and offers only lines that still fit', async () => {
+    answers.write = [POSTS({ drafts: [draft('Money', SUNDAY.replace('Is it possible to fund a regulated market on a Sunday?', 'Tessaro funds a market on a Sunday. Is that possible?'), LINES.sunday), P2] })];
     const piece = await writing.writePiece('mark', { settings: choices, connections: picked, outside });
-    expect(piece.warnings).toEqual([expect.stringMatching(/^The hook version "Plain topic" says "means for stablecoin payments"/)]);
-    answers.write = [{ drafts: [draft('hard', HARD), draft('flip', FLIP)] }];
-    answers.compare = [{ issues: [] }];
-    const next = await writing.changePiece('mark', { id: piece.id, note: 'Shorter' });
-    expect(next).toMatchObject({ warnings: piece.warnings, mismatches: piece.mismatches, compared: true });
-    // A draft keeps the opener it has, even when today's rule would give it another.
-    expect(sent('write').at(-1)!.input).toContain('OPENERS\nhard: I have a question\nflip: Nobody tells you this');
+    expect(piece.warnings).toEqual(['Post 1 names Tessaro, which neither your question nor the evidence mentions.']);
+    expect(writing.useOpening('mark', { id: piece.id, hook: 'p1', opening: 0 }).warnings).toEqual([]);
+    // What Mark adds leaves less room above it.
+    const roomy = await start();
+    const longer = `${roomy.drafts[0].posts[0].text} ${'More and more. '.repeat(3)}`.slice(0, 277);
+    const next = writing.editDraft('mark', { id: roomy.id, hook: 'p1', post: 0, text: longer });
+    expect(next.drafts[0].openings!.map((line) => line.text)).toEqual([LINES.sunday[0], '$60 billion sits in accounts, waiting for Monday.']);
+    const flat = writing.editDraft('mark', { id: roomy.id, hook: 'p1', post: 0, text: 'One line of his own, and no second one.' });
+    expect(flat.drafts[0]).toMatchObject({ opener_end: 0, openings: [], edited: true });
+    expect(() => writing.useOpening('mark', { id: roomy.id, hook: 'p1', opening: 0 })).toThrow(expect.objectContaining({ code: 'not_found' }));
+    // His own words are not measured against what an AI has to do.
+    const his = writing.useOpening('mark', { id: roomy.id, revision: next.revision, hook: 'p1', opening: 0 });
+    expect(his.warnings).toEqual([]);
   });
 
-  it('leaves a draft the opener it has, whatever today\'s rule would give it', async () => {
-    const piece = await start();
-    // Pieces from before 27 December 2026 have their openers in the order they were picked.
-    const [hard, flip] = piece.drafts;
-    const old = { ...piece, settings: { ...piece.settings, openers: ['nobody', 'question'] }, drafts: [{ ...hard, opener: 'nobody' }, { ...flip, opener: 'question' }] };
-    database.run('UPDATE workflow_results SET response_json = ? WHERE draft_id = ?', JSON.stringify(old), piece.id);
-    const swapped = { drafts: [draft('hard', HARD.replace('I have a question:', 'Nobody tells you this:')), draft('flip', FLIP.replace('Nobody tells you this:', 'I have a question:'))] };
-    answers.write = [swapped];
-    const next = await writing.changePiece('mark', { id: piece.id, note: 'Shorter' });
-    expect(sent('write').at(-1)!.input).toContain('OPENERS\nhard: Nobody tells you this\nflip: I have a question');
-    expect(next.drafts.map((item) => [item.opener, item.opener_end > 0])).toEqual([['nobody', true], ['question', true]]);
-    answers.write = [{ drafts: [draft('flip', `${FLIP.replace('Nobody tells you this:', 'I have a question:')} ${'It adds up. '.repeat(40)}Who pays?`)] }];
-    const post = await writing.convertDraft('mark', { id: piece.id, hook: 'flip', format: 'linkedin' });
-    expect(sent('write').at(-1)!.input).toContain('OPENERS\nflip: I have a question');
-    expect(post.drafts[0].opener).toBe('question');
+  it('keeps what was found about a first line with it while it stands with the others', async () => {
+    const issue = { where: 'Post 2', says: 'It is a payments story', source: 'Nobody in the evidence calls it that' };
+    const warning = 'Post 2 says "It is a payments story". Its source says something else: Nobody in the evidence calls it that.';
+    answers.write = [POSTS()];
+    answers.compare = [{ issues: [issue] }];
+    const piece = await writing.writePiece('mark', { settings: choices, connections: picked, outside });
+    expect(piece.warnings).toEqual([warning]);
+    const swap = (opening: number) => writing.useOpening('mark', { id: piece.id, hook: 'p2', opening });
+    // Aside it is no reason to warn, whatever else changes on the piece; back above the post it is one again.
+    expect(swap(0)).toMatchObject({ warnings: [], mismatches: [{ where: 'Post 2, first line put aside' }] });
+    expect(writing.useOpening('mark', { id: piece.id, hook: 'p1', opening: 2 }).warnings).toEqual([]);
+    expect(writing.editDraft('mark', { id: piece.id, hook: 'p1', post: 0, text: 'A line of his own.\n\nAnd the rest.' }).warnings).toEqual([]);
+    expect(swap(1)).toMatchObject({ warnings: [], mismatches: [{ where: 'Post 2, first line put aside' }] });
+    expect(swap(0)).toMatchObject({ warnings: [warning], mismatches: [{ where: 'Post 2', says: 'It is a payments story' }] });
+    // When no other line fits above what he wrote, the finding goes with the line it is about.
+    expect(swap(2).mismatches).toHaveLength(1);
+    expect(writing.editDraft('mark', { id: piece.id, hook: 'p2', post: 0, text: `Mine.\n\n${'More of it. '.repeat(24)}` })).toMatchObject({ mismatches: [] });
   });
 
-  it('opens with two other openers when asked', async () => {
+  it('writes another post from the same answer, next to those there are', async () => {
     const piece = await start();
-    answers.write = [{ drafts: [draft('hard', HARD.replace('I have a question:', "I bet you didn't know this:").replace(' Who owns that at a broker?', ' Who owns it?')), draft('flip', FLIP.replace('Nobody tells you this:', 'This will cost you money:'))] }];
-    const next = await writing.changePiece('mark', { id: piece.id, openers: ['bet', 'cost'] });
-    expect(sent('write').at(-1)!.input).toContain("OPENERS\nhard: I bet you didn't know this\nflip: This will cost you money");
-    expect(next.settings.openers).toEqual(['bet', 'cost']);
-    expect(next.drafts.map((item) => [item.opener, item.opener_end > 0])).toEqual([['bet', true], ['cost', true]]);
-    expect(next.warnings).toEqual([]);
+    answers.write = [{ drafts: [draft('Any hour is not at once', '<spicy>Open all night is not settled all night.</spicy>\n\n<serious>Quillex called its repayment a one-time decision.[c3]</serious>\n\nWho checks at your company?', ['A tick on the screen is not money.'])], careful: ['Keep "one-time".'] }];
+    const next = await writing.anotherPost('mark', { id: piece.id });
+    const request = sent('write').at(-1)!;
+    expect(request.input).toContain(`ANSWER\n${JSON.stringify(ANSWER)}\n\nDRAFTS THERE ARE\n${JSON.stringify([again(P1), again(P2)])}\n\nWRITE\nOne more draft from ANSWER, on something none of the drafts there are makes its point.`);
+    expect(request.instructions).toContain('drafts: one, built on the answer.');
+    expect(request.instructions).not.toMatch(/deeper:|answer: before/);
+    expect(next.drafts.map((item) => item.hook)).toEqual(['p1', 'p2', 'p3']);
+    expect(next.drafts.slice(0, 2)).toEqual(piece.drafts);
+    expect(next).toMatchObject({ revision: 1, answer: piece.answer, warnings: [], compared: true, careful: [...piece.careful, 'Keep "one-time".'] });
+    await writing.anotherPost('mark', { id: piece.id });
+    expect((await writing.anotherPost('mark', { id: piece.id })).drafts.at(-1)!.hook).toBe('p5');
+    await expect(writing.anotherPost('mark', { id: piece.id })).rejects.toMatchObject({ code: 'too_many_drafts' });
   });
 
-  it('drafts another hook version next to the two there are', async () => {
+  it('turns a post into another format as a piece of its own, with the same answer', async () => {
     const piece = await start();
-    answers.write = [{ drafts: [draft('number', 'I have a question:\n<spicy>why does $60 billion sit still?</spicy> <serious>That is what pre-funded accounts hold.[c2]</serious> Who would move it first?')] }];
-    const next = await writing.draftHook('mark', { id: piece.id, hook: 'number' });
-    expect(sent('write').at(-1)!.input).toContain('built on this hook version (id number): What a perps market that never closes means for $60 billion in pre-funded accounts.[c2]');
-    expect(next.drafts.map((item) => item.hook)).toEqual(['hard', 'flip', 'number']);
-    expect(next.drafts[0]).toEqual(piece.drafts[0]);
-    await expect(writing.draftHook('mark', { id: piece.id, hook: 'number' })).rejects.toMatchObject({ code: 'drafted' });
-  });
-
-  it('turns a draft into another format as a piece of its own, with the spicier line when asked', async () => {
-    const piece = await start();
-    const posts = [HARD.split('\n\n')[0], '<spicy>Banks close.</spicy>', '<serious>Harborpay funds cards around the clock.[c1]</serious>', "Quillex called its repayment a one-time decision.[c3]", 'So who at a broker owns weekend funding?'];
-    answers.write = [{ drafts: [draft('hard', posts)], careful: ['Keep "planned".'] }];
-    const thread = await writing.convertDraft('mark', { id: piece.id, hook: 'hard', format: 'thread', line: true });
-    expect(sent('write').at(-1)!.input).toContain('Turn DRAFT into an X thread.');
-    expect(sent('write').at(-1)!.input).toContain('Work this line in where it fits: Quillex called its repayment a one-time decision.');
-    expect(thread).toMatchObject({ revision: 0, format: 'thread', from: { id: piece.id, format: 'x' }, settings: { format: 'thread' }, spicier: null });
+    const posts = ['Is it possible to fund a market on a Sunday?', '<spicy>Banks close.</spicy>', '<serious>Harborpay funds cards around the clock.[c1]</serious>', 'Quillex called its repayment a one-time decision.[c3]', 'So who at a broker owns weekend funding?'];
+    answers.write = [{ drafts: [draft('Money', posts, [])], careful: ['Keep "planned".'] }];
+    const thread = await writing.convertDraft('mark', { id: piece.id, hook: 'p2', format: 'thread' });
+    const { input } = sent('write').at(-1)!;
+    expect(input).toContain('Turn DRAFT into an X thread. Keep its point and its tone. Where there is more room, say more of the answer');
+    expect(input).toContain(`ANSWER\n${JSON.stringify(ANSWER)}`);
+    expect(input).toContain(`DRAFT\n${JSON.stringify(again(P2))}`);
+    expect(thread).toMatchObject({ revision: 0, format: 'thread', from: { id: piece.id, format: 'x' }, settings: { format: 'thread' }, answer: piece.answer, deeper: piece.deeper, careful: ['Keep "planned".'] });
     expect(thread.id).not.toBe(piece.id);
-    expect(thread.drafts).toHaveLength(1);
-    expect(thread.hooks).toEqual(piece.hooks);
+    expect(thread.drafts.map((item) => item.hook)).toEqual(['p1']);
     expect(writing.loadPiece(piece.id).revision).toBe(0);
-    await expect(writing.convertDraft('mark', { id: piece.id, hook: 'hard', format: 'x' })).rejects.toMatchObject({ code: 'invalid_format' });
+    for (const format of ['x', 'points', 'blog', 'podcast']) await expect(writing.convertDraft('mark', { id: piece.id, hook: 'p1', format })).rejects.toMatchObject({ code: 'invalid_format' });
   });
 
-  it('calls a draft that stood alone by its test once another stands next to it', async () => {
+  it('calls a post that stood alone by its number once another stands next to it', async () => {
     const piece = await start();
     const long = 'It never closes. '.repeat(20);
-    answers.write = [{ drafts: [draft('hard', [HARD.split('\n\n')[0], '<spicy>Banks close.</spicy>', `<serious>Harborpay funds cards around the clock.[c1]</serious> ${long}`, 'Quillex called it once.[c3]', 'Who at a broker owns it?'])] }];
-    const alone = await writing.convertDraft('mark', { id: piece.id, hook: 'hard', format: 'thread' });
-    expect(alone.warnings).toEqual([expect.stringMatching(/^The draft, post 3 is \d+ characters/)]);
-    answers.write = [{ drafts: [draft('flip', [FLIP.split('\n\n')[0], 'One.', 'Two.', 'Three.[c2]', 'Who pays?'])] }];
-    const both = await writing.draftHook('mark', { id: alone.id, hook: 'flip' });
-    expect(both.warnings).toEqual([expect.stringMatching(/^Test A, post 3 is \d+ characters/)]);
+    answers.write = [{ drafts: [draft('Money', ['Is it possible to fund it on a Sunday?', '<spicy>Banks close.</spicy>', `<serious>Harborpay funds cards around the clock.[c1]</serious> ${long}`, 'Quillex called it once.[c3]', 'Who at a broker owns it?'], [])] }];
+    const alone = await writing.convertDraft('mark', { id: piece.id, hook: 'p1', format: 'thread' });
+    expect(alone.warnings).toEqual([expect.stringMatching(/^The thread, post 3 is \d+ characters/)]);
+    answers.write = [{ drafts: [draft('Story', ['Most people read it wrong.', 'One.', 'Two.', 'Three.[c2]', `Who pays? ${long}`], [])] }];
+    const both = await writing.anotherPost('mark', { id: alone.id });
+    expect(both.warnings).toEqual([expect.stringMatching(/^Thread 1, post 3 is \d+ characters/), expect.stringMatching(/^Thread 2, post 5 is \d+ characters/)]);
   });
 
   it('keeps a text Mark edited himself, checks its figures and moves the marks with it', async () => {
     const piece = await start();
     const edited = `${piece.drafts[0].posts[0].text.replace('Who owns that at a broker?', 'It moves 45% of it.')}`;
-    const response = await owner('PUT', '/api/prep/text', { id: piece.id, hook: 'hard', post: 0, text: edited });
+    const response = await owner('PUT', '/api/prep/text', { id: piece.id, hook: 'p1', post: 0, text: edited });
     expect(response.statusCode).toBe(200);
     const next = response.json();
-    expect(next).toMatchObject({ revision: 1, warnings: ['Test A gives the figure 45, which the sources it cites do not have. Check it before you use it.'] });
-    expect(next.drafts[0]).toMatchObject({ edited: true, opener_end: 18 });
+    expect(next).toMatchObject({ revision: 1, warnings: ['Post 1 gives the figure 45, which the sources it cites do not have. Check it before you use it.'] });
+    expect(next.drafts[0]).toMatchObject({ edited: true, opener_end: 54 });
     expect(next.drafts[0].posts[0].cites).toHaveLength(2);
     expect(next.drafts[1]).toEqual(piece.drafts[1]);
+    // The other post is checked like before: that it cites nothing is still said, and swapping its first line changes nothing about that.
+    answers.write = [POSTS({ drafts: [P1, draft('Story', STORY.replace('[c2]', ''), LINES.story)] })];
+    const bare = await writing.writePiece('mark', { settings: choices, connections: picked, outside });
+    const cites = 'Post 2 cites no evidence.';
+    expect(bare.warnings).toContain(cites);
+    expect(writing.editDraft('mark', { id: bare.id, hook: 'p1', post: 0, text: 'His own words.' }).warnings).toContain(cites);
+    expect(writing.useOpening('mark', { id: bare.id, hook: 'p2', opening: 0 }).warnings).toContain(cites);
+    expect(writing.editDraft('mark', { id: bare.id, hook: 'p2', post: 0, text: 'His own words here too.' }).warnings).toEqual([]);
     // The same text again is no new revision.
-    expect((await owner('PUT', '/api/prep/text', { id: piece.id, hook: 'hard', post: 0, text: edited })).json().revision).toBe(1);
+    expect((await owner('PUT', '/api/prep/text', { id: piece.id, hook: 'p1', post: 0, text: edited })).json().revision).toBe(1);
     expect((await owner('PUT', '/api/prep/text', { id: piece.id, hook: 'plain', post: 0, text: 'x' })).statusCode).toBe(404);
+    expect((await owner('PUT', '/api/prep/text', { id: piece.id, hook: 'p1', post: 4, text: 'x' })).statusCode).toBe(404);
   });
 
   it('reads an older brief but does not change it', async () => {
@@ -951,12 +1148,12 @@ describe('talking points', () => {
     const piece = await write(POINTS);
     expect(sent('write')).toHaveLength(1);
     expect(sent('write')[0].instructions).toContain('You write talking points for a meeting');
-    expect(sent('write')[0].instructions).not.toContain('hooks: the four versions');
+    expect(sent('write')[0].instructions).toContain('The points together answer QUESTION: everything it asks is in them');
     expect(sent('write')[0].instructions).toContain('Talking points: Made to be said');
-    expect(sent('write')[0].instructions).not.toContain('Hook versions: Four');
+    expect(sent('write')[0].instructions).not.toMatch(/Openings: The first line|answer: before you think/);
     expect(sent('write')[0].input).toContain('AUDIENCE\na partnerships lead at Harborpay');
     expect(sent('write')[0].input).toContain('MORE CLAIMS (for the other points');
-    expect(piece).toMatchObject({ format: 'points', drafts: [], hooks: [], warnings: [], points: { title: POINTS.title, line: POINTS.line } });
+    expect(piece).toMatchObject({ format: 'points', drafts: [], deeper: DEEPER, warnings: [], points: { title: POINTS.title, line: POINTS.line } });
     expect(piece.points!.points.map((point) => point.back.cites[0].ids)).toEqual([['c1'], ['c2'], ['c3']]);
     expect(piece.points!.pushback[0]).toMatchObject({ they: 'Perps are a crypto niche.', you: { cites: [{ ids: ['c4'] }] } });
     expect(piece.points!.seconds).toBeGreaterThan(30);
@@ -984,16 +1181,18 @@ describe('talking points', () => {
     answers.write = [{ ...POINTS, line: 'Rails decide who trades on a Sunday.' }];
     const next = await writing.changePiece('mark', { id: piece.id, note: 'A shorter last line' });
     expect(sent('write').at(-1)!.input).toContain('CURRENT\n{"title":"What a market that never closes means for Harborpay"');
-    expect(next).toMatchObject({ revision: 1, points: { line: 'Rails decide who trades on a Sunday.' } });
+    expect(next).toMatchObject({ revision: 1, deeper: DEEPER, points: { line: 'Rails decide who trades on a Sunday.' } });
+    await expect(writing.anotherPost('mark', { id: piece.id })).rejects.toMatchObject({ code: 'invalid_format' });
+    expect(sent('compare').at(-1)!.instructions).not.toContain('missed:');
     await expect(writing.convertDraft('mark', { id: piece.id, format: 'x' })).rejects.toMatchObject({ code: 'invalid_format' });
   });
 });
 
 describe('a blog post', () => {
-  const settingsFor = { ...choices, format: 'blog', tones: ['story', 'teacher'], goal: 'expertise', openers: ['question'], length: 'medium' };
+  const settingsFor = { ...choices, format: 'blog', tones: ['story', 'teacher'], goal: 'expertise', length: 'medium' };
   const ARGUMENT = 'People read the plan as a trading story, but whoever funds the market on a Sunday decides who can use it.';
   const OUTLINE = (change: Record<string, unknown> = {}) => ({
-    angles: [{ id: 'c2', angle: 'They think funding is free; money that waits is the cost to attack.' }, { id: 'c99', angle: 'This one rests on nothing in the evidence at all.' }], argument: ARGUMENT,
+    argument: ARGUMENT, deeper: [...DEEPER, 'What if 900 banks said no?'],
     titles: [{ id: 'flip', text: 'The market that never closes needs money that does not either' }, { id: 'hard', text: 'A Sunday market has a bank problem. Stablecoins fix it.' }, { id: 'number', text: '$60 billion sits in pre-funded accounts' }],
     sections: [
       { title: 'Saturday, 11 p.m.', about: 'A scene: the market is open and the bank is not.', words: 150, ids: [] },
@@ -1021,16 +1220,17 @@ describe('a blog post', () => {
     expect(instructions).toContain('You plan a blog post of about 1,200 words');
     expect(instructions).toContain('sections: 5 to 6, in the order they are read');
     expect(instructions).toContain('Blog post: One story for one reader.');
-    expect(instructions).not.toMatch(/Hook versions: Four|Talking points: Made|CURRENT is the outline/);
+    expect(instructions).not.toMatch(/Openings: The first line|Talking points: Made|CURRENT is the outline/);
     expect(instructions).toContain('First: Story. Open on a specific moment');
     expect(input).toContain('MORE CLAIMS (for the other sections');
-    expect(input).not.toContain('OPENERS');
+    expect(input).not.toMatch(/OPENERS|HARDER/);
     expect(sent('compare')[0].input).toContain('The title "Number first":\n$60 billion sits in pre-funded accounts\n\nSection 1:\nSaturday, 11 p.m.: A scene: the market is open and the bank is not.\n\nSection 2:\nWhat NORVIK announced: The plan in plain words, and that it still needs approval. [w1]');
-    expect(piece).toMatchObject({ format: 'blog', revision: 0, drafts: [], hooks: [], points: null, warnings: [], compared: true, settings: { openers: [], length: 'medium' } });
+    expect(piece).toMatchObject({ format: 'blog', revision: 0, drafts: [], points: null, deeper: DEEPER, warnings: [], compared: true, settings: { length: 'medium' } });
     const blog = piece.blog!;
     expect(sent('compare')[0].input).toContain(`TEXTS\nThe argument:\n${ARGUMENT}\n\nThe title "A contrast":`);
-    expect(instructions).toContain('angles: before anything else, four different ones');
-    expect([blog.argument, piece.angles]).toEqual([ARGUMENT, [{ id: 'c2', text: 'They think funding is free; money that waits is the cost to attack.' }]]);
+    expect(instructions).toContain('argument: before anything else, the answer to QUESTION as the one thing this post argues');
+    expect(instructions).toContain('deeper: three to five harder versions of QUESTION');
+    expect(blog.argument).toBe(ARGUMENT);
     expect(blog.title).toBe('The market that never closes needs money that does not either');
     expect(blog.titles.map((title) => title.id)).toEqual(['flip', 'hard', 'number']);
     // Together they come to 1,000 words, so each gets a fifth more.
@@ -1325,20 +1525,20 @@ describe('a blog post', () => {
   });
 
   it('follows a page of Mark\'s own that says nothing about blog posts', () => {
-    const own = 'Voice: Plain.\n\nTalking points: Mine.\n\nHook versions: Mine.';
+    const own = 'Voice: Plain.\n\nTalking points: Mine.\n\nPosts: Mine.';
     expect(shared.pageText(own, 'blog')).toMatch(/^Voice: Plain\.\n\nBlog post: One story for one reader\./);
     expect(shared.pageText(`${own}\n\nBlog post: Mine.`, 'blog')).toBe('Voice: Plain.\n\nBlog post: Mine.');
-    expect(shared.pageText(`${own}\n\nBlog post: Mine.`, 'x')).toBe('Voice: Plain.\n\nHook versions: Mine.');
+    expect(shared.pageText(`${own}\n\nBlog post: Mine.`, 'x')).toBe('Voice: Plain.\n\nPosts: Mine.');
     expect(shared.pageText(`${own}\n\nBlog post: Mine.`, 'points')).toBe('Voice: Plain.\n\nTalking points: Mine.');
   });
 
   it('keeps the length Mark picked, and only for a blog post', () => {
-    expect(settings.prepSettings({ ...settingsFor, length: 'long' })).toMatchObject({ format: 'blog', length: 'long', openers: [] });
+    expect(settings.prepSettings({ ...settingsFor, length: 'long' })).toMatchObject({ format: 'blog', length: 'long' });
     expect(settings.prepSettings({ ...settingsFor, length: 'endless' }).length).toBe('medium');
     expect('length' in settings.prepSettings(choices)).toBe(false);
   });
 
-  it('has room for more claims than a post, and gets more connections', async () => {
+  it('has room for more claims than a post, and as many connections', async () => {
     const extra = Array.from({ length: 30 }, (_, index) => `2026-10-27-${String(index + 1).padStart(4, '0')}`);
     for (const id of extra) {
       database.run(`INSERT INTO events (id, source_id, timestamp, source_type, source_channel, summary, primary_category, significance, origin) VALUES (?, ?, '2031-07-09T00:00:00Z', 'podcast', 'dashboard', ?, 'defi', 2, 'ingested')`, id, NEWS, `Note ${id} on perps`);
@@ -1348,9 +1548,11 @@ describe('a blog post', () => {
       const size = (format: string) => evidence.buildPack(settings.prepSettings({ ...choices, format }), [], []).items.length;
       expect([size('x'), size('points'), size('blog')]).toEqual([evidence.PACK.posts, evidence.PACK.points, evidence.PACK.blog]);
       answers.topics = [{ topics: [4], words: ['perps'] }];
-      answers.connections = [(request: Request) => ({ connections: claimLines(request).map((claim) => ({ id: claim.id, why: 'It says what the exchange wants to do.' })), coverage: 'It is good on the plan itself, from October 2026.', missing: null, harder: '' })];
-      const found = async (format: string) => { research.forgetResearch(); return (await research.findConnections(settings.prepSettings({ ...choices, format }), [], () => undefined)).connections.length; };
-      expect([await found('x'), await found('points'), await found('blog')]).toEqual([6, 8, 8]);
+      answers.connections = [(request: Request) => ({ connections: claimLines(request).map((claim) => ({ id: claim.id, why: 'It says what the exchange wants to do.' })), coverage: 'It is good on the plan itself, from October 2026.', missing: null })];
+      const found = async (format: string) => (await research.findConnections(settings.prepSettings({ ...choices, format }), [], () => undefined)).connections.length;
+      expect([await found('x'), await found('points'), await found('blog')]).toEqual([8, 8, 8]);
+      // Another format of the same question finds the same claims, so it is not looked for again.
+      expect(requests.map((request) => request.kind)).toEqual(['topics', 'connections']);
     } finally {
       for (const id of extra) { database.run('DELETE FROM event_insights WHERE event_id = ?', id); database.run('DELETE FROM events WHERE id = ?', id); }
     }
@@ -1372,20 +1574,20 @@ describe('the plan', () => {
   const post = async (change: Record<string, unknown> = {}) => { answers.write = [POSTS()]; return writing.writePiece('mark', { settings: { ...choices, ...change }, connections: picked, outside }); };
   beforeEach(() => { clear(); database.run("UPDATE content_drafts SET updated_at = '2026-01-01T00:00:00Z'"); });
 
-  it('puts each test draft on a day of its own, and moves it when it gets another', async () => {
+  it('puts each post on a day of its own, and moves it when it gets another', async () => {
     const piece = await post();
-    const first = (await put({ piece: piece.id, hook: 'hard', day: on(1) })).json();
-    expect(first).toMatchObject({ day: on(1), time: null, status: 'draft', piece: piece.id, hook: 'hard', aside: false });
-    expect((await put({ piece: piece.id, hook: 'flip', day: on(2) })).json().id).not.toBe(first.id);
-    expect((await put({ piece: piece.id, hook: 'hard', day: on(3) })).json()).toMatchObject({ id: first.id, day: on(3) });
+    const first = (await put({ piece: piece.id, hook: 'p1', day: on(1) })).json();
+    expect(first).toMatchObject({ day: on(1), time: null, status: 'draft', piece: piece.id, hook: 'p1', aside: false });
+    expect((await put({ piece: piece.id, hook: 'p2', day: on(2) })).json().id).not.toBe(first.id);
+    expect((await put({ piece: piece.id, hook: 'p1', day: on(3) })).json()).toMatchObject({ id: first.id, day: on(3) });
     expect((await put({ id: first.id, status: 'ready' })).json()).toMatchObject({ day: on(3), status: 'ready' });
     const { cards, loose, drafts, missed } = await view();
-    expect(cards.map((card: any) => [card.day, card.test, card.status, card.format])).toEqual([[on(2), 'B', 'draft', 'x'], [on(3), 'A', 'ready', 'x']]);
+    expect(cards.map((card: any) => [card.day, card.name, card.status, card.format])).toEqual([[on(2), 'Post 2', 'draft', 'x'], [on(3), 'Post 1', 'ready', 'x']]);
     expect(cards[1]).toMatchObject({ detail: expect.stringMatching(/^Spicy \+ Serious · 2\d\d characters$/), warnings: 0, news: null, writing: false, problem: null });
-    expect(cards[1].text).toBe('I have a question: is it possible to fund a regulated market on a Sunday without pre-funding? On bank rails, no. On stablecoin rails, yes.');
+    expect(cards[1].text).toBe("Is it possible to fund a regulated market on a Sunday? On bank rails, no. On stablecoin rails, yes. Harborpay already funds cards through weekends and holidays.");
     expect([loose, drafts, missed]).toEqual([[], [], null]);
     // What the piece itself shows of the plan.
-    expect((await owner('GET', `/api/prep/plan?piece=${piece.id}`)).json().entries.map((entry: any) => [entry.hook, entry.day, entry.status])).toEqual([['flip', on(2), 'draft'], ['hard', on(3), 'ready']]);
+    expect((await owner('GET', `/api/prep/plan?piece=${piece.id}`)).json().entries.map((entry: any) => [entry.hook, entry.day, entry.status])).toEqual([['p2', on(2), 'draft'], ['p1', on(3), 'ready']]);
     // Another week shows what was missed in this one.
     expect(await view(on(7), on(13))).toMatchObject({ cards: [], missed: { count: 2, day: on(3) } });
     expect((await owner('GET', `/api/prep/plan/open?from=${on(3)}`)).json()).toEqual({ open: 1 });
@@ -1402,7 +1604,7 @@ describe('the plan', () => {
 
   it('shows the rest when one entry cannot be read', async () => {
     const piece = await post();
-    await put({ piece: piece.id, hook: 'hard', day: on(1) });
+    await put({ piece: piece.id, hook: 'p1', day: on(1) });
     const [entry] = plan.planEntries();
     organization.writeJson('prep.plan.lost', { ...entry, id: 'lost', piece: 'draft_that_is_gone' });
     database.run("INSERT INTO generation_meta (key, value) VALUES ('prep.plan.broken', '{')");
@@ -1425,7 +1627,7 @@ describe('the plan', () => {
     const points = await writing.writePiece('mark', { settings: { ...choices, format: 'points', tones: [], audience_note: 'coffee with a partnerships lead' }, connections: forPoints, outside });
     const { drafts } = await view();
     expect(drafts.map((card: any) => [card.id, card.piece, card.format])).toEqual(expect.arrayContaining([[null, piece.id, 'x'], [null, points.id, 'points']]));
-    expect(drafts.find((card: any) => card.piece === points.id)).toMatchObject({ text: 'Talking points: coffee with a partnerships lead', detail: '3 points · 2 answers · 3 questions', test: null });
+    expect(drafts.find((card: any) => card.piece === points.id)).toMatchObject({ text: 'Talking points: coffee with a partnerships lead', detail: '3 points · 2 answers · 3 questions', name: null });
     await put({ piece: piece.id, aside: true });
     const after = await view();
     expect([after.drafts.map((card: any) => card.piece), after.loose]).toEqual([[points.id], []]);
@@ -1455,7 +1657,7 @@ describe('the plan', () => {
   it('keeps an idea with what was found for it, and writes it when asked', async () => {
     const idea = (await owner('POST', '/api/prep/plan/ideas', { settings: choices, connections: picked, outside, coverage: { text: 'Nothing on the announcement itself.', missing: null, names: [] }, day: on(2) })).json();
     expect(idea).toMatchObject({ status: 'idea', piece: null, day: on(2), idea: { settings: { question: QUESTION } } });
-    expect((await view()).cards).toEqual([expect.objectContaining({ id: idea.id, status: 'idea', text: QUESTION, detail: 'X post idea · Spicy + Serious', piece: null })]);
+    expect((await view()).cards).toEqual([expect.objectContaining({ id: idea.id, status: 'idea', text: QUESTION, detail: 'X post idea · Spicy + Serious', piece: null, name: null, tones: ['spicy', 'serious'] })]);
     expect((await put({ id: idea.id, status: 'ready' })).json().error).toBe('invalid_status');
     fail.write = { status: 429, code: 'insufficient_quota' };
     const failed = await finished((await owner('POST', '/api/prep/jobs', { kind: 'idea', id: idea.id })).json().id);
@@ -1466,7 +1668,7 @@ describe('the plan', () => {
     const done = await finished((await owner('POST', '/api/prep/jobs', { kind: 'idea', id: idea.id })).json().id);
     expect(sent('topics')).toEqual([]);
     expect(done.result).toEqual({ entry: idea.id, id: expect.stringMatching(/^draft_/) });
-    expect((await view()).cards[0]).toMatchObject({ id: idea.id, day: on(2), status: 'draft', piece: done.result.id, hook: 'hard', problem: null });
+    expect((await view()).cards[0]).toMatchObject({ id: idea.id, day: on(2), status: 'draft', piece: done.result.id, hook: 'p1', problem: null });
     const again = await finished((await owner('POST', '/api/prep/jobs', { kind: 'idea', id: idea.id })).json().id);
     expect(again.error.code).toBe('nothing_to_write');
     expect((await owner('POST', '/api/prep/plan/ideas', { settings: { ...choices, question: '' } })).json().error).toBe('no_question');
@@ -1482,7 +1684,7 @@ describe('the plan', () => {
 
   it('says what came in about the same thing after a draft was written', async () => {
     const piece = await post();
-    await put({ piece: piece.id, hook: 'hard', day: on(1) });
+    await put({ piece: piece.id, hook: 'p1', day: on(1) });
     const late = `sha256:${'e'.repeat(64)}`;
     const add = (id: string, words: string, captured: string) => {
       database.run("INSERT OR IGNORE INTO sources (source_id, identity_basis, source_type, source_channel, captured_at, title, origin, released_on) VALUES (?, 'test', 'podcast', 'dashboard', ?, 'A later show', 'ingested', '2026-12-20')", late, captured);
@@ -1496,9 +1698,9 @@ describe('the plan', () => {
       expect((await view()).cards[0].news).toBeNull();
       add('2026-12-20-0002', 'NORVIK got approval for its market with Perp[ABC], and Harborpay will fund it.', '2031-01-01T00:00:00Z');
       expect((await view()).cards[0].news).toEqual({ text: 'NORVIK got approval for its market with Perp[ABC], and Harborpay will fund it.', source_id: late, said: '2026-12-20' });
-      await put({ piece: piece.id, hook: 'hard', status: 'posted' });
+      await put({ piece: piece.id, hook: 'p1', status: 'posted' });
       expect((await view()).cards[0].news).toBeNull();
-      await put({ piece: piece.id, hook: 'hard', status: 'draft' });
+      await put({ piece: piece.id, hook: 'p1', status: 'draft' });
       database.run('UPDATE sources SET captured_at = ? WHERE source_id = ?', '2025-01-01T00:00:00Z', late);
       expect((await view()).cards[0].news).toBeNull();
     } finally {
@@ -1522,11 +1724,17 @@ describe('the plan', () => {
     expect(suggested()).toEqual([]);
   });
 
-  it('takes no more than two topics from one section of the site', () => {
+  it('mixes the sections of the site in each five, and goes on down the list', () => {
     const organization_ = organization.readJson<any>(organization.ORGANIZATION_KEY);
     const topic = (key: string, category: string) => ({ ...organization_.topics[0], key, category, title: `Topic ${key}` });
-    organization.writeJson(organization.ORGANIZATION_KEY, { ...organization_, topics: [topic('a', 'defi'), topic('b', 'defi'), topic('c', 'defi'), topic('d', 'ai')] });
-    try { expect(plan.suggestTopics().map((item) => item.key)).toEqual(['a', 'b', 'd']); expect(plan.suggestTopics(1)).toHaveLength(1); } finally { organization.writeJson(organization.ORGANIZATION_KEY, organization_); }
+    const keys = (topics: any[]) => { organization.writeJson(organization.ORGANIZATION_KEY, { ...organization_, topics }); return plan.suggestTopics().map((item) => item.key).join(''); };
+    try {
+      expect(keys([topic('a', 'defi'), topic('b', 'defi'), topic('c', 'defi'), topic('d', 'ai')])).toBe('abdc');
+      // No more than two of one section in each five that stand together; the third comes with the next five.
+      expect(keys(['a', 'b', 'c', 'd', 'e', 'f'].map((key) => topic(key, 'defi')).concat(topic('g', 'ai'), topic('h', 'macro'), topic('i', 'ai'), topic('j', 'macro')))).toBe('abghicdjef');
+      expect(plan.suggestTopics(3)).toHaveLength(3);
+      expect(keys(Array.from({ length: 70 }, (_, index) => topic(`t${index}`, 'defi'))).split('t')).toHaveLength(plan.IDEAS.most + 1);
+    } finally { organization.writeJson(organization.ORGANIZATION_KEY, organization_); }
   });
 
   it('puts what was said lately first, and leaves out what nobody dated', () => {
@@ -1542,35 +1750,81 @@ describe('the plan', () => {
     } finally { database.run("UPDATE sources SET released_on = '2026-10-26' WHERE source_id = ?", NEWS); organization.writeJson(organization.ORGANIZATION_KEY, organization_); }
   });
 
-  it('writes a batch in the background, a draft for each day, each in its own way', async () => {
+  /** What the stand-in writes for any topic: as many posts as were asked for, in the tone and format that were. */
+  const anyPost = (request: Request) => {
+    const tone = /such as <(\w+)>/.exec(request.instructions)![1];
+    const words = `The bank is closed on a Sunday.\n\n<${tone}>Money moves when banks do not.</${tone}>[c1] Who pays?`;
+    const part = { head: 'What was said', text: 'Money moves when banks do not.[c1]' };
+    return { answer: { short: 'Money moves on a Sunday when banks do not.', parts: [part, { ...part, head: 'What it means' }], open: null }, drafts: (/drafts: two, built/.test(request.instructions) ? ['Sunday', 'Monday'] : ['Sunday']).map((about) => ({ about, posts: /thread of 5 to 7/.test(request.instructions) ? [words, 'Two.', 'Three.', 'Four.', 'Five?'] : [words], openings: [], tones: [] })), deeper: [], better: null, careful: [] };
+  };
+  const anyClaims = (request: Request) => ({ connections: claimLines(request).slice(0, 3).map((claim) => ({ id: claim.id, why: 'Money that moves when banks do not.' })), coverage: 'One claim is close to the question, from September 2026.', missing: null });
+
+  it('writes what Mark picked in the background, one post for each day, each in its own way', async () => {
     answers.topics = [{ topics: [1, 2], words: [] }];
-    answers.connections = [(request: Request) => ({ connections: claimLines(request).slice(0, 3).map((claim) => ({ id: claim.id, why: 'Money that moves when banks do not.' })), coverage: 'One claim is close to the question, from September 2026.', missing: null, harder: 'on a Sunday, with no pre-funding' })];
-    answers.write = [(request: Request) => {
-      const hook = /built on the hook version (\w+)/.exec(request.input)![1];
-      const opener = /OPENERS\n\w+: (.*)/.exec(request.input)![1];
-      const tone = /such as <(\w+)>/.exec(request.instructions)![1];
-      const words = `${opener === 'none' ? '' : `${opener}: `}<${tone}>money moves on a Sunday when banks do not.</${tone}> That is the point.[c1] Who pays?`;
-      return { hooks: HOOKS.map((item) => ({ ...item, text: 'Money moves on a Sunday when banks do not.' })), drafts: [draft(hook, request.input.includes('Only one test draft') && /thread of 5 to 7/.test(request.instructions) ? [words, 'Two.', 'Three.', 'Four.', 'Five?'] : words)], careful: [], could_name: null };
-    }];
+    answers.connections = [anyClaims];
+    answers.write = [anyPost];
     const rows = [{ day: on(1), question: 'Weekend money', topic: 'cards' }, { day: on(2), question: 'Funding in advance', topic: 'stranded' }, { day: on(3), format: 'linkedin', tone: 'wry', question: 'The repayment', topic: 'repaid' }, { day: on(4), question: 'The perps market', topic: 'norvik' }];
     const job = (await owner('POST', '/api/prep/jobs', { kind: 'batch', rows, audience: 'payments', audience_note: '' })).json();
-    expect(job.stage).toBe('0 of 4 drafts written');
+    expect(job.stage).toBe('0 of 4 posts written');
     // Every one of them is in the plan at once.
     expect((await view()).cards).toHaveLength(4);
     const done = await finished(job.id);
-    expect(done).toMatchObject({ status: 'done', stage: '4 of 4 drafts written', result: { written: 4, failed: 0 } });
+    expect(done).toMatchObject({ status: 'done', stage: '4 of 4 posts written', result: { written: 4, failed: 0 } });
     const { cards } = await view();
-    expect(cards.map((card: any) => [card.day, card.format, card.status, card.hook, card.detail.split(' · ')[0]])).toEqual([[on(1), 'x', 'draft', 'hard', 'Spicy'], [on(2), 'linkedin', 'draft', 'flip', 'Teacher'], [on(3), 'linkedin', 'draft', 'number', 'Wry'], [on(4), 'thread', 'draft', 'flip', 'Story']]);
+    expect(cards.map((card: any) => [card.day, card.format, card.status, card.hook, card.name, card.detail.split(' · ')[0]])).toEqual([[on(1), 'x', 'draft', 'p1', null, 'Spicy'], [on(2), 'linkedin', 'draft', 'p1', null, 'Teacher'], [on(3), 'linkedin', 'draft', 'p1', null, 'Wry'], [on(4), 'thread', 'draft', 'p1', null, 'Story']]);
     const pieces = cards.map((card: any) => writing.loadPiece(card.piece));
-    expect(pieces.map((piece: any) => [piece.settings.goal, piece.drafts.length, piece.drafts[0].opener, piece.settings.topic])).toEqual([['conversation', 1, 'question', 'cards'], ['expertise', 1, 'nobody', 'stranded'], ['expertise', 1, 'bet', 'repaid'], ['expertise', 1, null, 'norvik']]);
-    expect(pieces[0].settings).toMatchObject({ audience: 'payments', tones: ['spicy'], openers: ['question'] });
+    expect(pieces.map((piece: any) => [piece.settings.goal, piece.drafts.length, piece.answer.parts.length, piece.settings.topic])).toEqual([['conversation', 1, 2, 'cards'], ['expertise', 1, 2, 'stranded'], ['expertise', 1, 2, 'repaid'], ['expertise', 1, 2, 'norvik']]);
+    expect(pieces[0].settings).toMatchObject({ audience: 'payments', tones: ['spicy'] });
+  });
+
+  it('writes an idea Mark kept among them, with what was found for it, on the day and in the form he gives it now', async () => {
+    const kept = plan.keepIdea('mark', { settings: { ...choices, format: 'linkedin', tones: ['wry', 'sharp'], goal: 'persuade', audience_note: 'a CFO' }, connections: picked, outside });
+    const meeting = plan.keepIdea('mark', { settings: { ...choices, format: 'points', tones: [] }, connections: forPoints, outside });
+    answers.write = [(request: Request) => (/You write talking points/.test(request.instructions) ? POINTS : anyPost(request))];
+    expect(await plan.writeBatch('mark', { rows: [{ idea: kept.id, day: on(2), format: 'thread', tone: 'story' }, { idea: meeting.id, day: on(3), format: 'points', tone: 'serious' }], audience: 'payments' }, () => undefined)).toEqual({ written: 2, failed: 0 });
+    // Nothing is looked for again, and nothing new was added to the plan.
+    expect(sent('topics')).toEqual([]);
+    const { cards } = await view();
+    expect(cards.map((card: any) => [card.id, card.day, card.format])).toEqual([[kept.id, on(2), 'thread'], [meeting.id, on(3), 'points']]);
+    const piece = writing.loadPiece(cards[0].piece);
+    expect(piece).toMatchObject({ settings: { question: QUESTION, tones: ['story'], goal: 'persuade', audience_note: 'a CFO' }, connections: [{ ref: ref(WEEKEND) }, {}, {}] });
+    expect(piece.drafts).toHaveLength(1);
+    // Without a form of its own it keeps the one it was kept with; written, it is no idea any more.
+    const plain = plan.keepIdea('mark', { settings: { ...choices, tones: ['wry'] }, connections: picked, outside });
+    await plan.writeBatch('mark', { rows: [{ idea: plain.id }] }, () => undefined);
+    const alone = writing.loadPiece(plan.planEntries().find((entry) => entry.id === plain.id)!.piece!);
+    // One post for its day, like the others of a batch.
+    expect([alone.format, alone.settings.tones, alone.drafts.length, plan.planEntries().find((entry) => entry.id === plain.id)!.day]).toEqual(['x', ['wry'], 1, null]);
+    await expect(plan.writeBatch('mark', { rows: [{ idea: plain.id }] }, () => undefined)).rejects.toMatchObject({ code: 'nothing_to_write' });
+    // It keeps both of its tones, or none, until it is given another one.
+    const tonesOf = async (tones: string[], tone?: string) => {
+      const { id } = plan.keepIdea('mark', { settings: { ...choices, tones }, connections: picked, outside });
+      await plan.writeBatch('mark', { rows: [{ idea: id, tone }] }, () => undefined);
+      return writing.loadPiece(plan.planEntries().find((entry) => entry.id === id)!.piece!).settings.tones;
+    };
+    answers.write = [POSTS({ drafts: [P1] })];
+    expect([await tonesOf(['spicy', 'serious'], 'spicy'), await tonesOf(['spicy', 'serious'], 'serious'), await tonesOf(['spicy', 'serious']), await tonesOf([], ''), await tonesOf([], 'wry')]).toEqual([['spicy', 'serious'], ['serious'], ['spicy', 'serious'], [], ['wry']]);
+    await expect(plan.writeBatch('mark', { rows: [{ idea: 'gone' }] }, () => undefined)).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('writes one post for an idea from before, when it was kept with one hook version', async () => {
+    const idea = plan.keepIdea('mark', { settings: choices, connections: picked, outside });
+    organization.writeJson(`prep.plan.${idea.id}`, { ...idea, idea: { ...idea.idea!, tests: ['hard'], settings: { ...choices, harder: '', openers: ['question'] } } });
+    answers.write = [POSTS({ drafts: [P1] })];
+    const { id } = await plan.draftIdea('mark', { id: idea.id }, () => undefined);
+    expect(sent('write')[0].instructions).toContain('drafts: one, built on the answer.');
+    expect(writing.loadPiece(id).drafts).toHaveLength(1);
+    // One that was kept from the Prep page gets as many as usual.
+    const usual = plan.keepIdea('mark', { settings: choices, connections: picked, outside, single: 'yes' });
+    answers.write = [POSTS()];
+    expect(writing.loadPiece((await plan.draftIdea('mark', { id: usual.id }, () => undefined)).id).drafts).toHaveLength(2);
   });
 
   it('leaves a draft that failed as an idea on its day, and says why once when all of them do', async () => {
     answers.topics = [{ topics: [1], words: [] }];
-    answers.connections = [(request: Request) => ({ connections: [{ id: claimLines(request)[0].id, why: 'Money that moves when banks do not.' }], coverage: '', missing: null, harder: '' })];
+    answers.connections = [anyClaims];
     let asked = 0;
-    answers.write = [() => (asked++ ? 'not json' : { hooks: HOOKS, drafts: [draft('hard', HARD)] })];
+    answers.write = [(request: Request) => (asked++ ? 'not json' : anyPost(request))];
     const rows = [{ day: on(1), question: 'Weekend money', topic: 'cards' }, { day: on(2), question: 'Funding in advance', topic: 'stranded' }];
     const result = await plan.writeBatch('mark', { rows }, () => undefined);
     expect(result).toEqual({ written: 1, failed: 1 });
@@ -1581,10 +1835,20 @@ describe('the plan', () => {
     await expect(plan.writeBatch('mark', { rows }, () => undefined)).rejects.toMatchObject({ code: 'batch_failed', message: 'The AI provider reported that the account is out of credits.' });
     expect((await view()).cards.map((card: any) => card.status)).toEqual(['idea', 'idea']);
     await expect(plan.writeBatch('mark', { rows: [] }, () => undefined)).rejects.toMatchObject({ code: 'no_rows' });
-    await expect(plan.writeBatch('mark', { rows: [{ ...rows[0], day: 'soon' }] }, () => undefined)).rejects.toMatchObject({ code: 'invalid_day' });
+    // A row that is refused leaves none of the others behind.
+    clear();
+    await expect(plan.writeBatch('mark', { rows: [rows[1], { ...rows[0], day: 'soon' }] }, () => undefined)).rejects.toMatchObject({ code: 'invalid_day' });
+    await expect(plan.writeBatch('mark', { rows: [rows[1], { ...rows[0], question: '' }] }, () => undefined)).rejects.toMatchObject({ code: 'no_question' });
+    expect(plan.planEntries()).toEqual([]);
+    // One of them alone is one post, not one of "posts".
+    const said: string[] = [];
+    fail = {};
+    answers.write = [anyPost];
+    await plan.writeBatch('mark', { rows: [rows[0]] }, (stage) => said.push(stage));
+    expect(said).toEqual(['0 of 1 post written', '1 of 1 post written']);
   });
 
-  it('writes seven drafts at the most, two at a time', async () => {
+  it('writes seven at the most, two at a time', async () => {
     let release = () => undefined as void;
     hold = new Promise((done) => { release = () => done(); });
     fail.topics = { status: 429, code: 'insufficient_quota' };
@@ -1644,7 +1908,7 @@ describe('the page', () => {
     answers.write = [POSTS()];
     const body = { kind: 'write', settings: choices, connections: picked, outside };
     const job = (await owner('POST', '/api/prep/jobs', body)).json();
-    expect(job).toMatchObject({ kind: 'write', status: 'running', stage: 'Writing the hook versions and two test drafts' });
+    expect(job).toMatchObject({ kind: 'write', status: 'running', stage: 'Answering your question, then writing two posts from it' });
     expect((await owner('POST', '/api/prep/jobs', body)).json().id).toBe(job.id);
     expect((await owner('GET', `/api/prep/jobs/${job.id}`)).json().status).toBe('running');
     release();
@@ -1668,7 +1932,7 @@ describe('the page', () => {
   });
 
   it('is closed to guests', async () => {
-    for (const [method, url] of [['GET', '/api/prep/setup'], ['GET', '/api/prep/names?q=x'], ['POST', '/api/prep/jobs'], ['GET', '/api/prep/jobs/x'], ['PUT', '/api/prep/text'], ['POST', '/api/prep/presets'], ['DELETE', '/api/prep/presets/x'], ['PUT', '/api/prep/outline'], ['PUT', '/api/prep/section'],
+    for (const [method, url] of [['GET', '/api/prep/setup'], ['GET', '/api/prep/names?q=x'], ['POST', '/api/prep/jobs'], ['GET', '/api/prep/jobs/x'], ['PUT', '/api/prep/text'], ['PUT', '/api/prep/opening'], ['POST', '/api/prep/presets'], ['DELETE', '/api/prep/presets/x'], ['PUT', '/api/prep/outline'], ['PUT', '/api/prep/section'],
       ['GET', '/api/prep/blog/x/copy'], ['GET', '/api/prep/plan'], ['GET', '/api/prep/plan/open'], ['PUT', '/api/prep/plan'], ['POST', '/api/prep/plan/ideas'], ['DELETE', '/api/prep/plan/x'], ['GET', '/api/prep/suggest']]) {
       expect([url, (await inject(guestCookie, method, url, method === 'GET' ? undefined : {})).statusCode]).toEqual([url, 403]);
     }

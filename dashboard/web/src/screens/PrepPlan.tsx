@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { ErrorState, LoadingRows } from '../components/Desk';
 import { api, invalidate, useQuery } from '../lib/api';
@@ -12,11 +12,11 @@ import { changePlan, DaySelect, statusLabels } from './PrepDay';
 import './prep.css';
 
 const POSTS: Format[] = ['x', 'linkedin', 'thread'];
-/** What a card is called at the top: "Ready · X · Test A", "Meeting · 10:00", "Outline · Blog". */
+/** What a card is called at the top: "Ready · X · Post 2", "Meeting · 10:00", "Outline · Blog". */
 function tagOf(card: PlanCard) {
   const status = card.status === 'idea' ? 'Idea' : statusLabels(card.format, card.unfinished).find(([id]) => id === card.status)![1];
   if (card.format === 'points' && card.status !== 'idea') return ['Meeting', card.time ?? '', card.status === 'draft' ? '' : status].filter(Boolean).join(' · ');
-  return [status, SHORT_FORMAT[card.format], card.test ? `Test ${card.test}` : ''].filter(Boolean).join(' · ');
+  return [status, SHORT_FORMAT[card.format], card.name ?? ''].filter(Boolean).join(' · ');
 }
 const lookOf = (card: PlanCard) => (card.status === 'posted' ? 'posted' : card.status === 'idea' ? 'idea' : card.format === 'points' ? 'meeting' : card.format === 'blog' ? 'blog' : card.status);
 
@@ -28,8 +28,8 @@ type Actions = {
 };
 
 /**
- * Drafts and planning: what goes out on which day of a week, what waits without
- * a day, and the morning batch that fills the next free days with drafts.
+ * Drafts and planning: what goes out on which day of a week, below it what is
+ * written and has no day yet, and ideas for the days that are still free.
  */
 export function PrepPlan() {
   const [params, setParams] = useSearchParams();
@@ -50,23 +50,24 @@ export function PrepPlan() {
     invalidate('/workflows');
     again();
     if (finished.status === 'failed') { setProblem(finished.error?.message ?? 'That did not work. Try again.'); return; }
-    if (finished.kind === 'batch') { const { written, failed } = finished.result as { written: number; failed: number }; setDone(`${plural(written, 'draft')} written${failed ? `. ${plural(failed, 'draft')} could not be written and ${failed === 1 ? 'waits on its day as an idea' : 'wait on their days as ideas'}` : ', each on its day'}.`); }
+    if (finished.kind === 'batch') { const { written, failed } = finished.result as { written: number; failed: number }; setDone(`${plural(written, 'post')} written${failed ? `. ${plural(failed, 'post')} could not be written and ${failed === 1 ? 'waits on its day as an idea' : 'wait on their days as ideas'}` : written === 1 ? ' and put on its day' : ', each on its day'}.`); }
   });
-  // A batch says how far it is; each time it gets further there is another draft to show.
+  // Writing several says how far it is; each time it gets further there is another post to show.
   const stage = job?.stage;
   useEffect(() => { if (stage) plan.refetch(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [stage]);
   // Writing that was started elsewhere is followed until it is done.
   const elsewhere = !jobId && [...(plan.data?.cards ?? []), ...(plan.data?.loose ?? [])].some((card) => card.writing);
   useEffect(() => { if (!elsewhere) return; const timer = window.setInterval(plan.refetch, 4_000); return () => window.clearInterval(timer); }, [elsewhere, plan.refetch]);
   const loaded = Boolean(plan.data && setup.data);
-  useEffect(() => { if (loaded && hash === '#batch') document.getElementById('batch')?.scrollIntoView({ block: 'start' }); }, [loaded, hash]);
+  useEffect(() => { if (loaded && ['#ideas', '#batch'].includes(hash)) document.getElementById('ideas')?.scrollIntoView({ block: 'start' }); }, [loaded, hash]);
 
   if (plan.error && !plan.data) return <ErrorState error={plan.error} retry={plan.refetch} />;
   if (setup.error) return <ErrorState error={setup.error} retry={setup.refetch} />;
   if (!plan.data || !setup.data) return <LoadingRows rows={4} />;
   const { cards, loose, drafts, missed } = plan.data;
 
-  const run = async (step: () => Promise<unknown>) => { setProblem(''); setDone(''); try { await step(); } catch (error) { setProblem(error instanceof Error ? error.message : 'It could not be saved.'); } again(); };
+  /** Does one thing and shows the plan as it is then; says whether it went well. */
+  const run = async (step: () => Promise<unknown>) => { setProblem(''); setDone(''); let fine = true; try { await step(); } catch (error) { fine = false; setProblem(error instanceof Error ? error.message : 'It could not be saved.'); } again(); return fine; };
   const actions: Actions = {
     busy: Boolean(jobId),
     change: (card, body) => void run(() => changePlan(card.id ? { id: card.id, ...body } : { piece: card.piece, hook: card.hook, ...body })),
@@ -97,16 +98,14 @@ export function PrepPlan() {
           <p className="prep-mono">{counts.length ? `${counts.join(' · ')}. ` : 'Nothing is planned for this week yet. '}Nothing posts on its own.</p>
           {missed && monday === weekOf(now) ? <p className="prep-mono">{missed.count} from before {missed.count === 1 ? 'is' : 'are'} not posted yet. <Link className="prep-link" to={planHref(missed.day)}>See the week of {longDay(weekOf(missed.day))}</Link></p> : null}
         </div>
-        <div className="prep-actions"><Link className="prep-button is-plain" to="/prep">New draft</Link><a className="prep-button" href="#batch">Morning batch: 5 drafts</a></div>
+        <div className="prep-actions"><Link className="prep-button is-plain" to="/prep">New draft</Link><a className="prep-button" href="#ideas">Pick ideas</a></div>
       </header>
       {problem ? <p className="prep-alert" role="alert">{problem}</p> : null}
       <Week days={days} now={now} cards={cards} {...actions} />
       <div className="plan-below">
-        <div className="plan-loose">
-          <Loose title="Ideas · not on a day yet" cards={loose.filter((card) => card.status === 'idea')} {...actions} empty="Ideas you keep in Prep or on a topic page wait here." />
-          <Loose title="Drafts · not on a day yet" cards={[...loose.filter((card) => card.status !== 'idea'), ...drafts]} {...actions} empty="What you write in Prep shows up here until it has a day." />
-        </div>
-        <Batch setup={setup.data} job={job} running={Boolean(jobId) && (job ? job.kind === 'batch' : started !== 'idea')} busy={Boolean(jobId)} done={done} now={now} seen={plan.data} start={(body) => void run(async () => { setStarted('batch'); setJob((await startJob('batch', body)).id); })} />
+        <Waiting cards={[...loose.filter((card) => card.status !== 'idea'), ...drafts]} change={actions.change} remove={actions.remove} />
+        <Ideas setup={setup.data} kept={loose.filter((card) => card.status === 'idea')} job={job} running={Boolean(jobId) && (job ? job.kind === 'batch' : started !== 'idea')} busy={Boolean(jobId)} done={done} now={now} seen={plan.data} remove={actions.remove}
+          start={(body) => run(async () => { setStarted('batch'); setJob((await startJob('batch', body)).id); })} />
       </div>
     </section>
   );
@@ -146,7 +145,7 @@ function Card({ card, grab, end, busy, change, remove, write }: { card: PlanCard
       {card.news ? <div className="plan-news"><p>New since you drafted it: {card.news.text}</p><Link className="prep-link prep-mono" to={`/sources/${encodeURIComponent(card.news.source_id)}`}>Open its source</Link></div> : null}
       {card.writing ? null : (
         <div className="plan-tools">
-          {card.status === 'idea' ? <button type="button" className="prep-textlink" disabled={busy} onClick={() => write(card)}>{card.problem ? 'Try again' : 'Draft it'}</button> : (
+          {card.status === 'idea' ? <button type="button" className="prep-textlink" disabled={busy} onClick={() => write(card)}>{card.problem ? 'Try again' : 'Write it'}</button> : (
             <select className="plan-select" aria-label={`Status of ${card.text.slice(0, 40)}`} value={card.status} onChange={(event) => change(card, { status: event.target.value })}>{statusLabels(card.format, card.unfinished).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
           )}
           {/* The column says which day it is; this only moves it. */}
@@ -158,33 +157,42 @@ function Card({ card, grab, end, busy, change, remove, write }: { card: PlanCard
   );
 }
 
-function Loose({ title, cards, empty, busy, change, remove, write }: { title: string; cards: PlanCard[]; empty: string } & Actions) {
+/** What is written and still needs a day. */
+function Waiting({ cards, change, remove }: { cards: PlanCard[] } & Pick<Actions, 'change' | 'remove'>) {
   const [all, setAll] = useState(false);
-  const shown = all ? cards : cards.slice(0, 4);
+  const shown = all ? cards : cards.slice(0, 5);
   return (
-    <section data-testid={/^Ideas/.test(title) ? 'plan-ideas' : 'plan-drafts'}>
-      <h2 className="prep-label">{title}</h2>
+    <section className="plan-waiting" aria-labelledby="waiting-title" data-testid="plan-drafts">
+      <h2 id="waiting-title">Written, needs a day{cards.length ? <span className="prep-mono"> {cards.length}</span> : null}</h2>
       {cards.length ? shown.map((card) => (
         <div key={card.id ?? card.piece} className="plan-idea">
-          <p className="prep-read">{card.piece && !card.writing ? <Link to={pieceHref(card)}>{card.text}</Link> : card.text}</p>
-          <p className="prep-mono">{card.status === 'idea' ? card.detail : [tagOf(card), card.detail, card.saved ? `saved ${savedOn(card.saved)}` : ''].filter(Boolean).join(' · ')}</p>
-          {card.problem ? <p className="prep-mono is-over">{card.problem}</p> : null}
-          {card.writing ? <p className="prep-mono" role="status"><span className="prep-pulse" aria-hidden="true" /> Being written…</p> : (
-            <div className="prep-actions">
-              {card.status === 'idea' ? <button type="button" className="prep-button is-plain" disabled={busy} onClick={() => write(card)}>{card.problem ? 'Try again' : 'Draft it'}</button> : null}
-              <DaySelect day={null} pick={(day) => change(card, { day })} empty="Pick a day" short label={`Day for ${card.text.slice(0, 40)}`} />
-              <button type="button" className="prep-textlink" onClick={() => remove(card)}>{card.status === 'idea' ? 'Delete' : 'Not now'}</button>
-            </div>
-          )}
+          <p className="prep-read">{card.writing ? card.text : <Link to={pieceHref(card)}>{card.text}</Link>}</p>
+          <p className="prep-mono">{[tagOf(card), card.detail, card.saved ? `saved ${savedOn(card.saved)}` : ''].filter(Boolean).join(' · ')}</p>
+          <div className="prep-actions">
+            <DaySelect day={null} pick={(day) => change(card, { day })} empty="Pick a day" short label={`Day for ${card.text.slice(0, 40)}`} />
+            <button type="button" className="prep-textlink" title="It stays in Saved work" onClick={() => remove(card)}>Not now</button>
+          </div>
         </div>
-      )) : <p className="prep-note">{empty}</p>}
+      )) : <p className="prep-note">Nothing is waiting. What you write in Prep shows up here until you give it a day.</p>}
       {cards.length > shown.length ? <button type="button" className="prep-textlink prep-more" onClick={() => setAll(true)}>Show {cards.length - shown.length} more</button> : null}
     </section>
   );
 }
 
-type Topic = { key: string; title: string; note: string; own?: boolean };
-type Edit = Partial<BatchRow> & { day?: string };
+/** One line of the ideas: a topic of the site, an idea Mark kept, or a question he typed. */
+type Idea = { key: string; title: string; note: string; topic: string | null; card?: PlanCard; own?: boolean };
+/** The form a ticked idea is to be written in, and its day when Mark picked one himself; the others get the free days in the order they stand in. */
+type Form = { day: string | null; format: Format; tone: Tone | '' };
+/** What Mark has ticked and passed on, kept for the day so that looking something up in between loses nothing. */
+type Round = { date: string; shown: string[]; passed: string[]; own: string[]; ticked: Record<string, Form> };
+const GOAL = 5;
+const MOST = 7;
+const ROUND = 'intel-desk:ideas';
+const EMPTY = { shown: [], passed: [], own: [], ticked: {} };
+function readRound(date: string): Round {
+  try { const saved = JSON.parse(localStorage.getItem(ROUND) ?? 'null'); if (saved?.date === date) return { ...EMPTY, ...saved }; } catch { /* starts afresh */ }
+  return { date, ...EMPTY };
+}
 
 /** The next weekdays nothing is to be posted on yet: today as well, in the morning. */
 function freeDays(cards: PlanCard[], now: string, count: number) {
@@ -194,66 +202,131 @@ function freeDays(cards: PlanCard[], now: string, count: number) {
   return free;
 }
 
-/** Five drafts over coffee: pick the topics, change the plan where it does not fit, and have them written. */
-function Batch({ setup, job, running, busy, done, now, seen, start }: { setup: Setup; job: Job | null; running: boolean; busy: boolean; done: string; now: string; seen: PlanView; start: (body: Record<string, unknown>) => void }) {
-  const kept = useMemo(keptSettings, []);
+/**
+ * Ideas from the sources. Nothing here is written yet. Mark ticks what he likes,
+ * has the others swapped for new ones until he has five, and has them written.
+ */
+function Ideas({ setup, kept, job, running, busy, done, now, seen, remove, start }: {
+  setup: Setup; kept: PlanCard[]; job: Job | null; running: boolean; busy: boolean; done: string; now: string; seen: PlanView; remove: Actions['remove']; start: (body: Record<string, unknown>) => Promise<boolean>;
+}) {
+  const last = useMemo(keptSettings, []);
   const suggested = useQuery<{ topics: Suggestion[]; batch: BatchRow[] }>('/prep/suggest', [done]);
   // Where the free days are does not depend on the week that is open.
   const ahead = useQuery<PlanView>(`/prep/plan?from=${now}&to=${addDays(now, 27)}`, [seen]);
-  const [picked, setPicked] = useState<string[] | null>(null);
-  const [own, setOwn] = useState<Topic[]>([]);
+  const [round, setRound] = useState<Round>(() => readRound(now));
   const [text, setText] = useState('');
-  const [edits, setEdits] = useState<Record<string, Edit>>({});
-  const [audience, setAudience] = useState(kept.audience ?? '');
-  // What was written is in the plan now, so the next batch starts from new topics.
-  useEffect(() => { if (done) { setPicked(null); setOwn([]); setEdits({}); } }, [done]);
-  const topics: Topic[] = [...(suggested.data?.topics ?? []).map((topic) => ({ key: topic.key, title: topic.title, note: [categoryLabel(topic.category), plural(topic.claims, 'claim'), `newest ${formatDate(topic.newest)}`].join(' · ') })), ...own];
-  const first = topics.filter((topic) => !topic.own).slice(0, 5).map((topic) => topic.key);
-  const chosen = (picked ?? first).filter((key) => topics.some((topic) => topic.key === key));
-  const free = freeDays(ahead.data?.cards ?? [], now, 7);
+  const [audience, setAudience] = useState(last.audience ?? '');
+  useEffect(() => { try { localStorage.setItem(ROUND, JSON.stringify(round)); } catch { /* the page still works for this visit */ } }, [round]);
+
+  const topics = suggested.data?.topics ?? [];
   const batch = suggested.data?.batch ?? [];
-  const rows = batch.length ? chosen.map((key, index) => ({ topic: topics.find((topic) => topic.key === key)!, day: free[index], ...batch[index % batch.length], ...edits[key] })) : [];
-  const edit = (key: string, change: Edit) => setEdits((current) => ({ ...current, [key]: { ...current[key], ...change } }));
-  const tick = (key: string) => setPicked(chosen.includes(key) ? chosen.filter((item) => item !== key) : [...chosen, key].slice(-7));
-  const add = () => { const title = text.trim(); if (title.length < 3) return; const key = `own:${title}`; if (!own.some((topic) => topic.key === key)) setOwn([...own, { key, title, note: 'your own', own: true }]); setPicked([...chosen.filter((item) => item !== key), key].slice(-7)); setText(''); };
-  const days = rows.map((row) => row.day).sort();
+  const { passed, own } = round;
+  const isTicked = (key: string) => Boolean(round.ticked[key]);
+  /** Five topics at a time: those that were shown stay where they are, and an empty place gets the next one down the list. */
+  const shown = useMemo(() => {
+    const there = round.shown.filter((key) => topics.some((topic) => topic.key === key)).slice(0, GOAL);
+    const more = topics.filter((topic) => !there.includes(topic.key) && !passed.includes(topic.key)).map((topic) => topic.key);
+    return [...there, ...more].slice(0, GOAL);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [round.shown, passed, suggested.data]);
+  const ideas: Idea[] = [
+    ...kept.filter((card) => !card.writing).map((card) => ({ key: `kept:${card.id}`, title: card.text, note: `You kept this · ${SHORT_FORMAT[card.format]}`, topic: null, card })),
+    ...own.map((title) => ({ key: `own:${title}`, title, note: 'Your own question', topic: null, own: true })),
+    ...shown.map((key) => { const topic = topics.find((item) => item.key === key)!; return { key, title: topic.title, note: [categoryLabel(topic.category), plural(topic.claims, 'claim'), `newest ${formatDate(topic.newest)}`].join(' · '), topic: key }; }),
+  ];
+  const picked = ideas.filter((idea) => isTicked(idea.key));
+  const open = shown.filter((key) => !isTicked(key));
+  const left = topics.filter((topic) => !shown.includes(topic.key) && !passed.includes(topic.key)).length;
+
+  const days = useMemo(() => {
+    const own = picked.flatMap((idea) => round.ticked[idea.key].day ?? []);
+    const free = freeDays(ahead.data?.cards ?? [], now, MOST * 2).filter((day) => !own.includes(day));
+    return Object.fromEntries(picked.map((idea) => [idea.key, round.ticked[idea.key].day ?? free.shift()!]));
+  }, [picked.map((idea) => idea.key).join(), round.ticked, ahead.data, now]);
+
+  /** A format and tone no other ticked idea has yet; they stay as they are while others come and go. */
+  const formFor = (idea: Idea, ticked: Record<string, Form>): Form => {
+    const forms = Object.values(ticked);
+    const row = batch.find((item) => !forms.some((form) => form.format === item.format && form.tone === item.tone)) ?? batch[forms.length % Math.max(batch.length, 1)] ?? { format: 'x' as Format, tone: 'sharp' as Tone };
+    return { day: null, format: idea.card?.format ?? row.format, tone: idea.card ? idea.card.tones?.[0] ?? '' : row.tone };
+  };
+  const tick = (idea: Idea) => setRound((current) => {
+    const ticked = { ...current.ticked };
+    if (ticked[idea.key]) delete ticked[idea.key]; else if (picked.length < MOST) ticked[idea.key] = formFor(idea, Object.fromEntries(picked.map((item) => [item.key, ticked[item.key]])));
+    return { ...current, shown, ticked };
+  });
+  const change = (key: string, form: Partial<Form>) => setRound((current) => ({ ...current, ticked: { ...current.ticked, [key]: { ...current.ticked[key], ...form } } }));
+  /** Swaps every topic that is not ticked for the next one down the list. When there is none left, the round starts from the top again. */
+  const suggest = () => setRound((current) => {
+    const gone = left ? [...passed, ...open] : [];
+    const next = topics.filter((topic) => !shown.includes(topic.key) && !gone.includes(topic.key)).map((topic) => topic.key);
+    return { ...current, passed: gone, shown: shown.map((key) => (isTicked(key) ? key : next.shift() ?? key)) };
+  });
+  const add = () => {
+    const title = text.trim();
+    if (title.length < 3) return;
+    const key = `own:${title}`;
+    setRound((current) => ({ ...current, shown, own: current.own.includes(title) ? current.own : [...current.own, title], ticked: picked.length < MOST ? { ...current.ticked, [key]: current.ticked[key] ?? formFor({ key, title, note: '', topic: null }, current.ticked) } : current.ticked }));
+    setText('');
+  };
+  const drop = (idea: Idea) => {
+    setRound((current) => { const ticked = { ...current.ticked }; delete ticked[idea.key]; return { ...current, ticked, own: current.own.filter((title) => `own:${title}` !== idea.key) }; });
+    if (idea.card) remove(idea.card);
+  };
   const note = labelOf(setup.audiences, audience);
+  const write = async () => {
+    const started = await start({
+      rows: picked.map((idea) => ({ ...round.ticked[idea.key], day: days[idea.key], ...(idea.card ? { idea: idea.card.id } : { question: idea.title, topic: idea.topic }) })),
+      audience: audience || null, audience_note: note && note === labelOf(setup.audiences, last.audience) ? last.audience_note : '',
+    });
+    // They are in the plan from here on, each on its day, so the next round starts from new topics.
+    if (started) setRound({ date: now, ...EMPTY });
+  };
+  const ready = picked.length >= GOAL;
   return (
-    <section id="batch" className="prep-box is-strong plan-batch" aria-labelledby="batch-title" data-testid="plan-batch">
-      <div className="prep-headline"><h2 id="batch-title">Morning batch</h2>{days.length ? <span className="prep-mono">Fills {longDay(days[0])}{days.length > 1 ? ` – ${longDay(days.at(-1)!)}` : ''}</span> : null}</div>
-      <p className="prep-note">Five drafts over coffee. Each lands on its day as a draft for you to edit; nothing posts on its own.</p>
+    <section id="ideas" className={`prep-box is-strong plan-ideas${ready ? ' is-ready' : ''}`} aria-labelledby="ideas-title" data-testid="plan-ideas">
+      <div className="prep-headline"><h2 id="ideas-title">Ideas from your sources</h2>{running ? null : <span className="prep-mono plan-count" role="status">{picked.length > GOAL ? `${picked.length} picked` : `${picked.length} of ${GOAL} picked`}</span>}</div>
+      <p className="prep-note">Nothing here is written yet. Tick the ones you like and have others suggested until you have five. Then Prep writes them, one for each day.</p>
       {done ? <p className="prep-note plan-done" role="status">{done}</p> : null}
-      {suggested.error ? <p className="prep-alert" role="alert">The topics could not be loaded. <button type="button" className="prep-textlink" onClick={suggested.refetch}>Try again</button></p> : null}
+      {suggested.error ? <p className="prep-alert" role="alert">The ideas could not be loaded. <button type="button" className="prep-textlink" onClick={suggested.refetch}>Try again</button></p> : null}
       {running ? (
-        <div className="prep-working"><span className="prep-pulse" aria-hidden="true" /><div role="status"><p className="prep-working-stage">{job?.stage || 'Starting'}…</p><p className="prep-mono">{job ? `${job.seconds} s · ` : ''}You can leave this page; each draft shows up on its day.</p></div></div>
+        <div className="prep-working"><span className="prep-pulse" aria-hidden="true" /><div role="status"><p className="prep-working-stage">{job?.stage || 'Starting'}…</p><p className="prep-mono">{job ? `${job.seconds} s · ` : ''}You can leave this page; each post shows up on its day.</p></div></div>
       ) : <>
-        <div className="plan-steps">
-          <Step title="1 · Pick the topics">
-            {topics.length ? topics.map((topic) => <label key={topic.key} className="prep-tick"><input type="checkbox" checked={chosen.includes(topic.key)} onChange={() => tick(topic.key)} /><span>{topic.title}<span className="prep-mono is-line">{topic.note}</span></span></label>) : <p className="prep-note">{suggested.data ? 'Nothing new to suggest. Type a question of your own.' : 'Looking for what is new…'}</p>}
-            {picked && first.length ? <button type="button" className="prep-textlink prep-mono" onClick={() => { setPicked(null); setEdits({}); }}>Suggest five from what's new</button> : null}
-            <div className="prep-ask"><input className="prep-input" aria-label="A question of your own" placeholder="Or a question of your own" maxLength={setup.limits.question} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); add(); } }} /><button type="button" className="prep-button is-plain" disabled={text.trim().length < 3} onClick={add}>Add</button></div>
-          </Step>
-          <Step title="2 · The plan · change any of it">
-            {rows.map(({ topic, day, format, tone }) => (
-              <div key={topic.key} className="plan-row" data-testid="plan-row">
-                <DaySelect day={day} pick={(value) => { if (value) edit(topic.key, { day: value }); }} empty="Pick a day" short label={`Day for ${topic.title}`} />
-                <select className="prep-select" aria-label={`Format for ${topic.title}`} value={format} onChange={(event) => edit(topic.key, { format: event.target.value as Format })}>{POSTS.map((id) => <option key={id} value={id}>{SHORT_FORMAT[id]}</option>)}</select>
-                <select className="prep-select" aria-label={`Tone for ${topic.title}`} value={tone} onChange={(event) => edit(topic.key, { tone: event.target.value as Tone })}>{setup.tones.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
-                <p>{topic.title}</p>
-              </div>
-            ))}
-            {rows.length ? <>
-              <label className="plan-for prep-mono">For <select className="prep-select" value={audience} onChange={(event) => setAudience(event.target.value)}><option value="">anyone who follows crypto</option>{setup.audiences.map((item) => <option key={item.id} value={item.id}>{lowerFirst(item.label)}</option>)}</select></label>
-              <p className="prep-mono">Four hook versions each, one of them drafted, with another opener and tone each day.</p>
-            </> : <p className="prep-note">Tick a topic to plan it.</p>}
-          </Step>
+        <ul className="plan-picks">
+          {ideas.map((idea) => {
+            const form = round.ticked[idea.key];
+            const formats = idea.card && !POSTS.includes(idea.card.format) ? [idea.card.format, ...POSTS] : POSTS;
+            // An idea kept with two tones, or none, is written like that unless another one is picked here.
+            const own = idea.card?.tones ?? [];
+            const toneName = (id: Tone) => (own.length > 1 && id === own[0] ? own.map((tone) => labelOf(setup.tones, tone)).join(' + ') : labelOf(setup.tones, id));
+            return (
+              <li key={idea.key} className={form ? 'is-picked' : ''} data-testid="plan-idea">
+                <label className="prep-tick"><input type="checkbox" checked={Boolean(form)} disabled={!form && picked.length >= MOST} onChange={() => tick(idea)} /><span>{idea.title}<span className="prep-mono is-line">{idea.note}</span></span></label>
+                {idea.card || idea.own ? <button type="button" className="plan-drop" aria-label={`Delete ${idea.title.slice(0, 40)}`} title="Delete this idea" onClick={() => drop(idea)}>×</button> : null}
+                {idea.card?.problem ? <p className="prep-mono is-over">{idea.card.problem}</p> : null}
+                {form ? (
+                  <div className="plan-form" data-testid="plan-form">
+                    <DaySelect day={days[idea.key]} pick={(day) => { if (day) change(idea.key, { day }); }} empty="Pick a day" short label={`Day for ${idea.title}`} />
+                    <select className="prep-select" aria-label={`Format for ${idea.title}`} value={form.format} onChange={(event) => change(idea.key, { format: event.target.value as Format })}>{formats.map((id) => <option key={id} value={id}>{SHORT_FORMAT[id]}</option>)}</select>
+                    <select className="prep-select" aria-label={`Tone for ${idea.title}`} value={form.tone} onChange={(event) => change(idea.key, { tone: event.target.value as Tone | '' })}>{idea.card && !own.length ? <option value="">No tone</option> : null}{setup.tones.map((item) => <option key={item.id} value={item.id}>{toneName(item.id)}</option>)}</select>
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+        {!ideas.length ? <p className="prep-note">{suggested.data ? 'Nothing new to suggest. Type a question of your own.' : 'Looking for what is new…'}</p> : null}
+        <div className="prep-actions">
+          {open.length ? <button type="button" className="prep-button is-plain" onClick={suggest}>{left ? `Suggest ${open.length} other${open.length === 1 ? '' : 's'}` : 'Start again from the top'}</button> : null}
+          {open.length && topics.length ? <span className="prep-mono">{left ? 'The ones you tick stay. The rest won\'t come back today.' : 'You have seen them all.'}</span> : null}
         </div>
+        <div className="prep-ask"><input className="prep-input" aria-label="A question of your own" placeholder="Or add a question of your own" maxLength={setup.limits.question} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); add(); } }} /><button type="button" className="prep-button is-plain" disabled={text.trim().length < 3} onClick={add}>Add</button></div>
         <div className="prep-actions plan-start">
-          <button type="button" className="prep-button" disabled={!rows.length || busy} onClick={() => start({ rows: rows.map(({ topic, day, format, tone }) => ({ day, format, tone, question: topic.title, topic: topic.own ? null : topic.key })), audience: audience || null, audience_note: note && note === labelOf(setup.audiences, kept.audience) ? kept.audience_note : '' })}>3 · Write {plural(rows.length, 'draft')}</button>
-          <span className="prep-mono">Takes a few minutes · runs in the background on {setup.models.write}</span>
+          <button type="button" className="prep-button" disabled={!picked.length || busy} onClick={() => void write()}>{picked.length > 1 ? `Write these ${picked.length}` : picked.length ? 'Write this one' : 'Write them'}</button>
+          <label className="plan-for prep-mono">for <select className="prep-select" value={audience} onChange={(event) => setAudience(event.target.value)}><option value="">anyone who follows crypto</option>{setup.audiences.map((item) => <option key={item.id} value={item.id}>{lowerFirst(item.label)}</option>)}</select></label>
+          <span className="prep-mono">Takes a few minutes, in the background.</span>
         </div>
       </>}
     </section>
   );
 }
-const Step = ({ title, children }: { title: string; children: ReactNode }) => <div className="prep-stack"><h3 className="prep-label">{title}</h3>{children}</div>;

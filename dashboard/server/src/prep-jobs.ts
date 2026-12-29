@@ -12,7 +12,7 @@ import { problemOf } from './prep-piece.js';
 import { draftIdea, writeBatch } from './prep-plan.js';
 import { findConnections, findOutside } from './prep-research.js';
 import { PrepError, prepSettings } from './prep-settings.js';
-import { changePiece, convertDraft, draftHook, writePiece } from './prep-write.js';
+import { anotherPost, changePiece, convertDraft, writePiece } from './prep-write.js';
 
 type Stage = (text: string) => void;
 const text = (value: unknown, limit: number) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, limit);
@@ -29,7 +29,7 @@ const KINDS = {
   },
   write: async (actor: string, body: any, stage: Stage) => saved(await (body?.settings?.format === 'blog' ? writeOutline : writePiece)(actor, body, stage)),
   change: async (actor: string, body: any, stage: Stage) => saved(await changePiece(actor, body, stage)),
-  hook: async (actor: string, body: any, stage: Stage) => saved(await draftHook(actor, body, stage)),
+  another: async (actor: string, body: any, stage: Stage) => saved(await anotherPost(actor, body, stage)),
   convert: async (actor: string, body: any, stage: Stage) => saved(await convertDraft(actor, body, stage)),
   outline: async (actor: string, body: any, stage: Stage) => saved(await changeOutline(actor, body, stage)),
   sections: async (actor: string, body: any, stage: Stage) => saved(await writeSections(actor, body, stage)),

@@ -40,6 +40,8 @@ The Crypto dashboard now follows Mark's accepted evidence-first Lovable informat
 
 **Prep part 2, 28 December 2026 (approved by Mark).** Blog posts from an outline, a week plan and a morning batch of five drafts, from the design Mark approved on 16 December. They use the same two jobs on OpenAI direct. The site plans; it never posts anything. No schema change; new stored values `prep.plan.<id>` in `generation_meta`, one row for each entry of the plan. Details: dashboard README, "Prep".
 
+**Prep answers first, 29 December 2026 (asked for by Mark).** A post starts with the answer to the question, and other first lines and harder questions are proposed with the result instead of picked before. The ideas on Drafts and planning took the place of the morning batch. Same two jobs, no new outside connection, no schema change and no new kind of stored value. Details: dashboard README, "Prep".
+
 ## Documents
 
 - [Build log](./BUILD-LOG.md) — chronological record of every change made so far.

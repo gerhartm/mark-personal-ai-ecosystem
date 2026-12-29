@@ -53,12 +53,13 @@ export function plainAnswer(answer: StopAnswer) {
 function standing(trail: Trail, stop: Stop) {
   const path = pathTo(trail, stop.id).slice(-EXPLORE.path);
   const last = stop.from ? loadAnswer(trail.id, stop.from) : null;
-  const before = [
-    ...(path.length ? [`PATH\n${path.map((item, index) => `${index + 1} ${item.question}${item.take ? `\n  ${item.take}` : ''}`).join('\n')}`] : []),
-    ...(last ? [`LAST ANSWER\n${plainAnswer(last)}`] : []),
-    ...(stop.passage ? [`PASSAGE (Mark marked these words and asks about them)\n${stop.passage}`] : []),
-  ];
-  return { path, last, before };
+  const way = path.length ? [`PATH\n${path.map((item, index) => `${index + 1} ${item.question}${item.take ? `\n  ${item.take}` : ''}`).join('\n')}`] : [];
+  const passage = stop.passage ? [`PASSAGE (Mark marked these words and asks about them)\n${stop.passage}`] : [];
+  return {
+    path, last, before: [...way, ...(last ? [`LAST ANSWER\n${plainAnswer(last)}`] : []), ...passage],
+    // A question the site wrote is whole; one he typed may need to be read with what came before it. The rest of an answer stays here.
+    forWeb: stop.by === 'mark' ? [...way, ...passage] : [],
+  };
 }
 
 /** The claims behind words he marked: those a line of the answer rests on, and a claim that says just that. */
@@ -103,7 +104,7 @@ const lookRules = (first: boolean) => [
 
 type Look = { question: string; name: string | null; topics: ReturnType<typeof topicChoices>; words: string[] };
 /** Picks the topics to look in, and writes the question so that it stands on its own. The titles come first in the request: they are the same every time, which makes them cheap to send again. */
-async function lookWhere(trail: Trail, stop: Stop, before: string[]): Promise<Look> {
+async function lookWhere(trail: Trail, stop: Stop, before: string[], claims: ClaimRow[]): Promise<Look> {
   const asked = stop.asked ?? stop.question;
   const topics = topicChoices();
   const own = trail.start?.kind === 'topic' && !stop.from ? topics.find((topic) => topic.key === trail.start!.id) : undefined;
@@ -111,13 +112,14 @@ async function lookWhere(trail: Trail, stop: Stop, before: string[]): Promise<Lo
     `TOPICS\n${topics.map((topic, index) => `${index + 1} ${topic.title}`).join('\n') || 'none'}`, ...before, `QUESTION\n${asked}`,
   ].join('\n\n'), { task: RESEARCH_TASK, instructions: lookRules(!stop.from), maxTokens: 6_000, timeoutMs: 240_000 }));
   const numbers = list(answer?.topics).map(Number).filter((number) => Number.isInteger(number) && number >= 1 && number <= topics.length);
-  // What it may add to his words comes from where he stands or from a title, never from what a model happens to know.
+  // What it may add to his words comes from where he stands or from his research, never from what a model happens to know.
   const known = [asked, ...before, ...topics.map((topic) => topic.title)].join('\n');
-  const sound = (text: string) => !ungroundedNames(text, known).length && !missingFigures(text, known).length;
+  const sound = (text: string) => ungroundedNames(text, known).every((name) => claimsWith(name, claims).length > 0) && !missingFigures(text, known).length;
   const question = oneLine(answer?.question, 260);
   const name = oneLine(answer?.trail, 48).replace(/[.?!]+$/, '');
   return {
-    question: stop.by === 'mark' && question.length > 8 && question.split(' ').length <= 40 && sound(question) ? question : asked,
+    // Once it has an answer a question keeps its wording, and so does one the site wrote.
+    question: stop.answered_at || stop.by === 'site' ? stop.question : question.length > 8 && question.split(' ').length <= 40 && sound(question) ? question : asked,
     name: !stop.from && name.length > 2 && sound(name) ? name : null,
     topics: unique([...(own ? [own] : []), ...numbers.map((number) => topics[number - 1])]).slice(0, EXPLORE.topics),
     words: list(answer?.words).map((word) => oneLine(word, 60)).filter((word) => word.length > 1).slice(0, EXPLORE.words),
@@ -374,15 +376,15 @@ export async function answerStop(_actor: string, body: any, stage: Stage = () =>
   const trail = loadTrail(body?.trail);
   const stop = stopIn(trail, body?.stop);
   const asked = stop.asked ?? stop.question;
-  const { path, last, before } = standing(trail, stop);
+  const { path, last, before, forWeb } = standing(trail, stop);
   const earlier = loadAnswer(trail.id, stop.id);
   const claims = loadClaims();
   const route = body?.stronger === true ? STRONGER : undefined;
 
   stage(body?.web ? 'Reading the titles of your topics, and searching the web' : 'Reading the titles of your topics');
-  const looking = lookWhere(trail, stop, before);
+  const looking = lookWhere(trail, stop, before, claims);
   // A search that fails costs him the outside facts, not the answer.
-  const outside = !body?.web ? null : findOutside([...before, asked].join('\n\n'), earlier?.search ?? '', EXPLORE.web).catch((error) => { if (error?.code === 'no_web') throw error; return null; });
+  const outside = !body?.web ? null : findOutside([...forWeb, asked].join('\n\n'), earlier?.search ?? asked, EXPLORE.web).catch((error) => { if (error?.code === 'no_web') throw error; return null; });
   const [look, web] = await Promise.all([looking, outside]);
   const { question } = look;
   if (question !== stop.question) changeStop(trail.id, stop.id, { question, ...(flat(question) === flat(asked) ? { asked: undefined } : { asked }) });
@@ -419,7 +421,7 @@ export async function answerStop(_actor: string, body: any, stage: Stage = () =>
 
   const { text, numbers } = claimsText(items.flatMap((item) => (item.kind === 'claim' ? [{ id: item.id, claim: { source_id: item.claim.source_id, source: item.claim.source, said_on: item.claim.said, about_on: item.about, text: item.claim.text } }] : [])));
   const support = factsOf([question, asked, ...before].join('\n'), { items, counterpoints: [] });
-  stage(`Reading ${read.length} claim${read.length === 1 ? '' : 's'} from ${numbers.size} source${numbers.size === 1 ? '' : 's'}`);
+  stage(read.length ? `Reading ${read.length} claim${read.length === 1 ? '' : 's'} from ${numbers.size} source${numbers.size === 1 ? '' : 's'}` : 'Reading what the web has on it');
   const request = [
     ...(read.length ? [text] : []),
     ...(facts.length ? [`OUTSIDE FACTS\n${facts.map((fact, index) => `w${index + 1} ${fact.date ?? 'day unknown'} (${fact.title}): ${fact.fact}`).join('\n')}`] : []),

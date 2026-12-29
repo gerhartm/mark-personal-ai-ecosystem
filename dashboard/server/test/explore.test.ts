@@ -279,6 +279,15 @@ describe('a first question', () => {
     expect(view.name).toBe('who is behind the harbor act, do they …');
   });
 
+  it('may put a name right that the research has, and leaves the wording alone once there is an answer', async () => {
+    answers.look = [{ question: 'Who is Ada Renner, and what does she want from the Harbor Act?', topics: [1], words: [] }];
+    const { trail, stop } = await started({ question: 'who is ada rener and what does she want' });
+    expect((await stopsOf(trail))[0]).toMatchObject({ question: 'Who is Ada Renner, and what does she want from the Harbor Act?', asked: 'who is ada rener and what does she want' });
+    answers.look = [{ question: 'What does Ada Renner want?', topics: [1], words: [] }];
+    await next(trail, { stop, again: true });
+    expect((await stopsOf(trail))[0].question).toBe('Who is Ada Renner, and what does she want from the Harbor Act?');
+  });
+
   it('says plainly when nothing in the research is anywhere near, without paying for an answer', async () => {
     answers.look = [{ question: 'Which penguins eat krill?', topics: [], words: ['penguin colonies'], trail: 'Penguins' }];
     const { trail, stop, job } = await started({ question: 'Which penguins eat krill?' });
@@ -553,7 +562,7 @@ describe('the web', () => {
     await next(trail, { stop, web: true });
     const web = sent('web')[0];
     expect(part(web, 'MISSING')).toBe('who replaces Ines Calder Senate Harbor Act');
-    expect(web.input).toContain(WHO);
+    expect(web.input).toContain(`QUESTION\n${WHO}`);
     expect(web.instructions).toContain('facts: up to 12, the most useful first.');
     expect(part(sent('answer')[0], 'OUTSIDE FACTS')).toBe(`w1 2026-12-14 (${NEWS.title}): ${NEWS.fact}`);
     const answer = await answerOf(trail, stop);
@@ -567,6 +576,23 @@ describe('the web', () => {
     await next(trail, { from: stop, question: 'what does she want' });
     expect(sent('web')).toHaveLength(0);
     expect(part(sent('answer')[0], 'OUTSIDE FACTS')).toContain(NEWS.fact);
+  });
+
+  it('gets the way to a question he typed, and never the answers from his research', async () => {
+    const { trail, stop } = await started();
+    answers.look = [{ question: 'What does Ines Calder plan next?', topics: [], words: [] }];
+    answers.answer = [POINTS()];
+    answers.web = [{ facts: [] }];
+    requests.length = 0;
+    await next(trail, { from: stop, question: 'what does she plan next', web: true });
+    expect(sent('web')[0].input).toContain(`PATH\n1 ${ASKED}\n  ${PEOPLE().take}\n\nwhat does she plan next`);
+    expect(part(sent('web')[0], 'MISSING')).toBe('what does she plan next');
+    expect(sent('web')[0].input).not.toContain('$900 billion');
+    // A question the site wrote is whole, so it goes alone.
+    requests.length = 0;
+    await next(trail, { stop: 's3', web: true });
+    expect(sent('web')[0].input).not.toContain('PATH');
+    expect(sent('web')[0].input).toContain('QUESTION\nWho keeps the interest on a payment coin today?');
   });
 
   it('can be searched with a first question; when that fails, the answer from his sources still comes', async () => {

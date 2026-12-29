@@ -3,11 +3,11 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ViewHead } from '../components/Desk';
 import { api, useQuery } from '../lib/api';
 import { formatDate, plural } from '../lib/desk';
-import { claimSource, labelOf, type Coverage, type Job, type Outside, type Preset, type Research, type Settings, type Setup, type Tone } from '../lib/prep';
+import { claimSource, labelOf, planChanged, type Coverage, type Job, type Outside, type Preset, type Research, type Settings, type Setup, type Tone } from '../lib/prep';
 import { startJob, useJob, type Kept } from './Prep';
 
 const FORMAT_WRITES: Record<Settings['format'], string> = {
-  x: 'Write the hooks and 2 test drafts', thread: 'Write the hooks and 2 test threads', linkedin: 'Write the hooks and 2 test drafts', points: 'Write the talking points',
+  x: 'Write the hooks and 2 test drafts', thread: 'Write the hooks and 2 test threads', linkedin: 'Write the hooks and 2 test drafts', points: 'Write the talking points', blog: 'Write the titles and the outline',
 };
 /** The shortest question worth looking through the research for by itself. */
 const ENOUGH = 8;
@@ -115,13 +115,21 @@ export function PrepSetup({ setup, refreshSetup, kept, setKept, failure, start }
   });
   const pickOpener = (id: string) => set({ openers: settings.openers.includes(id) ? settings.openers.filter((opener) => opener !== id) : [...settings.openers, id].slice(-setup.limits.openers) });
   const format = setup.formats.find((item) => item.id === settings.format)!;
-  const posts = settings.format !== 'points';
+  const posts = settings.format !== 'points' && settings.format !== 'blog';
+  const blog = settings.format === 'blog';
   const others = (setup.topics ?? []).filter((topic) => topic.title !== question);
   const busy = waiting || sending;
 
+  const harder = (
+    <label className="prep-stack"><span className="prep-strong">Make the question harder</span>
+      <span className="prep-mono">The toughest version of the situation, like pre-med for studying. Prep suggests one{kept.suggested && kept.suggested === settings.harder ? '; this is its suggestion' : ''}.</span>
+      <input className="prep-input" maxLength={setup.limits.harder} value={settings.harder} onChange={(event) => set({ harder: event.target.value })} placeholder={looking ? 'Looking for one…' : 'e.g. on a Sunday, with no pre-funding'} />
+    </label>
+  );
+
   return (
     <section className="prep" data-testid="prep-setup">
-      <ViewHead title="Prep" actions={<Link className="prep-link prep-mono" to="/saved">Saved work</Link>}>Write a post or plan what to say in a meeting, from your research.</ViewHead>
+      <ViewHead title="Prep" actions={<span className="prep-actions"><Link className="prep-link prep-mono" to="/saved">Saved work</Link><Link className="prep-button is-plain" to="/prep/plan#batch">Morning batch: 5 drafts for the week</Link></span>}>Write a post, plan what to say in a meeting, or outline a blog post, from your research.</ViewHead>
       <div className="prep-columns">
         <form className="prep-form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
           <Presets setup={setup} refresh={refreshSetup} apply={(preset) => set(preset.settings)} />
@@ -141,7 +149,7 @@ export function PrepSetup({ setup, refreshSetup, kept, setKept, failure, start }
           <Field label="Who is it for?">
             <Choices list={setup.audiences} on={(id) => id === settings.audience} pick={(id) => set({ audience: id === settings.audience ? null : id })} />
             <input className="prep-input" aria-label="A specific audience" maxLength={setup.limits.note} value={settings.audience_note} onChange={(event) => set({ audience_note: event.target.value })}
-              placeholder={posts ? 'Anyone in particular? e.g. partnership teams who know rails, not perps' : 'Who are you meeting? e.g. coffee with a partnerships lead at a payments company'} />
+              placeholder={posts || blog ? 'Anyone in particular? e.g. partnership teams who know rails, not perps' : 'Who are you meeting? e.g. coffee with a partnerships lead at a payments company'} />
           </Field>
 
           <Field label="Tone · pick up to two · Spicy and Neutral, or Serious and Playful, don't mix">
@@ -157,10 +165,7 @@ export function PrepSetup({ setup, refreshSetup, kept, setKept, failure, start }
             <Field label="Hook">
               <p className="prep-note">Prep writes four versions of the hook, each sharper than the last, then drafts the strongest two for you to test.</p>
               <ol className="prep-hooks">{setup.hooks.map((hook, index) => <li key={hook.id} className={index > 1 ? 'is-drafted' : ''}>{index + 1} · {hook.label}</li>)}</ol>
-              <label className="prep-stack"><span className="prep-strong">Make the question harder</span>
-                <span className="prep-mono">The toughest version of the situation, like pre-med for studying. Prep suggests one{kept.suggested && kept.suggested === settings.harder ? '; this is its suggestion' : ''}.</span>
-                <input className="prep-input" maxLength={setup.limits.harder} value={settings.harder} onChange={(event) => set({ harder: event.target.value })} placeholder={looking ? 'Looking for one…' : 'e.g. on a Sunday, with no pre-funding'} />
-              </label>
+              {harder}
             </Field>
 
             <Field label="Openers to test · pick two">
@@ -173,11 +178,22 @@ export function PrepSetup({ setup, refreshSetup, kept, setKept, failure, start }
             </Field>
           </> : null}
 
+          {blog ? <>
+            <Field label="Length">
+              <Choices list={setup.lengths} on={(id) => id === (settings.length ?? 'medium')} pick={(id) => set({ length: id })} />
+            </Field>
+            <Field label="Title and outline">
+              <p className="prep-note">Prep writes three titles: a contrast, the problem with its answer, and one that opens with a number. The outline says what each section is about and what it is built on. You change it as you like, then have the sections written from it.</p>
+              {harder}
+            </Field>
+          </> : null}
+
           <Field label="Your voice"><p className="prep-note">{setup.voice} <Link className="prep-link" to="/control-center?page=prep">Edit</Link></p></Field>
 
           {failure ? <p className="prep-alert" role="alert">{failure}</p> : null}
           <div className="prep-actions">
             <button type="submit" className="prep-button" disabled={question.length < 3 || busy}>{waiting ? 'Finding the claims first…' : sending ? 'Starting…' : FORMAT_WRITES[settings.format]}</button>
+            <KeepIdea kept={kept} found={found} />
             <SavePreset settings={settings} saved={refreshSetup} />
             <span className="prep-mono">Runs on <Link className="prep-link" to="/control-center">{setup.models.write}</Link> · {format.takes}</span>
           </div>
@@ -225,6 +241,24 @@ function Presets({ setup, refresh, apply }: { setup: Setup; refresh: () => void;
       {error ? <p className="prep-alert" role="alert">{error}</p> : null}
     </div>
   );
+}
+
+/** Keeps the question with everything chosen and found for it, to write another day. */
+function KeepIdea({ kept, found }: { kept: Kept; found: Research | null }) {
+  const [state, setState] = useState<{ question: string; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const question = kept.settings.question.trim();
+  const keep = async () => {
+    setBusy(true);
+    try {
+      await api('/prep/plan/ideas', { method: 'POST', body: JSON.stringify({ settings: kept.settings, connections: found?.connections ?? [], coverage: found?.coverage ?? null, outside: kept.outside }) });
+      planChanged();
+      setState({ question, text: '' });
+    } catch (error) { setState({ question, text: error instanceof Error ? error.message : 'It could not be kept.' }); }
+    setBusy(false);
+  };
+  if (state && state.question === question && !state.text) return <span className="prep-mono" role="status">Kept under Ideas in <Link className="prep-link" to="/prep/plan">Drafts and planning</Link>.</span>;
+  return <><button type="button" className="prep-button is-plain" disabled={question.length < 3 || busy} onClick={() => void keep()}>Keep it for later</button>{state?.text ? <span className="prep-problem" role="alert">{state.text}</span> : null}</>;
 }
 
 function SavePreset({ settings, saved }: { settings: Settings; saved: () => void }) {

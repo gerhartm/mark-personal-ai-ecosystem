@@ -6,7 +6,7 @@ import { formatDate, plural } from '../lib/desk';
 import './workspace-utilities.css';
 
 /** What a saved Prep piece is called; one without a format is a brief from before December 2026. */
-const PREP_NAMES: Record<string, string> = { x: 'X post', thread: 'X thread', linkedin: 'LinkedIn post', points: 'talking points' };
+const PREP_NAMES: Record<string, string> = { x: 'X post', thread: 'X thread', linkedin: 'LinkedIn post', points: 'talking points', blog: 'blog post' };
 
 export function useWorkflowRestore(restore: (result: any, input: any) => void) {
   const [params, setParams] = useSearchParams();

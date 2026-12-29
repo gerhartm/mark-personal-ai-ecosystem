@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { asNotes, citedIn, labelOf, lowerFirst, type Marked } from '../lib/prep';
+import { DayControl, usePlaces } from './PrepDay';
 import { Card, ChangeBox, CopyButton, FactCheck, MarkedText, PieceHead, Sources, toneChanges, type PieceProps } from './PrepParts';
 
 const COUNT = ['No points', 'One point', 'Two points', 'Three points', 'Four points', 'Five points'];
@@ -12,6 +13,7 @@ export function PrepPoints(props: PieceProps) {
   const [practice, setPractice] = useState(false);
   const [shown, setShown] = useState<string[]>([]);
   const running = Boolean(job && job.status === 'running');
+  const places = usePlaces(piece.id);
   const text = (marked: Marked) => <MarkedText marked={marked} cited={cited} marks={false} />;
   /** An answer is hidden while practising, until it is asked for. */
   const answer = (key: string, name: string, children: ReactNode) => (practice && !shown.includes(key)
@@ -54,6 +56,7 @@ export function PrepPoints(props: PieceProps) {
             <button type="button" className="prep-button" aria-pressed={practice} onClick={() => { setPractice(!practice); setShown([]); }}>{practice ? 'Show everything' : 'Practice: hide the answers'}</button>
             <button type="button" className="prep-button is-plain" onClick={() => { setPractice(false); window.setTimeout(() => window.print(), 60); }}>Print as a card</button>
             <CopyButton plain text={asNotes(points)} label="Copy as notes" />
+            <DayControl piece={piece.id} format="points" places={places} />
           </div>
           <ChangeBox quick={quick} placeholder="e.g. they run compliance, so lead with the bank's checks" job={job} failure={failure} act={act} />
         </div>

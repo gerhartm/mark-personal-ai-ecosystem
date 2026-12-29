@@ -23,8 +23,24 @@ export const PREP_FORMATS = [
   { id: 'thread', label: 'X thread', note: 'Four hook versions, then two test threads of 5 to 7 posts. The first post opens with the hard question or the flipped view; then the mechanism, the evidence, the turn and the ask.', takes: 'about half a minute' },
   { id: 'linkedin', label: 'LinkedIn post', note: 'Four hook versions, then two test drafts of up to 1,300 characters. The first line is the hard question or the flipped view; short paragraphs; one question to close.', takes: 'about half a minute' },
   { id: 'points', label: 'Talking points', note: 'An opener, 3 to 5 points with evidence, answers to pushback, questions to ask, and a close.', takes: 'under a minute' },
+  { id: 'blog', label: 'Blog post', note: 'Three titles and an outline first. Then the sections, one at a time or all at once, each built on its own evidence.', takes: 'about half a minute' },
 ] as const;
 export type PrepFormat = (typeof PREP_FORMATS)[number]['id'];
+
+/** How long a blog post gets, and in how many sections. */
+export const PREP_LENGTHS = [
+  { id: 'short', label: 'About 600 words', words: 600, sections: [3, 4] },
+  { id: 'medium', label: 'About 1,200 words', words: 1_200, sections: [5, 6] },
+  { id: 'long', label: 'About 1,800 words', words: 1_800, sections: [6, 8] },
+] as const;
+export type PrepLength = (typeof PREP_LENGTHS)[number]['id'];
+/** The titles a blog post comes with, each from another side. */
+export const BLOG_TITLES = [
+  { id: 'flip', label: 'A contrast' },
+  { id: 'hard', label: 'The problem, then the answer' },
+  { id: 'number', label: 'Number first' },
+] as const;
+export type BlogTitle = (typeof BLOG_TITLES)[number]['id'];
 
 export const PREP_AUDIENCES = [
   { id: 'payments', label: 'Payments and fintech operators' },
@@ -85,7 +101,7 @@ export const PREP_LIMITS = { question: 500, note: 200, harder: 160, tones: 2, op
  * The instructions behind them
  * ------------------------------------------------------------------ */
 
-/** The hook versions and test drafts were written again on 27 December 2026, after the first real posts came out too dense: compared on the live site, these gave the better ones. */
+/** The hook versions and test drafts were written again on 27 December 2026, after the first real posts came out too dense: compared on the live site, these gave the better ones. Blog posts came on 28 December 2026. */
 export const DEFAULT_PREP_INSTRUCTION = [
   'Voice: Sophisticated but conversational; well read, never stiff or MBA-speak.',
   "Facts: Only from the claims. What comes from outside Mark's research is marked as outside. Never stretch a claim, and never make up a quote.",
@@ -105,6 +121,8 @@ export const DEFAULT_PREP_INSTRUCTION = [
     'Nobody tells you this: / most people think airlines sell seats. They sell points. // Banks paid Meridian $5.6 billion for miles last year, more than it earned from flying. The planes are the marketing. // What is your company really selling?',
   ].join('\n'),
   'Talking points: Made to be said out loud to one person. Open with the news and what is interesting about it for them, in about 15 seconds. Each point is one sentence to say, then what backs it up, then why it matters to them. Take the pushback they are most likely to raise, and answer it by first granting what is true.',
+  'Blog post: One story for one reader. Open on a moment, a figure or a choice the reader can see, never on a definition or a look back. Each section answers the question the one before it left open: what happened, why it matters, how it works, who already does something about it, what could go wrong, what to watch. Leave out what this story does not need.',
+  'Blog post: A heading says something ("Why bank hours break a 24/7 market"), never just "Introduction" or "Conclusion". A paragraph has two to four sentences and makes one point. Explain a term in half a sentence where it first comes up. The last section says what to watch or decide next and never sums up what was said.',
 ].join('\n\n');
 
 export const DEFAULT_PREP_TONES = [
@@ -174,6 +192,8 @@ export type PrepSettings = {
   goal: PrepGoal;
   harder: string;
   openers: PrepOpener[];
+  /** Only a blog post has one. */
+  length?: PrepLength;
 };
 
 const text = (value: unknown, limit: number) => String(value ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim().slice(0, limit);
@@ -196,7 +216,8 @@ function choices(value: any): Omit<PrepSettings, 'question' | 'topic' | 'harder'
   if (openers.length > PREP_LIMITS.openers) throw new PrepError('too_many_openers', 'Pick up to two openers.');
   return {
     format: format.id, audience: known(PREP_AUDIENCES, value?.audience)?.id ?? null, audience_note: text(value?.audience_note, PREP_LIMITS.note),
-    tones, goal: goal.id, openers: format.id === 'points' ? [] : openers,
+    tones, goal: goal.id, openers: format.id === 'points' || format.id === 'blog' ? [] : openers,
+    ...(format.id === 'blog' ? { length: known(PREP_LENGTHS, value?.length)?.id ?? 'medium' } : {}),
   };
 }
 

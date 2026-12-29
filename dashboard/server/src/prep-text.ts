@@ -28,7 +28,7 @@ const dashes = (text: string) => text.replace(/([ \t]*)[—–]([ \t]*)/g, (matc
 });
 /** Whitespace, Markdown and dashes as they should be in a post; line breaks stay. */
 const tidy = (raw: unknown) => dashes(String(raw ?? '')
-  .replace(/\r\n?/g, '\n').replace(/\*\*|__|`/g, '').replace(/^[ \t]*#{1,6}[ \t]+/gm, ''))
+  .replace(/\r\n?/g, '\n').replace(/\*\*|__|`/g, '').replace(/(^|[\s("“])\*(\S(?:[^*\n]*[^\s*])?)\*(?=$|[\s.,;:!?)"”[])/gm, '$1$2').replace(/^[ \t]*#{1,6}[ \t]+/gm, ''))
   .replace(/[ \t\u00a0]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n')
   .trim();
 

@@ -155,8 +155,8 @@ to that source.
 
 ### Prep
 
-1. Pick what you are making: an X post, an X thread, a LinkedIn post, or talking
-   points for a meeting.
+1. Pick what you are making: an X post, an X thread, a LinkedIn post, talking
+   points for a meeting, or a blog post.
 2. Write your question, or start from a topic. When you leave the field, the site
    looks through your research for the claims that fit and says what is missing.
    That costs about 5 cents a question.
@@ -164,9 +164,12 @@ to that source.
    10 cents). What it finds is marked "web" everywhere, because it is not in your
    research.
 4. Pick who it is for, one or two tones and a goal. For a post, also pick two
-   openers and check the harder version of your question.
-5. Press Write. It takes about half a minute and about 10 cents. You can leave the
-   page: the result is kept in Saved work.
+   openers and check the harder version of your question. For a blog post, pick how
+   long it should be.
+5. Press Write. It takes about half a minute and about 10 cents, and up to twice
+   that when something had to be put right. You can leave the page: the result is
+   kept in Saved work. No time now? "Keep it for later" puts the question with all
+   your choices under Ideas in Drafts and planning.
 
 What you get:
 
@@ -176,12 +179,33 @@ What you get:
 - **Talking points** come with what backs each one up, answers to pushback,
   questions to ask and a close. "Practice" hides the answers; "Print as a card"
   and "Copy as notes" are for the meeting itself.
+- **A blog post** starts with three titles, what the post argues, and an outline.
+  Change those first: pick a title or write your own, drag a section by its number,
+  rename it, add one or drop one. Then press "Write section 1", or have all of them
+  written at once. Each section can be rewritten ("Shorter", or in your words) or
+  edited by itself. "Before you publish" lists what to look at. When it is done, copy
+  it as Markdown or for a LinkedIn article; the sources come along as links.
 - Numbers in the text lead to the claim they come from. A second AI compares each
   sentence with its source. An orange box above a draft lists what does not match
   or could not be found. Check that before you post, and read the draft against
-  its sources anyway: the second AI can miss something.
+  its sources anyway: the second AI can miss something. "Put right before you saw
+  it" lists what the first version had wrong.
 - "Ask for a change" rewrites it in your words. "Edit" lets you change the text
   yourself; the site then checks the figures and names again.
+
+**Drafts and planning**, under Prep in the menu, is your week. Give a draft, a
+meeting or a blog post a day with "Put it on a day", here or on its own page, and
+move it by dragging or with "Move". Set it to Ready, and to Posted once you have
+posted it: the site never posts anything itself. Drafts without a day wait below the
+week; "Not now" hides one there, and it stays in Saved work. The number in the menu
+is what is still to go out.
+
+The **morning batch**, on the same page, writes five drafts over coffee. It
+suggests topics from your research and gives each draft its own day, format and
+tone. Change what you like, or add a question of your own, and press "Write 5
+drafts". It takes a few minutes and about 15 to 25 cents a draft, because each one
+also looks for its claims first. You can leave the page; each draft shows up on its
+day. One that fails stays there as an idea with the reason and a "Try again".
 
 Your voice and the rules are in Control center under Prep. What each tone and goal
 asks for is under "Prep tones and goals". The models are in Control center, AI

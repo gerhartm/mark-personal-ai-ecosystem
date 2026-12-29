@@ -38,6 +38,8 @@ The Crypto dashboard now follows Mark's accepted evidence-first Lovable informat
 
 **Prep on OpenAI, 26 December 2026 (approved by Mark).** The new Prep page writes posts and talking points from the claims that fit a question, on OpenAI direct (`crypto_prep`, `gpt-6.2-astra`), after finding those claims and, when Mark asks, facts on the web (`crypto_prep_research`, `gpt-6.2-sol`). It replaces the brief Hermes wrote. The server still connects only to OpenAI. No schema change; new stored value `prep.presets` in `app_settings`. Details: dashboard README, "Prep".
 
+**Prep part 2, 28 December 2026 (approved by Mark).** Blog posts from an outline, a week plan and a morning batch of five drafts, from the design Mark approved on 16 December. They use the same two jobs on OpenAI direct. The site plans; it never posts anything. No schema change; new stored values `prep.plan.<id>` in `generation_meta`, one row for each entry of the plan. Details: dashboard README, "Prep".
+
 ## Documents
 
 - [Build log](./BUILD-LOG.md) — chronological record of every change made so far.

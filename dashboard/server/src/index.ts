@@ -85,11 +85,13 @@ import { pageModels, TopicAnalysisError, useKeptAnalysis } from './topic-analysi
 import { ReleaseDateError, setReleaseDate, setReleaseDates } from './release-dates.js';
 import { AiConfigurationError, aiConnection, effectiveRoute, OPENAI_CODE, routeLabel, saveAiConnection, sideBySideModels, testAiRoute } from './ai-client.js';
 import { CREATORS, creatorMaterialSummary, type CreatorName } from './creator-material.js';
+import { arrangeBlog, blogText, editSection } from './prep-blog.js';
 import { nameCounts } from './prep-evidence.js';
 import { prepJob, startPrepJob } from './prep-jobs.js';
+import { BATCH, dropEntry, keepIdea, openCount, planPiece, planView, suggestTopics } from './prep-plan.js';
 import { coverageLine, RESEARCH_TASK } from './prep-research.js';
 import {
-  deletePreset, PREP_AUDIENCES, PREP_FORMATS, PREP_GOALS, PREP_HOOKS, PREP_LIMITS, PREP_OPENERS, PREP_TONES, PrepError, prepPresets, savePreset, TONE_CLASH, voiceLine,
+  BLOG_TITLES, deletePreset, PREP_AUDIENCES, PREP_FORMATS, PREP_GOALS, PREP_HOOKS, PREP_LENGTHS, PREP_LIMITS, PREP_OPENERS, PREP_TONES, PrepError, prepPresets, savePreset, TONE_CLASH, voiceLine,
 } from './prep-settings.js';
 import { editDraft, PREP_TASK } from './prep-write.js';
 import { TopicOrganizationError, activeOrganizationV2, classifyHermesFailure, failureText, canUndoRebuild, estimateRebuildCalls, listRounds, liveClaimRefs, tidySummary, tidyTopics, undoTidy, undoTopicRebuild } from './topic-organization.js';
@@ -1189,7 +1191,7 @@ app.get('/api/prep/setup', async () => {
     .sort((a, b) => Number(Boolean(b.reading?.bookmarked)) - Number(Boolean(a.reading?.bookmarked)) || String(b.latest_added_at ?? '').localeCompare(String(a.latest_added_at ?? '')) || b.claim_count - a.claim_count)
     .slice(0, 3).map((topic) => ({ key: topic.tag, title: topic.title }));
   return {
-    formats: PREP_FORMATS, audiences: PREP_AUDIENCES, tones: PREP_TONES, clash: TONE_CLASH, goals: PREP_GOALS, openers: PREP_OPENERS, hooks: PREP_HOOKS, limits: PREP_LIMITS,
+    formats: PREP_FORMATS, audiences: PREP_AUDIENCES, tones: PREP_TONES, clash: TONE_CLASH, goals: PREP_GOALS, openers: PREP_OPENERS, hooks: PREP_HOOKS, lengths: PREP_LENGTHS, titles: BLOG_TITLES, limits: PREP_LIMITS,
     presets: prepPresets(), voice: voiceLine(getPromptControl('prep').instructions), topics,
     models: { write: routeLabel(effectiveRoute(PREP_TASK)), research: routeLabel(effectiveRoute(RESEARCH_TASK)) }, web: effectiveRoute(RESEARCH_TASK).via === 'openai',
   };
@@ -1206,6 +1208,16 @@ app.post('/api/prep/jobs', prepStep((actor, req) => {
 }));
 app.get('/api/prep/jobs/:id', prepStep((_actor, req) => prepJob(String(req.params.id))));
 app.put('/api/prep/text', prepStep((actor, req) => editDraft(actor, req.body ?? {})));
+app.put('/api/prep/outline', prepStep((actor, req) => arrangeBlog(actor, req.body ?? {})));
+app.put('/api/prep/section', prepStep((actor, req) => editSection(actor, req.body ?? {})));
+app.get('/api/prep/blog/:id/copy', prepStep((_actor, req) => blogText(String(req.params.id), req.query?.revision)));
+app.get('/api/prep/plan', prepStep((_actor, req) => planView(req.query ?? {})));
+app.get('/api/prep/plan/open', prepStep((_actor, req) => openCount(req.query?.from)));
+app.put('/api/prep/plan', prepStep((actor, req) => planPiece(actor, req.body ?? {})));
+app.post('/api/prep/plan/ideas', prepStep((actor, req) => keepIdea(actor, req.body ?? {})));
+app.delete('/api/prep/plan/:id', prepStep((actor, req) => dropEntry(actor, String(req.params.id))));
+/** What the morning batch could be about, and how its drafts differ. */
+app.get('/api/prep/suggest', prepStep(() => ({ topics: suggestTopics(), batch: BATCH })));
 app.post('/api/prep/presets', prepStep((actor, req) => ({ presets: savePreset(actor, req.body ?? {}) })));
 app.delete('/api/prep/presets/:id', prepStep((actor, req) => ({ presets: deletePreset(actor, String(req.params.id)) })));
 

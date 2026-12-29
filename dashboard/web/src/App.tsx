@@ -6,6 +6,7 @@ import { Topics } from './screens/Topics';
 import { TopicDetail } from './screens/TopicDetail';
 import { Timeline } from './screens/Timeline';
 import { Prep } from './screens/Prep';
+import { PrepPlan } from './screens/PrepPlan';
 import { CreatorBot } from './screens/CreatorBot';
 import { Sources, RetainedSource } from './screens/Sources';
 import { SavedWork, LegacySavedWork } from './screens/SavedWork';
@@ -118,6 +119,7 @@ export default function App() {
           <Route path="/topics/:tag" element={<TopicDetail />} />
           <Route path="/timeline" element={<Timeline />} />
           <Route path="/prep" element={<Prep />} />
+          <Route path="/prep/plan" element={<PrepPlan />} />
           <Route path="/haseeb" element={<CreatorBot key="haseeb" creator="Haseeb" />} />
           <Route path="/tarun" element={<CreatorBot key="tarun" creator="Tarun" />} />
           <Route path="/sources" element={<Sources />} />

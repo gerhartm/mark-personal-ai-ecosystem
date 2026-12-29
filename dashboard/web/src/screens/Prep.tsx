@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ErrorState, LoadingRows, ViewHead } from '../components/Desk';
 import { api, invalidate, useQuery } from '../lib/api';
-import type { Job, Outside, Piece, Research, Settings, Setup } from '../lib/prep';
+import { planChanged, type Job, type Outside, type Piece, type Research, type Settings, type Setup } from '../lib/prep';
+import { PrepBlog } from './PrepBlog';
 import { PrepBrief } from './PrepBrief';
 import { PrepDrafts } from './PrepDrafts';
 import { PrepPoints } from './PrepPoints';
@@ -20,16 +21,19 @@ export type Kept = {
 };
 const STORE = 'intel-desk:prep';
 const START: Kept = {
-  settings: { question: '', topic: null, format: 'x', audience: 'payments', audience_note: '', tones: ['spicy', 'serious'], goal: 'conversation', harder: '', openers: ['question', 'nobody'] },
+  settings: { question: '', topic: null, format: 'x', audience: 'payments', audience_note: '', tones: ['spicy', 'serious'], goal: 'conversation', harder: '', openers: ['question', 'nobody'], length: 'medium' },
   found: null, outside: [], suggested: '',
 };
+function readKept(): Kept {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE) ?? 'null');
+    return saved?.settings ? { ...START, ...saved, settings: { ...START.settings, ...saved.settings } } : START;
+  } catch { return START; }
+}
+/** The choices made last, for what is planned from another page. */
+export const keptSettings = () => readKept().settings;
 function useKept() {
-  const [kept, setKept] = useState<Kept>(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(STORE) ?? 'null');
-      return saved?.settings ? { ...START, ...saved, settings: { ...START.settings, ...saved.settings } } : START;
-    } catch { return START; }
-  });
+  const [kept, setKept] = useState<Kept>(readKept);
   useEffect(() => { try { localStorage.setItem(STORE, JSON.stringify(kept)); } catch { /* the page still works for this visit */ } }, [kept]);
   return [kept, setKept] as const;
 }
@@ -68,8 +72,8 @@ export function useJob(id: string | null, finished: (job: Job) => void) {
 
 export const startJob = (kind: string, body: Record<string, unknown>) => api<Job>('/prep/jobs', { method: 'POST', body: JSON.stringify({ kind, ...body }) });
 
-/** What a finished piece can ask for: a change, another hook version, or the draft in another format. */
-export type Act = (kind: 'change' | 'hook' | 'convert', body: Record<string, unknown>) => void;
+/** What a finished piece can ask for: a change, another hook version, the draft in another format, or a blog post's outline and sections. */
+export type Act = (kind: 'change' | 'hook' | 'convert' | 'outline' | 'sections', body: Record<string, unknown>) => void;
 
 /**
  * Prep: from a question to hook versions with two test drafts, or to talking
@@ -95,6 +99,7 @@ export function Prep() {
     }
     const { id } = finished.result as { id: string };
     invalidate('/workflows');
+    planChanged();
     if (id === savedId) saved.refetch();
     // A draft turned into another format is a new page to go back from, so the finished job leaves the address
     // of the piece it came from first; everything else replaces what was there.
@@ -111,6 +116,10 @@ export function Prep() {
     } catch (error) { setFailure(error instanceof Error ? error.message : 'That did not work. Try again.'); }
   }, [setParams]);
 
+  // A card of the plan leads to one draft of a piece; the page can only go there once the piece is on it.
+  const shown = saved.data ? savedId : null;
+  useEffect(() => { if (shown && window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: 'start' }); }, [shown]);
+
   if (setup.error) return <ErrorState error={setup.error} retry={setup.refetch} />;
   if (!setup.data) return <LoadingRows rows={4} />;
 
@@ -126,24 +135,29 @@ export function Prep() {
     /** Back to the set-up page with this piece's choices, claims and outside facts. */
     const settings = () => {
       setKept({
-        // Talking points have no openers, so the ones picked for posts stay.
-        settings: { ...piece.settings, openers: piece.format === 'points' ? kept.settings.openers : piece.settings.openers }, outside: piece.outside, suggested: piece.harder,
+        // Only posts have openers and only a blog post a length, so what was picked for the others stays.
+        settings: { ...kept.settings, ...piece.settings, openers: piece.drafts.length ? piece.settings.openers : kept.settings.openers }, outside: piece.outside, suggested: piece.harder,
         found: piece.connections.length ? { question: piece.settings.question, research: { coverage: piece.coverage ?? { text: '', missing: null, names: [] }, connections: piece.connections, harder: piece.harder, model: '' } } : null,
       });
       setFailure('');
       setParams({});
       window.scrollTo({ top: 0 });
     };
+    const again = () => { invalidate('/workflows'); planChanged(); saved.refetch(); };
     const props = {
       piece, setup: setup.data, query: saved, job, failure, back: settings,
       act: ((kind, body) => void start(kind, { id: piece.id, revision: piece.revision, ...body })) as Act,
       saveText: async (hook: string, post: number, text: string) => {
         await api('/prep/text', { method: 'PUT', body: JSON.stringify({ id: piece.id, revision: piece.revision, hook, post, text }) });
-        invalidate('/workflows');
-        saved.refetch();
+        again();
         setParams({ saved: piece.id }, { replace: true });
       },
     };
+    if (piece.blog) {
+      return <PrepBlog key={piece.id} {...props} latest={piece.revision === versions[0].revision}
+        arrange={async (change) => { await api('/prep/outline', { method: 'PUT', body: JSON.stringify({ id: piece.id, ...change }) }); again(); }}
+        saveSection={async (section, text) => { await api('/prep/section', { method: 'PUT', body: JSON.stringify({ id: piece.id, section, text }) }); again(); }} />;
+    }
     return piece.format === 'points' ? <PrepPoints key={piece.id} {...props} /> : <PrepDrafts key={piece.id} {...props} />;
   }
   if (jobId) return <Writing question={kept.settings.question} job={job} takes={setup.data.formats.find((format) => format.id === kept.settings.format)?.takes ?? 'about a minute'} />;

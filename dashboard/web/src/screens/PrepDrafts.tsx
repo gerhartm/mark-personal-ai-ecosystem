@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { citedIn, labelOf, lengthOf, lowerFirst, type Cited, type Draft, type Format } from '../lib/prep';
+import { DayControl, usePlaces } from './PrepDay';
 import { Card, ChangeBox, CopyButton, FactCheck, MarkedText, PieceHead, Sources, toneChanges, type PieceProps } from './PrepParts';
 
+type PostFormat = Exclude<Format, 'points' | 'blog'>;
 /** What a draft can be turned into, by what it is now. */
-const TURNS: Record<Exclude<Format, 'points'>, Array<{ format: Format; label: string }>> = {
+const TURNS: Record<PostFormat, Array<{ format: Format; label: string }>> = {
   x: [{ format: 'thread', label: 'Make it a thread' }, { format: 'linkedin', label: 'Turn into LinkedIn' }],
   thread: [{ format: 'x', label: 'Cut to one X post' }, { format: 'linkedin', label: 'Turn into LinkedIn' }],
   linkedin: [{ format: 'x', label: 'Cut to one X post' }, { format: 'thread', label: 'Make it a thread' }],
@@ -16,6 +18,7 @@ export function PrepDrafts(props: PieceProps) {
   const running = Boolean(job && job.status === 'running');
   const { settings } = piece;
   const several = piece.drafts.length > 1;
+  const places = usePlaces(piece.id);
   const testOf = (hook: string) => setup.hooks.find((item) => item.id === hook)?.test ?? '';
   // The next openers of the bank, for "Two other openers"; those that are only true sometimes are Mark's to tick.
   // A single draft may be the one that takes the second opener, so it gets two to choose from.
@@ -53,11 +56,11 @@ export function PrepDrafts(props: PieceProps) {
           ) : null}
           {/* What did not pass stands right above the drafts, where it cannot be missed on a phone either. */}
           {piece.warnings.length ? <FactCheck piece={piece} cited={cited} /> : null}
-          {piece.drafts.map((draft) => <DraftCard key={draft.hook} draft={draft} title={several ? `Test ${testOf(draft.hook)}` : 'Draft'} cited={cited} running={running} {...{ piece, setup, act, saveText }} />)}
+          {piece.drafts.map((draft) => <DraftCard key={draft.hook} draft={draft} title={several ? `Test ${testOf(draft.hook)}` : 'Draft'} cited={cited} running={running} places={places} {...{ piece, setup, act, saveText }} />)}
           <ChangeBox quick={quick} placeholder="e.g. end on a question for their payments team" job={job} failure={failure} act={act} />
         </div>
         <aside className="prep-aside">
-          {several ? <Card title="How the test works"><p className="prep-note">Post A and B on different days, then compare replies and reach. Don't run the same opener twice in a row.</p></Card> : null}
+          {several ? <Card title="How the test works"><p className="prep-note">Put A and B on different days, then compare replies and reach. Don't run the same opener twice in a row.</p></Card> : null}
           <Card title="Tone, as marked in the drafts" id="prep-tones">
             {settings.tones.map((tone) => <p key={tone} className="prep-note"><span className={`prep-tone is-${tone}`}>{labelOf(setup.tones, tone)}</span> {setup.tones.find((item) => item.id === tone)?.how}</p>)}
             {settings.openers.length ? <p className="prep-note"><span className="prep-opener">Bold</span> marks the opener.</p> : null}
@@ -80,7 +83,7 @@ export function PrepDrafts(props: PieceProps) {
   );
 }
 
-function DraftCard({ draft, title, cited, running, piece, setup, act, saveText }: Pick<PieceProps, 'piece' | 'setup' | 'act' | 'saveText'> & { draft: Draft; title: string; cited: Cited[]; running: boolean }) {
+function DraftCard({ draft, title, cited, running, places, piece, setup, act, saveText }: Pick<PieceProps, 'piece' | 'setup' | 'act' | 'saveText'> & { draft: Draft; title: string; cited: Cited[]; running: boolean; places: ReturnType<typeof usePlaces> }) {
   const [editing, setEditing] = useState<{ post: number; text: string } | null>(null);
   const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState(false);
@@ -137,7 +140,8 @@ function DraftCard({ draft, title, cited, running, piece, setup, act, saveText }
         <div className="prep-actions">
           <CopyButton text={draft.posts.map((post) => post.text).join('\n\n')} label={thread ? 'Copy the thread' : 'Copy'} />
           {thread ? null : edit(0)}
-          {TURNS[piece.format as Exclude<Format, 'points'>].map((turn) => <button key={turn.format} type="button" className="prep-button is-plain" disabled={running} onClick={() => act('convert', { hook: draft.hook, format: turn.format })}>{turn.label}</button>)}
+          {TURNS[piece.format as PostFormat].map((turn) => <button key={turn.format} type="button" className="prep-button is-plain" disabled={running} onClick={() => act('convert', { hook: draft.hook, format: turn.format })}>{turn.label}</button>)}
+          <DayControl piece={piece.id} hook={draft.hook} format={piece.format} places={places} />
         </div>
       )}
     </article>

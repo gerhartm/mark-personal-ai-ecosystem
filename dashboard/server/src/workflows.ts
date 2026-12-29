@@ -198,7 +198,7 @@ function cleanCitation(value: any): WorkflowCitation {
 
 /** Saves a draft, or a further revision of one. The structured result goes next to it with saveWorkflowResult. */
 export function saveWorkflowDraft(options: {
-  template: StudioTemplate;
+  template: StudioTemplate | 'blog_post';
   focus: string;
   body: string;
   lens: StudioWritingLens;

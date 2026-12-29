@@ -11,6 +11,8 @@ import './explore.css';
 
 const DOT = 16;
 const LANE = 19;
+/** Claims of one day stand in a block this many high. */
+const HIGH = 5;
 const DAY = 86_400_000;
 const time = (date: string) => Date.parse(`${date.length === 4 ? `${date}-07-01` : date.length === 7 ? `${date}-15` : date}T00:00:00Z`);
 
@@ -97,9 +99,17 @@ function Claims({ river, trail, stop }: { river: River; trail: string; stop: str
     return { dated: known, undated: all.filter((item) => !item.claim.said), from: first - room, to: last + room };
   }, [river]);
   const placed = useMemo(() => {
+    // One long show can bring a dozen claims to one row: they stand side by side, so that the row stays low.
+    const days = new Map<string, typeof dated>();
+    for (const item of dated) { const day = `${item.row} ${item.claim.said}`; days.set(day, [...(days.get(day) ?? []), item]); }
+    const spots = [...days.values()].flatMap((items) => {
+      const x = ((time(items[0].claim.said!) - from) / (to - from)) * (width - DOT);
+      const more = (Math.ceil(items.length / HIGH) - 1) * (DOT + 2);
+      const left = Math.max(0, Math.min(x - more / 2, width - DOT - more));
+      return items.map((item, index) => ({ ...item, x: left + Math.floor(index / HIGH) * (DOT + 2) }));
+    });
     const lanes: number[][] = river.rows.map(() => []);
-    return dated.map(({ claim, row }): Placed => {
-      const x = ((time(claim.said!) - from) / (to - from)) * (width - DOT);
+    return spots.sort((a, b) => a.x - b.x).map(({ claim, row, x }): Placed => {
       const free = lanes[row].findIndex((last) => x - last >= DOT + 2);
       const lane = free < 0 ? lanes[row].length : free;
       lanes[row][lane] = x;

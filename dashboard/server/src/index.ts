@@ -87,6 +87,11 @@ import { AiConfigurationError, aiConnection, effectiveRoute, OPENAI_CODE, routeL
 import { CREATORS, creatorMaterialSummary, type CreatorName } from './creator-material.js';
 import { arrangeBlog, blogText, editSection } from './prep-blog.js';
 import { nameCounts } from './prep-evidence.js';
+import { begin, exploreJob, exploreStart, goOn, showTrail, startExploreJob } from './explore-jobs.js';
+import { ExploreError } from './explore-settings.js';
+import { riverView, stopView } from './explore-sources.js';
+import { changeTrail, loadTrail, removeTrail } from './explore-trail.js';
+import { forPrep } from './explore-write.js';
 import { prepJob, startPrepJob } from './prep-jobs.js';
 import { BATCH, dropEntry, keepIdea, openCount, planPiece, planView, suggestTopics } from './prep-plan.js';
 import { coverageLine, RESEARCH_TASK } from './prep-research.js';
@@ -1221,6 +1226,29 @@ app.delete('/api/prep/plan/:id', prepStep((actor, req) => dropEntry(actor, Strin
 app.get('/api/prep/suggest', prepStep(() => ({ topics: suggestTopics(), batch: BATCH })));
 app.post('/api/prep/presets', prepStep((actor, req) => ({ presets: savePreset(actor, req.body ?? {}) })));
 app.delete('/api/prep/presets/:id', prepStep((actor, req) => ({ presets: deletePreset(actor, String(req.params.id)) })));
+
+/** Runs one request of the Explore page and answers a refusal in its own words. */
+const exploreStep = (step: (actor: string, req: any) => unknown) => async (req: any, reply: any) => {
+  try {
+    return step(requestActor(req), req);
+  } catch (error) {
+    if (error instanceof ExploreError || error instanceof PrepError || error instanceof StudioInputError) return reply.code(error.status).send({ error: error.code, message: error.message });
+    console.error('[explore]', error instanceof Error ? error.stack ?? error.message : 'unknown error');
+    return reply.code(500).send({ error: 'explore_failed', message: 'That did not work. Nothing was changed.' });
+  }
+};
+app.get('/api/explore', exploreStep(() => exploreStart()));
+app.post('/api/explore/trails', exploreStep((actor, req) => begin(actor, req.body ?? {})));
+app.get('/api/explore/trails/:id', exploreStep((_actor, req) => ({ trail: showTrail(loadTrail(req.params.id)) })));
+app.patch('/api/explore/trails/:id', exploreStep((actor, req) => ({ trail: showTrail(changeTrail(actor, req.params.id, req.body ?? {})) })));
+app.delete('/api/explore/trails/:id', exploreStep((actor, req) => removeTrail(actor, req.params.id)));
+/** A question typed at a stop, a door opened, or an answer asked for again: { question, from } or { stop }. */
+app.post('/api/explore/trails/:id/stops', exploreStep((actor, req) => goOn(actor, req.params.id, req.body ?? {})));
+app.get('/api/explore/trails/:id/stops/:stop', exploreStep((_actor, req) => ({ answer: stopView(req.params.id, req.params.stop) })));
+app.get('/api/explore/trails/:id/stops/:stop/sources', exploreStep((_actor, req) => riverView(req.params.id, req.params.stop)));
+app.get('/api/explore/trails/:id/prep', exploreStep((_actor, req) => forPrep(req.params.id, req.query?.stops)));
+app.post('/api/explore/jobs', exploreStep((actor, req) => startExploreJob(actor, req.body ?? {})));
+app.get('/api/explore/jobs/:id', exploreStep((_actor, req) => exploreJob(String(req.params.id))));
 
 /** How many episodes have the creator's own words, and the models the bot page writes on, for the bot page. */
 app.get('/api/creator/material', async (req, reply) => {

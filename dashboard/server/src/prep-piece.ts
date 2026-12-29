@@ -194,9 +194,13 @@ export const toneMarks = (settings: PrepSettings, each: string) => (settings.ton
   ? `Tone marks: put each stretch that carries a tone in a tag with its name, such as <${settings.tones[0]}>...</${settings.tones[0]}>, inside the text. ${each} Tags do not count toward the length and never sit inside each other. tones: for each tone, one short line on how it shows up there, such as "takes a side, bank rails against stablecoin rails".`
   : 'tones: [].');
 
+/** What Mark worked out on an Explore trail: a post takes what carries it, a longer piece goes the same way. */
+const storyText = ({ trail, format }: PrepSettings) => (trail ? [
+  `WHAT MARK WORKED OUT (he went through this subject step by step before he came here; the evidence for each step is below)\n${trail.story.map((step, index) => `${index + 1} ${step}`).join('\n')}\n${format === 'points' || format === 'blog' ? 'Lead the reader along these steps, in this order, unless another order makes the piece clearer.' : 'The answer holds all of it. A post takes the one or two steps that make its argument.'}`,
+] : []);
 export const requestFor = (settings: PrepSettings, pack: Pack, extra: string[]) => [
   `TODAY\n${todayUtc()}`, `QUESTION\n${settings.question}`, `AUDIENCE\n${audienceText(settings)}`,
-  ...extra, packText(pack, settings.format),
+  ...storyText(settings), ...extra, packText(pack, settings.format),
 ].join('\n\n');
 /** Harder versions of the question for Mark to pick from, so that he never has to think one up before anything is written. */
 export const DEEPER = 'deeper: three to five harder versions of QUESTION for Mark to go on with, each a whole question of at most 18 words that stands on its own: who loses, what it costs and whom, where the answer breaks, what happens next, what someone should do about it. The same subject, never QUESTION in other words. The evidence can at least begin to answer each. The hardest last.';
@@ -230,7 +234,7 @@ const quotes = (text: string) => [...text.matchAll(/“([^”\n]+)”|"([^"\n]+)
 const openings = (line: string) => line.split(/(?<=[.!?:;])\s+/u).flatMap((sentence) => /^[^\p{L}\p{N}]*(\p{Lu}[\p{L}\p{N}]*)/u.exec(sentence)?.[1] ?? []);
 
 /** Figures, names, dates and quotes in one text, against the evidence it cites and the whole pack. */
-export function factIssues(label: string, text: string, cited: Iterable<string>, context: Context): Issue[] {
+export function factIssues(label: string, text: string, cited: Iterable<string>, context: Facts): Issue[] {
   const issues: Issue[] = [];
   const own = [...new Set(cited)].map((id) => context.words.get(id) ?? '').join('\n');
   const free = `${context.question}\n${todayUtc()}`;
@@ -264,14 +268,16 @@ export function postIssues(label: string, text: string): Issue[] {
   ];
 }
 
-export type Context = {
-  settings: PrepSettings; pack: Pack; ids: Set<string>; words: Map<string, string>; everything: string; question: string;
-  /** A name the research knows and this piece's evidence does not have. */
+/** What the figures, names and quotes of a text are checked against. */
+export type Facts = {
+  ids: Set<string>; words: Map<string, string>; everything: string; question: string;
+  /** A name the research knows and this evidence does not have. */
   unknownName: (word: string) => boolean;
 };
-export function contextFor(settings: PrepSettings, pack: Pack): Context {
+export type Context = Facts & { settings: PrepSettings; pack: Pack };
+/** `question`: everything the question brings in itself; its names and figures need no source. */
+export function factsOf(question: string, pack: Pack): Facts {
   const words = new Map(pack.items.map((item) => [item.id, wordsBehind(item)]));
-  const question = questionWords(settings);
   const everything = [...words.values(), ...pack.counterpoints.map((point) => point.text), question].join('\n');
   const known = everything.toLowerCase();
   const claims = loadClaims();
@@ -281,8 +287,9 @@ export function contextFor(settings: PrepSettings, pack: Pack): Context {
     if (!seen.has(word)) seen.set(word, isKnownName(word, claims));
     return seen.get(word)!;
   };
-  return { settings, pack, words, question, everything, ids: new Set(words.keys()), unknownName };
+  return { words, question, everything, ids: new Set(words.keys()), unknownName };
 }
+export const contextFor = (settings: PrepSettings, pack: Pack): Context => ({ settings, pack, ...factsOf(questionWords(settings), pack) });
 
 export const unknownIssue = (label: string, ids: string[]): Issue[] => (ids.length ? [{ serious: true, ai: `${label} cites ${ids.join(', ')}, which is not in the evidence.`, mark: `${label} had a citation that is not in the evidence. It was taken out.` }] : []);
 export const notesFor = (settings: PrepSettings, raw: unknown): ToneNote[] => settings.tones.map((tone) => ({

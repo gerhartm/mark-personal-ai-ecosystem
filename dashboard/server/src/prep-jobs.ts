@@ -1,20 +1,15 @@
 /**
- * Prep's work with an AI, run in the background (26 December 2026).
- *
- * A draft takes a minute and sometimes two, longer than a page can wait for one
- * answer, so the page starts a job and asks how it is going. A finished piece is
- * saved like any other, so leaving the page loses nothing; only a job that is
- * still running when the site restarts has to be started again.
+ * Prep's work with an AI, run in the background (26 December 2026). A draft
+ * takes a minute and sometimes two; how such a job runs is in page-jobs.ts.
  */
-import { randomUUID } from 'node:crypto';
 import { changeOutline, writeOutline, writeSections } from './prep-blog.js';
+import { pageJobs, type PageJob, type Stage } from './page-jobs.js';
 import { problemOf } from './prep-piece.js';
 import { draftIdea, writeBatch } from './prep-plan.js';
 import { findConnections, findOutside } from './prep-research.js';
 import { PrepError, prepSettings } from './prep-settings.js';
 import { anotherPost, changePiece, convertDraft, writePiece } from './prep-write.js';
 
-type Stage = (text: string) => void;
 const text = (value: unknown, limit: number) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, limit);
 /** A piece is read from Saved work by its id, so a job only says which one it wrote. */
 const saved = ({ id, revision }: { id: string; revision: number }) => ({ id, revision });
@@ -38,42 +33,8 @@ const KINDS = {
 };
 export type PrepJobKind = keyof typeof KINDS;
 
-export type PrepJob = {
-  id: string;
-  kind: PrepJobKind;
-  status: 'running' | 'done' | 'failed';
-  stage: string;
-  /** How long it has been running, or took. */
-  seconds: number;
-  result?: unknown;
-  error?: { code: string; message: string };
-};
-type Kept = Omit<PrepJob, 'seconds'> & { started: number; finished: number | null; request: string };
+export type PrepJob = PageJob<PrepJobKind>;
 
-const AT_ONCE = 4;
-const KEEP_MS = 2 * 60 * 60_000;
-const jobs = new Map<string, Kept>();
-const view = ({ started, finished, request: _request, ...job }: Kept): PrepJob => ({ ...job, seconds: Math.round(((finished ?? Date.now()) - started) / 1000) });
-
-export function startPrepJob(actor: string, kind: unknown, body: any): PrepJob {
-  if (typeof kind !== 'string' || !Object.hasOwn(KINDS, kind)) throw new PrepError('invalid_job', 'Prep cannot do that.');
-  for (const [id, job] of jobs) if (job.finished !== null && job.finished < Date.now() - KEEP_MS) jobs.delete(id);
-  const running = [...jobs.values()].filter((job) => job.status === 'running');
-  // The page asks again when it is opened a second time; the same request is not paid for twice.
-  const request = JSON.stringify([kind, body]);
-  const same = running.find((job) => job.request === request);
-  if (same) return view(same);
-  if (running.length >= AT_ONCE) throw new PrepError('busy', 'Prep is already working on four things. Wait for one to finish.', 429);
-  const job: Kept = { id: randomUUID(), kind: kind as PrepJobKind, status: 'running', stage: '', started: Date.now(), finished: null, request };
-  jobs.set(job.id, job);
-  void KINDS[job.kind](actor, body, (stage) => { job.stage = stage; })
-    .then((result) => { job.status = 'done'; job.result = result; }, (error) => { job.status = 'failed'; job.error = problemOf(error); })
-    .finally(() => { job.finished = Date.now(); });
-  return view(job);
-}
-
-export function prepJob(id: string): PrepJob {
-  const job = jobs.get(id);
-  if (!job) throw new PrepError('job_lost', 'The site restarted while this was running, so it has to be started again.', 404);
-  return view(job);
-}
+const jobs = pageJobs<PrepJobKind>(KINDS, { name: 'Prep', refuse: (code, message, status) => new PrepError(code, message, status), problem: problemOf });
+export const startPrepJob = (actor: string, kind: unknown, body: any): PrepJob => jobs.start(actor, kind, body);
+export const prepJob = jobs.look;

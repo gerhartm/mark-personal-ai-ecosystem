@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api, invalidate, useQuery } from '../lib/api';
 import { ErrorState, LoadingRows, ViewHead } from '../components/Desk';
 import { formatDate, plainTitle, plural, sourceKind } from '../lib/desk';
+import { exploreHref } from '../lib/explore';
 import { useIsGuest } from '../lib/viewer';
 import './workspace-utilities.css';
 
@@ -138,7 +139,10 @@ export function RetainedSource() {
   const data = source.data;
   if (guest) return <SourceForGuest data={data} />;
   return <section className="workspace-utilities"><Link to="/sources">Back to sources</Link><ViewHead title={data?.title || 'Retained source'}>{sourceKind(data?.source_type)} · {data?.released_on ? `came out ${formatDate(data.released_on)} · ` : ''}added {formatDate(data?.captured_at)}</ViewHead>
-    {data?.source_url ? <a href={data.source_url} target="_blank" rel="noreferrer">Open original source</a> : null}
+    <div className="utility-actions">
+      {data?.source_url ? <a href={data.source_url} target="_blank" rel="noreferrer">Open original source</a> : null}
+      {data?.events?.length ? <Link className="desk-button secondary" data-testid="source-explore" to={exploreHref({ kind: 'source', id: data.source_id, title: plainTitle(data.title || data.source_label) || 'this source' })}>Explore from this source</Link> : null}
+    </div>
     {data ? <ReleaseDate key={`date-${data.source_id}`} source={data} onSaved={source.refetch} /> : null}
     {data?.guests ? <GuestChoice key={data.source_id} id={data.source_id} canRead={data.guests.can_read} onSaved={source.refetch} /> : null}
     {data?.content_truncated ? <p role="alert">The displayed text is limited to one million characters. The original remains in private memory.</p> : null}

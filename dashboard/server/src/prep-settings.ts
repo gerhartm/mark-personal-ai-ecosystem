@@ -84,7 +84,7 @@ export type PrepGoal = (typeof PREP_GOALS)[number]['id'];
 /** The names of the drafts from before 29 December 2026, by the hook version each was built on; newer ones are p1, p2 ... in the order they were written. */
 export const EARLIER_DRAFTS: Readonly<Record<string, string>> = { hard: 'Test A', flip: 'Test B', number: 'Test C', plain: 'Test D' };
 
-export const PREP_LIMITS = { question: 500, note: 200, tones: 2, post: 280, linkedin: 1_300, thread: [5, 7] as const, points: [3, 5] as const, parts: [2, 8] as const, openings: 3, deeper: 5, drafts: 5, presets: 12, presetName: 40 };
+export const PREP_LIMITS = { question: 500, note: 200, tones: 2, post: 280, linkedin: 1_300, thread: [5, 7] as const, points: [3, 5] as const, parts: [2, 8] as const, openings: 3, deeper: 5, story: 12, drafts: 5, presets: 12, presetName: 40 };
 
 /* ------------------------------------------------------------------ *
  * The instructions behind them
@@ -182,6 +182,8 @@ export type PrepSettings = {
   goal: PrepGoal;
   /** Only a blog post has one. */
   length?: PrepLength;
+  /** The Explore trail it comes from, with what Mark worked out on it, one step after the other. */
+  trail?: { id: string; name: string; story: string[] };
   /** A harder version of the question and the openers picked for it, on pieces from before 29 December 2026. */
   harder?: string;
   openers?: string[];
@@ -193,7 +195,7 @@ const picks = <T extends { id: string }>(list: readonly T[], value: unknown) =>
   [...new Set(Array.isArray(value) ? value : [])].map((id) => known(list, id)?.id).filter((id): id is T['id'] => Boolean(id));
 
 /** The choices without the question: what a preset keeps. */
-function choices(value: any): Omit<PrepSettings, 'question' | 'topic' | 'harder' | 'openers'> {
+function choices(value: any): Omit<PrepSettings, 'question' | 'topic' | 'trail' | 'harder' | 'openers'> {
   const format = known(PREP_FORMATS, value?.format);
   if (!format) throw new PrepError('invalid_format', 'Choose what you are making.');
   const goal = known(PREP_GOALS, value?.goal);
@@ -210,11 +212,16 @@ function choices(value: any): Omit<PrepSettings, 'question' | 'topic' | 'harder'
   };
 }
 
+/** What came along from an Explore trail, if anything did. */
+function trailOf(value: any): Pick<PrepSettings, 'trail'> {
+  const story = (Array.isArray(value?.story) ? value.story : []).map((step: unknown) => text(step, 240)).filter(Boolean).slice(0, PREP_LIMITS.story);
+  return story.length ? { trail: { id: text(value.id, 24), name: text(value.name, 60), story } } : {};
+}
 /** Checks what the page sends; an unknown choice is refused, not guessed. */
 export function prepSettings(value: any): PrepSettings {
   const question = text(value?.question, PREP_LIMITS.question);
   if (question.length < 3) throw new PrepError('no_question', 'Write a question or a topic first.');
-  return { question, topic: text(value?.topic, 120) || null, ...choices(value) };
+  return { question, topic: text(value?.topic, 120) || null, ...choices(value), ...trailOf(value?.trail) };
 }
 
 /** Who it is for, in words: the group, Mark's own description, or both. */
@@ -227,7 +234,7 @@ export function audienceText(settings: Pick<PrepSettings, 'audience' | 'audience
  * Presets
  * ------------------------------------------------------------------ */
 
-export type PrepPreset = { id: string; name: string; settings: Omit<PrepSettings, 'question' | 'topic' | 'harder' | 'openers'> };
+export type PrepPreset = { id: string; name: string; settings: Omit<PrepSettings, 'question' | 'topic' | 'trail' | 'harder' | 'openers'> };
 const PRESETS_KEY = 'prep.presets';
 
 export function prepPresets(): PrepPreset[] {

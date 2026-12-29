@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { useQuery } from '../lib/api';
 import { formatDate, plural } from '../lib/desk';
+import { mapHref } from '../lib/explore';
 import { claimSource, labelOf, lowerFirst, speakingTime, stretches, type Cited, type Job, type Marked, type Piece, type Settings, type Setup, type Tone } from '../lib/prep';
 import type { Act } from './Prep';
 import { AddSource } from './PrepSetup';
@@ -38,6 +39,7 @@ export function PieceHead({ piece, setup, query, back, title, also = [] }: Pick<
         {chips.map((chip) => <span key={chip}>{chip}</span>)}
         <button type="button" className="prep-textlink" onClick={back}>Change</button>
       </div>
+      {settings.trail ? <p className="prep-mono prep-noprint">From your trail <Link className="prep-link" to={mapHref(settings.trail.id)}>{settings.trail.name}</Link></p> : null}
       {piece.from ? <p className="prep-mono prep-noprint">Made from <Link className="prep-link" to={`/prep?saved=${piece.from.id}`}>an earlier {labelOf(setup.formats, piece.from.format)}</Link></p> : null}
     </header>
   );

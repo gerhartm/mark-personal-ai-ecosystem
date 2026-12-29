@@ -42,6 +42,8 @@ The Crypto dashboard now follows Mark's accepted evidence-first Lovable informat
 
 **Prep answers first, 29 December 2026 (asked for by Mark).** A post starts with the answer to the question, and other first lines and harder questions are proposed with the result instead of picked before. The ideas on Drafts and planning took the place of the morning batch. Same two jobs, no new outside connection, no schema change and no new kind of stored value. Details: dashboard README, "Prep".
 
+**Explore, 29 December 2026 (asked for by Mark).** A page for going deep on a question: an answer from everything the research has on it, questions that lead on, his own follow-ups, and a trail that shows the way back. One new job on OpenAI direct (`crypto_explore`, `gpt-6.2-sol`, or `gpt-6.2-astra` when he asks for an answer again); finding claims, the web and comparing stay with `crypto_prep_research`. The web is searched only on his click. No new outside connection, no new package and no schema change; new stored values in `generation_meta`: `explore.trail.<id>`, `explore.stop.<trail>.<stop>` and `explore.ideas`. Closed to guests. Details: dashboard README, "Explore".
+
 ## Documents
 
 - [Build log](./BUILD-LOG.md) — chronological record of every change made so far.

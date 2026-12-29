@@ -6,6 +6,7 @@ import { IconBookmark, IconCheck, IconStar } from '../components/icons';
 import { TopicAnalysisSection, type CitedClaim } from '../components/TopicAnalysis';
 import { TopicAsk } from '../components/TopicAsk';
 import { categoryColor, categoryLabel, compact, formatDate, plainTitle, plural, sourceKind, titleCase } from '../lib/desk';
+import { exploreHref } from '../lib/explore';
 import { DEFAULT_SORT, prepHref, sorters, topicHref, type TopicsV2 } from '../lib/topics';
 import { KeepTopic } from './PrepDay';
 import { GUEST_REFRESH_MS, useIsGuest } from '../lib/viewer';
@@ -241,6 +242,7 @@ export function TopicDetail() {
         {category && !guest ? <ReadingBar tag={topic} reading={reading} setReading={setReading} onSaved={result.refetch} /> : null}
         {claims.length && !guest ? (
           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5" data-testid="topic-ask">
+            <Link to={exploreHref({ kind: 'topic', id: topic, title })} data-testid="topic-explore" className="inline-flex min-h-[34px] items-center rounded-md border border-[var(--brass)] bg-[color-mix(in_srgb,var(--brass)_14%,transparent)] px-3 py-1 font-mono text-[11.5px] text-foreground transition-colors hover:bg-[color-mix(in_srgb,var(--brass)_24%,transparent)]">Explore this topic</Link>
             <Link to={prepHref(title, topic)} data-testid="topic-prep" className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--brass)] bg-[color-mix(in_srgb,var(--brass)_14%,transparent)] px-3 py-1 font-mono text-[11.5px] text-foreground transition-colors hover:bg-[color-mix(in_srgb,var(--brass)_24%,transparent)]">Prep from this topic</Link>
             <KeepTopic key={topic} title={title} topic={topic} className="inline-flex min-h-[34px] items-center rounded-md border border-[var(--line-strong)] px-3 py-1 font-mono text-[11.5px] text-foreground transition-colors hover:border-[var(--brass)]" />
             <TopicAsk tag={topic} title={title} scope={page} />

@@ -98,6 +98,25 @@ const prepBlog = (source, settings) => {
   };
 };
 
+// A trail as Explore shows it: two questions that can be answered and one that stays open.
+const EXPLORED = {
+  s1: { from: null, question: 'Who keeps the margin once a product is easy to copy?', take: 'Whoever owns the user. The product itself stops being special.', head: 'What gets copied', line: 'The wrapper goes first, once everyone can build one.' },
+  s2: { from: 's1', question: 'What does it cost to buy the users instead?', take: 'More than the product did.', head: 'What users cost', line: 'Distribution decides who can afford them.' },
+  s3: { from: 's1', question: 'Where does distribution stop deciding who gets paid?', take: null },
+};
+const exploreTrail = (visited, at) => ({
+  id: 'tbrowser', name: 'Who keeps the margin', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', at, web: true,
+  stops: Object.entries(EXPLORED).filter(([, stop]) => !stop.from || visited.has(stop.from)).map(([id, stop]) => ({
+    id, from: stop.from, question: stop.question, asked: null, passage: null, by: stop.from ? 'site' : 'mark', visited: visited.has(id), answered_at: visited.has(id) ? '2026-01-01T00:00:00Z' : null,
+    take: visited.has(id) ? stop.take : null, line: visited.has(id) ? stop.take : null, claims: 1, job: at === id && !visited.has(id) ? `browser-${id}` : null,
+  })),
+});
+const exploreAnswer = (source, id) => ({
+  trail: 'tbrowser', stop: id, answered_at: '2026-01-01T00:00:00Z', model: 'browser acceptance', take: EXPLORED[id].take, line: EXPLORED[id].take, table: null, open: null, search: null, looked_up: null, found: 0,
+  parts: [{ head: EXPLORED[id].head, lines: [{ text: EXPLORED[id].line, cites: [{ at: EXPLORED[id].line.length, ids: ['c1'] }], marks: [] }] }],
+  items: [{ id: 'c1', kind: 'claim', picked: false, claim: prepClaim(source) }], gives: {}, checked: true, doubts: [], fixed: 0, river: false, counts: { claims: 1, sources: 1, since: null }, topics: [], more_topics: 0, names: [],
+});
+
 const tweetText = (creator, index, revised) => {
   const base = creator === 'Haseeb'
     ? 'Fee compression is not mainly an execution story. Distribution decides who keeps margins after the wrapper becomes easy to copy, so watch who owns the user relationship.'
@@ -134,6 +153,24 @@ async function installGenerationMocks(context, source) {
   await context.route('**/api/prep/jobs/browser-*', async (route) => {
     const kind = new URL(route.request().url()).pathname.split('browser-').at(-1);
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(prepJob(`browser-${kind}`, kind, 'done', kind === 'write' ? { id: written, revision: 0 } : prepResearch(source))) });
+  });
+  const visited = new Set();
+  let explored = 's1';
+  const explore = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  const going = (id) => { explored = id; return { trail: exploreTrail(visited, id), stop: id, job: visited.has(id) ? null : { id: `browser-${id}`, kind: 'answer', status: 'running', stage: 'Working', seconds: 1 } }; };
+  await context.route('**/api/explore/trails', async (route) => (route.request().method() === 'POST' ? route.fulfill(explore(going('s1'))) : route.continue()));
+  await context.route('**/api/explore/jobs/browser-*', async (route) => {
+    const id = new URL(route.request().url()).pathname.split('browser-').at(-1);
+    visited.add(id);
+    await route.fulfill(explore({ id: `browser-${id}`, kind: 'answer', status: 'done', stage: 'Working', seconds: 2, result: { trail: 'tbrowser', stop: id } }));
+  });
+  await context.route('**/api/explore/trails/tbrowser**', async (route) => {
+    const request = route.request();
+    const [, stop] = /\/stops\/(\w+)$/.exec(new URL(request.url()).pathname) ?? [];
+    if (stop) return route.fulfill(explore({ answer: visited.has(stop) ? exploreAnswer(source, stop) : null }));
+    if (request.method() === 'POST') return route.fulfill(explore(going(request.postDataJSON().stop)));
+    if (request.method() === 'PATCH') explored = request.postDataJSON().at ?? explored;
+    return route.fulfill(explore({ trail: exploreTrail(visited, explored) }));
   });
   // The bots are checked with one model: side by side, every draft would be on the page twice.
   await context.route('**/api/creator/material*', async (route) => {
@@ -205,7 +242,7 @@ async function desktopPass(browser) {
   check(Boolean(liveCounts.telegram_sync) && normalizedSyncText.includes(`${liveCounts.evidence_processing.ready} processed`), 'Sidebar shows evidence processing completion', syncText);
   check(Boolean(liveCounts.telegram_sync) && normalizedSyncText.includes(`${liveCounts.telegram_sync.processing + liveCounts.evidence_processing.processing} processing`), 'Sidebar shows the live Telegram processing count', syncText);
   check(Boolean(liveCounts.telegram_sync) && normalizedSyncText.includes(`${liveCounts.telegram_sync.failed + liveCounts.evidence_processing.failed} failed`), 'Sidebar shows the live Telegram failed count', syncText);
-  check((await page.locator('nav a').allTextContents()).length === 5, 'Navigation contains exactly Mark’s five screens');
+  check((await page.locator('nav a').allTextContents()).length === 6, 'Navigation contains exactly Mark’s six screens');
   check(await page.getByRole('link', { name: 'Control center', exact: true }).isVisible(), 'Control Center is a separate utility link');
   check(await page.getByRole('heading', { name: 'Topics', exact: true }).isVisible(), 'Topics opens as the home screen');
   check((await page.locator('main a[href^="/topics/"]').count()) > 0, 'Topics uses live topic records');
@@ -277,6 +314,34 @@ async function desktopPass(browser) {
   await page.screenshot({ path: join(OUT, '02-timeline-event.png'), fullPage: false });
   await page.getByRole('button', { name: 'Close event details' }).click();
   await checkViewport(page, 'Timeline desktop');
+
+  await page.getByRole('link', { name: /Explore/ }).click();
+  await page.getByTestId('explore-start').waitFor();
+  check((await page.getByTestId('explore-start').innerText()).includes('cents'), 'Explore says what a question costs before it is asked');
+  await page.getByRole('textbox', { name: 'Your question' }).fill(EXPLORED.s1.question);
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await page.getByTestId('explore-answer').waitFor();
+  const exploreHeading = () => page.locator('.explore-main h1').innerText();
+  check((await page.getByTestId('explore-take').innerText()) === EXPLORED.s1.take, 'Explore answers the question first');
+  await page.locator('.explore-cite').first().click();
+  check((await page.getByTestId('explore-evidence').innerText()).includes('Distribution decides who keeps the margin'), 'A number in the answer shows the claim behind it');
+  check((await page.getByTestId('explore-onward').locator('.explore-door').count()) === 2, 'Explore proposes questions to go on with');
+  await page.getByTestId('explore-onward').getByRole('button', { name: new RegExp(`^${EXPLORED.s2.question.replace('?', '')}`) }).click();
+  await page.waitForFunction((question) => document.querySelector('.explore-main h1')?.textContent === question && document.querySelector('[data-testid="explore-answer"]'), EXPLORED.s2.question);
+  check((await page.getByTestId('explore-path').innerText()).includes(EXPLORED.s1.take), 'A question on the trail says how one got there');
+  check((await page.getByTestId('explore-tree').locator('.explore-stop .is-seen').count()) === 2, 'The trail beside the answer shows what was visited');
+  check((await page.getByTestId('explore-fork').innerText()).includes(EXPLORED.s1.question), 'At the end of a path Explore leads back to what is still open');
+  check(!(await bodyHasRawMarkdown(page.locator('main'))), 'Explore has no raw Markdown');
+  await page.screenshot({ path: join(OUT, '02-explore.png'), fullPage: false });
+  await checkViewport(page, 'Explore desktop');
+  await page.goBack();
+  await page.waitForFunction((question) => document.querySelector('.explore-main h1')?.textContent === question, EXPLORED.s1.question);
+  check((await exploreHeading()) === EXPLORED.s1.question, 'The back button goes back along the trail');
+  await page.getByRole('link', { name: 'See the whole trail' }).click();
+  await page.getByTestId('explore-map').waitFor();
+  check((await page.locator('.explore-node').count()) === 3 && (await page.locator('.explore-story label').count()) === 2, 'The whole trail is on one page, with one line from each answer');
+  await page.screenshot({ path: join(OUT, '02-explore-map.png'), fullPage: false });
+  await checkViewport(page, 'Explore trail desktop');
 
   await page.getByRole('link', { name: /Prep/ }).click();
   const prepAction = page.getByRole('button', { name: 'Answer it and write two posts' });
@@ -373,7 +438,7 @@ async function desktopPass(browser) {
 
   await page.getByRole('link', { name: 'Control center', exact: true }).click();
   await page.getByRole('heading', { name: 'Control center', exact: true }).waitFor();
-  check((await page.getByTestId('control-center').locator('aside button').count()) === 7, 'Control Center covers all five pages, the analysis pages, and the tones and goals of Prep');
+  check((await page.getByTestId('control-center').locator('aside button').count()) === 8, 'Control Center covers all six pages, the analysis pages, and the tones and goals of Prep');
   check(await page.getByLabel('Page instructions').isVisible(), 'Control Center exposes the active Topics instruction');
   check(await page.getByText('Fixed evidence contract', { exact: true }).isVisible(), 'Control Center keeps evidence safeguards visible');
   await page.getByTestId('control-center').locator('aside button').filter({ hasText: 'Timeline' }).click();
@@ -425,6 +490,8 @@ async function mobilePass(browser) {
   await instrument(page);
   const routes = [
     ['/', 'Topics'],
+    ['/explore', 'What do you want to understand?'],
+    ['/explore/tbrowser?stop=s1', EXPLORED.s1.question],
     ['/timeline', 'Timeline'],
     ['/prep', 'Prep'],
     ['/prep/plan', 'Drafts and planning'],

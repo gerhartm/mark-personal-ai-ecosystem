@@ -9,7 +9,7 @@ import { generateWithHermes, type HermesGenerationOptions } from './hermes-clien
  * end any answer that shows no progress for 60 seconds, which a reasoning model
  * working on a large request often needs, and it cannot pick a model per job.
  * Claim extraction, topic sorting, analysis pages, the Haseeb and Tarun bots,
- * Ask and Prep can therefore go straight to OpenAI instead: the request runs in
+ * Ask, Explore and Prep can therefore go straight to OpenAI instead: the request runs in
  * OpenAI's background mode and the site checks back until it is done, with no
  * 60-second limit. Each job's route, model and reasoning level are chosen in Control
  * Center. Without an OpenAI key every job goes through Hermes, and a failed
@@ -69,8 +69,9 @@ export const AI_JOBS = [
   { task: 'crypto_dates', label: 'Dates from the web', detail: 'Searching the web for the day of an event that has only a rough date' },
   { task: 'crypto_creators', label: 'Haseeb and Tarun bots', detail: 'Your posts with their lines and opinions from every episode they speak on' },
   { task: 'crypto_ask', label: 'Ask', detail: 'Answers to questions asked from a topic page' },
+  { task: 'crypto_explore', label: 'Explore', detail: 'The answers on your trails, and the questions that lead on from them' },
   { task: 'crypto_prep', label: 'Prep', detail: 'The answer to your question and the posts built on it, talking points and blog posts' },
-  { task: 'crypto_prep_research', label: 'Prep research', detail: 'Finding the claims that fit your question, facts on the web when you ask for them, and comparing each text with its sources' },
+  { task: 'crypto_prep_research', label: 'Explore and Prep research', detail: 'Finding the claims that fit your question, facts on the web when you ask for them, and comparing each text with its sources' },
 ] as const;
 export type AiTask = (typeof AI_JOBS)[number]['task'];
 /** Jobs that search the web, which only OpenAI direct does for them (26 Dec 2026, approved by Mark). */
@@ -115,6 +116,9 @@ const DEFAULT_ROUTES: Partial<Record<AiTask, AiRoute>> = {
   crypto_creators: { via: 'openai', model: 'gpt-6.2-astra', reasoning: 'medium' },
   // Ask moved off Hermes on 18 Dec 2026 (approved by Mark); answers should come back quickly.
   crypto_ask: { via: 'openai', model: 'gpt-6.2-astra', reasoning: 'low' },
+  // Explore, 29 Dec 2026, with the page Mark asked for. Sol, as for analysis pages: it got the facts as right as Astra at an
+  // eighth of the price, and a question can be answered again by Astra. Medium, because a person waits for it.
+  crypto_explore: { via: 'openai', model: 'gpt-6.2-sol', reasoning: 'medium' },
   // Prep moved off Hermes with its new page on 26 Dec 2026 (approved by Mark). Astra writes; finding claims is a smaller job.
   crypto_prep: { via: 'openai', model: 'gpt-6.2-astra', reasoning: 'medium' },
   crypto_prep_research: { via: 'openai', model: 'gpt-6.2-sol', reasoning: 'medium' },
@@ -138,9 +142,9 @@ const USAGE_DAYS = 30;
 
 /** Waiting between checks on a background answer, the longest an answer may stay queued, and per-job time limits. */
 export const openAITiming = { pollMs: 4_000, queuedLimitMs: 5 * 60_000, httpTimeoutMs: 60_000 };
-const OPENAI_TIME_LIMIT: Record<string, number> = { crypto_claims: 15 * 60_000, crypto_topics: 25 * 60_000, crypto_analysis: 30 * 60_000, crypto_timeline: 15 * 60_000, crypto_dates: 4 * 60_000, crypto_creators: 5 * 60_000, crypto_ask: 3 * 60_000, crypto_prep: 8 * 60_000, crypto_prep_research: 4 * 60_000 };
+const OPENAI_TIME_LIMIT: Record<string, number> = { crypto_claims: 15 * 60_000, crypto_topics: 25 * 60_000, crypto_analysis: 30 * 60_000, crypto_timeline: 15 * 60_000, crypto_dates: 4 * 60_000, crypto_creators: 5 * 60_000, crypto_ask: 3 * 60_000, crypto_explore: 5 * 60_000, crypto_prep: 8 * 60_000, crypto_prep_research: 4 * 60_000 };
 /** Jobs a person waits on, checked every second instead of every four, so an answer shows soon after it is ready (Ask, 18 Dec 2026, approved by Mark). */
-const QUICK_POLL_MS: Record<string, number> = { crypto_ask: 1_000, crypto_prep: 1_000, crypto_prep_research: 1_000 };
+const QUICK_POLL_MS: Record<string, number> = { crypto_ask: 1_000, crypto_explore: 1_000, crypto_prep: 1_000, crypto_prep_research: 1_000 };
 
 /**
  * The wait before checking a background answer again. After a failed check it

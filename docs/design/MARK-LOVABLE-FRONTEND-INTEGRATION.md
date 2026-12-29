@@ -27,10 +27,11 @@ The earlier preserved export remains at `01-Source-Material/lovable/Timeline-Tal
 | Position | View | Purpose | Data source |
 |---|---|---|---|
 | 01 | Topics | Browse themes already present in the corpus | Stored event tags, events, sources, and claims |
-| 02 | Timeline | Inspect unique events and every dated reference across all available years | Stored event dates and resolved connections |
-| 03 | Prep | Have a question answered from the claims that fit it, make posts, talking points or a blog post of the answer, and plan what goes out when (redesigned with Mark, 26, 28 and 29 December 2026) | OpenAI direct with a fixed pack of evidence, checks on figures, names and lengths, and exact sources |
-| 04 | Haseeb bot | Generate in Haseeb's supplied creator reference | Existing Creator Reference lens, Hermes, stored evidence, and citations |
-| 05 | Tarun bot | Generate in Tarun's supplied creator reference | Existing Creator Reference lens, Hermes, stored evidence, and citations |
+| 02 | Explore | Go deep on a question: an answer from all sources that bear on it, questions that lead on, follow-ups, and a trail that shows the way back (designed with Mark, 28 and 29 December 2026) | OpenAI direct on the stored claims, with every line compared with its source; the web only on his click |
+| 03 | Timeline | Inspect unique events and every dated reference across all available years | Stored event dates and resolved connections |
+| 04 | Prep | Have a question answered from the claims that fit it, make posts, talking points or a blog post of the answer, and plan what goes out when (redesigned with Mark, 26, 28 and 29 December 2026) | OpenAI direct with a fixed pack of evidence, checks on figures, names and lengths, and exact sources |
+| 05 | Haseeb bot | Generate in Haseeb's supplied creator reference | Existing Creator Reference lens, Hermes, stored evidence, and citations |
+| 06 | Tarun bot | Generate in Tarun's supplied creator reference | Existing Creator Reference lens, Hermes, stored evidence, and citations |
 
 Topic detail is the only nested user-facing route. Previous dashboard screens and utility routes remain preserved in source where needed by backend contracts, but are not exposed through routing or navigation.
 
@@ -95,6 +96,7 @@ All visible totals are read from production APIs. The only fixed values are inte
 | `POST /api/studio/drafts` | Accepts optional `source_ids`, supports `x_post`, and requires periods for review formats |
 | `GET /api/timeline` | Returns source provenance, real reference counts, key source takeaways, and source context |
 | `POST /api/prep/jobs`, `GET /api/prep/jobs/:id` | Find the claims for a question, look up outside facts, write a piece or change it, in the background (since 26 December 2026; replaces `POST /api/prep`) |
+| `/api/explore`, `/api/explore/trails` and `/api/explore/jobs` | Start a trail, go on from a stop, sort all sources on a question over time, and take a trail into Prep (since 29 December 2026; see the dashboard README, "Explore") |
 | `POST /api/creator` | Returns validated Haseeb or Tarun outputs, evidence cards, and append-only revisions |
 
 Migration `007 ask_history` adds the successful Ask history table. It is forward only and runs against the existing single database.

@@ -11,8 +11,10 @@ export type Format = 'x' | 'thread' | 'linkedin' | 'points' | 'blog';
 export type Settings = {
   question: string; topic: string | null; format: Format; audience: string | null; audience_note: string;
   tones: Tone[]; goal: string; length?: string;
+  /** The Explore trail it comes from, with what was worked out on it, one step after the other. */
+  trail?: { id: string; name: string; story: string[] };
 };
-export type Preset = { id: string; name: string; settings: Omit<Settings, 'question' | 'topic'> };
+export type Preset = { id: string; name: string; settings: Omit<Settings, 'question' | 'topic' | 'trail'> };
 export type Setup = {
   formats: Array<{ id: Format; label: string; note: string; takes: string }>;
   audiences: Array<{ id: string; label: string }>;
@@ -64,7 +66,7 @@ export type Piece = {
   careful: string[]; warnings: string[]; compared?: boolean; fixed?: string[]; pack: { items: PackItem[] }; coverage: Coverage | null; connections: Connection[]; outside: Outside[];
   from?: { id: string; format: Format };
 };
-export type Job = { id: string; kind: string; status: 'running' | 'done' | 'failed'; stage: string; seconds: number; result?: any; error?: { code: string; message: string } };
+export type { Job } from './jobs';
 
 export const labelOf = (list: ReadonlyArray<{ id: string; label: string }>, id: string | null | undefined) => list.find((item) => item.id === id)?.label ?? '';
 export const lowerFirst = (text: string) => (/^\p{Lu}\p{Lu}/u.test(text) ? text : text.charAt(0).toLowerCase() + text.slice(1));

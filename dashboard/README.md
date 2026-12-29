@@ -1112,14 +1112,15 @@ back button goes back along the trail too.
    would start from, and every claim that bears on the question.
 3. Each line is compared with its source, first by the site (every figure, name, date,
    quote and citation), then by a second request as in Prep. Only lines that fail are
-   written again, once. What still does not hold up stays with a note beside it. Who
-   someone is, a proposed question or a note on a source that the evidence does not have
-   is left out.
+   written again, twice at most. What still does not hold up stays with a note beside
+   it. Who someone is, a proposed question or a note on a source that the evidence does
+   not have is left out.
 
 Beside the answer stand the trail, with every stop's answer in short, and where the
 answer comes from; above it how one got there; below it the questions to go on with,
 the topics it touches, and names with the number of claims that mention them, both
-counted by the site. A number in the answer shows its claim right there. When
+counted by the site; a person counts by the last name alone as well, unless it stands
+next to somebody else's first name. A number in the answer shows its claim right there. When
 nothing is left to open, the page leads back to the nearest stop with an open
 question. Highlighting words in an answer asks about just those. A question he does
 not want can be put aside. An answer can be asked for again, also from
@@ -1150,8 +1151,11 @@ them the largest and half the newest, when he asks for them, and kept as
 visit. Before the first time, the strongest topics stand there instead.
 
 How answers are written is the page instruction "Explore" in Control center. Nothing is
-asked of an AI without a click that says what it costs; the amounts on the page are
-estimates from the size of the requests (about 15 cents for an answer).
+asked of an AI without a click that says what it costs. The amounts were measured on the
+live site on 29 December 2026: an answer 5 to 10 cents in 25 to 65 seconds, readable
+after 20 to 45; from Astra 17 cents in a minute; searching the web 28 cents on top and
+another minute, because up to eight searches bring in a lot of text; sorting the sources
+6 cents; suggested questions 2 cents.
 
 Trails need no table: each is a row in `generation_meta` (`explore.trail.<id>`), and
 each answer another (`explore.stop.<trail>.<stop>`), with the claims it cites as they

@@ -199,7 +199,7 @@ export const requestFor = (settings: PrepSettings, pack: Pack, extra: string[]) 
   ...extra, packText(pack, settings.format),
 ].join('\n\n');
 /** Harder versions of the question for Mark to pick from, so that he never has to think one up before anything is written. */
-export const DEEPER = `deeper: three to ${PREP_LIMITS.deeper} harder versions of QUESTION for Mark to go on with, each a whole question of at most 18 words that stands on its own: who loses, what it costs and whom, where the answer breaks, what happens next, what someone should do about it. The same subject, never QUESTION in other words. The evidence can at least begin to answer each. The hardest last.`;
+export const DEEPER = 'deeper: three to five harder versions of QUESTION for Mark to go on with, each a whole question of at most 18 words that stands on its own: who loses, what it costs and whom, where the answer breaks, what happens next, what someone should do about it. The same subject, never QUESTION in other words. The evidence can at least begin to answer each. The hardest last.';
 export const KEEP = 'Change only what CHANGE asks for and what has to change with it. Keep every other word, id and tag exactly as it is. The rules above still hold.';
 
 /* ------------------------------------------------------------------ *

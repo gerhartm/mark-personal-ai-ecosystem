@@ -1183,7 +1183,7 @@ describe('a blog post', () => {
     const blog = piece.blog!;
     expect(sent('compare')[0].input).toContain(`TEXTS\nThe argument:\n${ARGUMENT}\n\nThe title "A contrast":`);
     expect(instructions).toContain('argument: before anything else, the answer to QUESTION as the one thing this post argues');
-    expect(instructions).toContain('deeper: three to 5 harder versions of QUESTION');
+    expect(instructions).toContain('deeper: three to five harder versions of QUESTION');
     expect(blog.argument).toBe(ARGUMENT);
     expect(blog.title).toBe('The market that never closes needs money that does not either');
     expect(blog.titles.map((title) => title.id)).toEqual(['flip', 'hard', 'number']);

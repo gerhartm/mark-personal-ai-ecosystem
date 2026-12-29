@@ -38,7 +38,7 @@ export function ExploreTrail() {
         <p className="explore-mono"><Link className="explore-link" to="/explore">Explore</Link> · {trail.name} · The whole trail</p>
         <Link className="explore-button is-plain" to={trailHref(id, trail.at)}>Back to where I was</Link>
       </div>
-      <Name trail={trail} rename={async (name) => { await change({ name }); invalidate('/explore'); }}>{plural(count.visited, 'stop')}, {plural(count.open, 'question')} still open. Click any of them to go there.</Name>
+      <Name trail={trail} rename={async (name) => { await change({ name }); invalidate('/explore'); }}>{plural(count.visited, 'stop')}, {plural(count.open, 'question')} still open. Click a stop to go there{count.open ? `, or an open question to have it answered (${COST.answer})` : ''}.</Name>
       {aside ? <p className="explore-note" role="status">Taken off the trail: “{aside.question}”. <button type="button" className="explore-textlink" onClick={() => void putAside(aside, false)}>Put it back</button></p> : null}
       <Map trail={trail} aside={(stop) => void putAside(stop, true)} />
       {count.visited ? <Story trail={trail} /> : null}

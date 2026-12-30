@@ -31,6 +31,20 @@ export type Setup = {
   web: boolean;
 };
 
+/** What each step costs on the models it runs on, as measured on the live site on 30 December 2026. */
+export const COST = { look: 'about 5 cents', web: 'about 15 cents', write: '15 to 35 cents' };
+
+/** Words that say nothing about what a question is about. */
+const ORDINARY = new Set(('the and for are but not you all any can has had have was were who why how what when where which will would could should did does done its our out own his her him she they them their there then than this that these those '
+  + 'with from about into onto over under after before again also been being both each even ever just only other some such still through very really here more most much many less like same get gets got give good make made need take want way work now new may one two too your mean means say says said think ask tell know use used lot thing things people happen happens next today don doesn didn isn aren won').split(' '));
+/** The words a text is about, short enough that "laws" is "law" and "regulators" is "regulation". */
+const subjectWords = (text: string) => new Set((text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((word) => !ORDINARY.has(word)).map((word) => word.replace(/(?<=\p{L}{3})s$/u, '').slice(0, 6)));
+/** Whether a question is still about what a text is about: at least half of its words come up there. */
+export function sameSubject(question: string, text: string) {
+  const [words, known] = [[...subjectWords(question)], subjectWords(text)];
+  return words.filter((word) => known.has(word)).length * 2 >= words.length;
+}
+
 export type NameCount = { name: string; claims: number; newest: string | null };
 export type Coverage = { text: string; missing: string | null; names: NameCount[] };
 export type Claim = { ref: string; text: string; source_id: string; source: string; said: string | null; url: string | null };

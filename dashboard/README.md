@@ -1152,10 +1152,13 @@ visit. Before the first time, the strongest topics stand there instead.
 
 How answers are written is the page instruction "Explore" in Control center. Nothing is
 asked of an AI without a click that says what it costs. The amounts were measured on the
-live site on 29 December 2026: an answer 5 to 10 cents in 25 to 65 seconds, readable
-after 20 to 45; from Astra 17 cents in a minute; searching the web 28 cents on top and
-another minute, because up to eight searches bring in a lot of text; sorting the sources
-6 cents; suggested questions 2 cents.
+live site on 29 and 30 December 2026: an answer 5 to 10 cents in 25 to 65 seconds,
+readable after 20 to 45; from Astra 16 or 17 cents in 40 to 60 seconds; searching the web
+28 cents on top and another minute, because up to eight searches bring in a lot of text;
+sorting the sources 6 cents; suggested questions 2 cents. The model picked for Explore
+in Control center (`crypto_explore`) writes the answers only, so the price on a button
+follows it; finding the claims, sorting, suggesting and comparing stay with
+`crypto_prep_research`.
 
 Trails need no table: each is a row in `generation_meta` (`explore.trail.<id>`), and
 each answer another (`explore.stop.<trail>.<stop>`), with the claims it cites as they
@@ -1202,6 +1205,13 @@ are taken out of both. The answer is kept in memory for an hour, for every
 format, so the same question is not paid for twice. How often the
 research mentions the names in the question is counted without an AI; a company
 called like a thing, such as Bridge, counts only where it is written as a name.
+The claims that came with a trail stay while its question is only put in other
+words. When less than half of the words of a new question come up in the trail's
+question, name and steps, it is about something else: it gets claims of its own,
+the page says that the trail stayed out, and "Take it back" undoes that
+(`sameSubject` in the website's `lib/prep.ts`). What leaving the question changes
+on the page waits until a pressed button is let go, because it could move the
+button away under the pointer, and the click would be lost.
 
 **From outside.** "Search the web" looks up what the research lacks, only when
 Mark presses it: his question and a phrase for what is missing go to OpenAI's web
@@ -1222,8 +1232,9 @@ leaves open. A question about who or which gets one part for each of them. When
 the question is only the title of a topic, the answer is what its reader would
 ask about it first. The posts follow from it: two drafts, or one thread, each
 making one thing the answer says its point, and none about something the answer
-does not say. Each comes with three other first lines of different kinds
-(`openings`). Under them stand three to five harder versions of the question
+does not say. A claim that does not help to answer the question is left out of
+the answer, also when Mark ticked it. Each comes with three other first lines of
+different kinds (`openings`). Under them stand three to five harder versions of the question
 (`deeper`), and above them another format when the question asks for more than
 this one holds (`better`). Talking points come as an opener, three to five points
 with what backs them up, answers to pushback, questions to ask, a close, what to
@@ -1271,6 +1282,11 @@ an item cited there, a name or a date in the pack or the question, and words in
 quotation marks in a passage exactly like that. Length (as X counts it), the
 number of posts in a thread, emoji, hashtags and links are checked as well. An
 office or a body, such as Secretary or Senate, is not taken for an unknown name.
+Since 30 December 2026 neither is a first name in front of the last name of
+someone in the evidence ("Ada Cole" for "Governor Cole"), a body spelled out or
+cut short, or a month that opens a sentence (`sameAsKnown`): such names were among
+the reasons why all three pieces of that day's live tests were written a second
+time.
 Then a second model (`crypto_prep_research`, `prep-check.ts`) reads every text
 next to the evidence and lists what a source does not say: someone else did it,
 a plan told as done, another amount or product, a cause nobody gave. It has to
@@ -1291,6 +1307,11 @@ above the draft, because Mark reads and edits every draft before he uses it. Wha
 was put right is listed there as well, folded away (`fixed`). When the second
 model does not answer, the piece is saved and its page says it was not compared
 (`compared`, `mismatches`). It is a model as well, so it can miss something.
+
+**What it costs**, measured on the live site on 30 December 2026: looking through
+the research about 5 cents in 25 seconds, a web search about 13 cents in as long,
+and a piece about 15 cents in a minute, or 31 to 35 cents in a minute and a half
+when it had to be put right. The page says so where each is started.
 
 **Afterwards** he can ask for a change, to the answer as well; put another first
 line above a post, word for word and without an AI, while the old one stays in the

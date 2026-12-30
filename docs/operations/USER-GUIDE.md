@@ -134,7 +134,8 @@ left off".
   sources: as an X post, a thread, a LinkedIn post, talking points or a blog post. The
   claims are ticked already, so nothing has to be looked for again.
 - Not happy with an answer? **Answer again with Astra** uses the stronger model (about
-  20 cents).
+  17 cents). To have it write every answer, pick it for Explore in Control center, AI
+  connection. The prices on the page follow.
 - Every line is compared with its source, and one that didn't hold up is written
   again. When a line still doesn't match, a red note stands below it. Read the claim
   behind a number before you repeat something important.
@@ -202,15 +203,17 @@ to that source.
    points for a meeting, or a blog post.
 2. Write your question, or start from a topic. When you leave the field, the site
    looks through your research for the claims that fit and says what is missing.
-   That costs about 5 cents a question.
+   That costs about 5 cents a question. Coming from a trail in Explore, its claims
+   are there already. Putting the question in other words keeps them; when you ask
+   about something else, the trail stays out, and "Take it back" brings it back.
 3. Tick the claims to build on. "Search the web" looks up what is missing (about
-   10 cents). What it finds is marked "web" everywhere, because it is not in your
+   15 cents). What it finds is marked "web" everywhere, because it is not in your
    research.
 4. Pick who it is for, one or two tones and a goal. For a blog post, pick how long
    it should be as well. First lines to choose from and harder questions come with
    the result, so there is nothing to think up here.
-5. Press the green button. It takes about a minute and about 10 cents, and up to
-   twice that when something had to be put right. You can leave the page: the
+5. Press the green button. It takes one to two minutes and about 15 cents, or up to
+   35 when something had to be put right first. You can leave the page: the
    result is kept in Saved work. No time now? "Keep it for later" puts the question
    with all your choices among the ideas in Drafts and planning.
 
@@ -259,7 +262,7 @@ still to go out. Below the week are two lists:
   stay and the rest are swapped for new ones, as often as you want, until you have
   five. Ideas you kept and questions of your own are in the same list. Each one you
   tick gets a day, a format and a tone, which you can change. "Write these 5"
-  writes the answer and one post for each. It takes a few minutes and about 15 to 25
+  writes the answer and one post for each. It takes a few minutes and about 20 to 40
   cents each, because each one also looks for its claims first. You can leave the
   page; each post shows up on its day. One that fails stays there as an idea with
   the reason and a "Try again".

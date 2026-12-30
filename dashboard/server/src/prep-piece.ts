@@ -23,7 +23,7 @@ import { readMarked, type Marked } from './prep-text.js';
 import { DATE_FIELDS, todayUtc } from './release-dates.js';
 import { StudioInputError, type StudioTemplate } from './studio.js';
 import { inventedDates } from './topic-analysis.js';
-import { loadClaims, ungroundedNames } from './topic-organization.js';
+import { loadClaims, NOT_NAMES, ungroundedNames } from './topic-organization.js';
 import { parseHermesJson, saveWorkflowDraft, saveWorkflowResult } from './workflows.js';
 
 export const PREP_TASK = 'crypto_prep';
@@ -158,6 +158,7 @@ export const evidenceRules = () => [
   'Write so that AUDIENCE gets it at once: say in two or three words what a term means that they may not use, and leave out what they know.',
   'The reader has seen nothing before this text. The first time an example, a person or a product comes up, introduce it: "a $25 charger", never "the $25 charger".',
   'Write like someone who knows the subject and talks well: concrete nouns, active verbs, no filler, no lists of three for the rhythm, no "game-changer", "in today\'s world" or "leverage" as a verb.',
+  'Say what is, and leave it at that. Never add what it is not to be on the safe side, such as "a proposal, not a promise" or "that is a plan, not a finding", unless the reader would really believe the other.',
 ];
 
 /** The parts of Mark's instruction that are about one kind of piece, by the names they start with. */
@@ -196,7 +197,7 @@ export const toneMarks = (settings: PrepSettings, each: string) => (settings.ton
 
 /** What Mark worked out on an Explore trail: a post takes what carries it, a longer piece goes the same way. */
 const storyText = ({ trail, format }: PrepSettings) => (trail ? [
-  `WHAT MARK WORKED OUT (he went through this subject step by step before he came here; the evidence for each step is below)\n${trail.story.map((step, index) => `${index + 1} ${step}`).join('\n')}\n${format === 'points' || format === 'blog' ? 'Lead the reader along these steps, in this order, unless another order makes the piece clearer.' : 'The answer holds all of it. A post takes the one or two steps that make its argument.'}`,
+  `WHAT MARK WORKED OUT (he went through this subject step by step before he came here; the evidence for each step is below)\n${trail.story.map((step, index) => `${index + 1} ${step}`).join('\n')}\n${format === 'points' || format === 'blog' ? 'Lead the reader along these steps, in this order, unless another order makes the piece clearer.' : 'The answer holds all of it; a step about something else than its other parts gets a part of its own. A post takes the one or two steps that make its argument.'}`,
 ] : []);
 export const requestFor = (settings: PrepSettings, pack: Pack, extra: string[]) => [
   `TODAY\n${todayUtc()}`, `QUESTION\n${settings.question}`, `AUDIENCE\n${audienceText(settings)}`,
@@ -220,7 +221,7 @@ const GENERAL = new Set(('I AI AIs API APIs APR APY AML ATH AMM AMMs AUM ACH AE 
   + 'SVP SWIFT TAM T-bill T-bills TGE TPS TVL UK UI URL US USA USD UTC UX VC VCs VP Web America Americans American Europe European Europeans Asia Asian Africa African Latin Western East West North South Internet English London New York '
   + 'Wall Street Main Christmas Mark Bitcoin Ethereum Crypto Stablecoin Stablecoins '
   // Offices and bodies: a title in front of a name is no name of its own.
-  + 'Secretary Senator Senators Representative Representatives President Governor Chair Chairman Chairwoman Comptroller Commissioner Minister Congress Senate House Treasury Federal Reserve Fed Committee Subcommittee Commission Administration White Capitol Act Bill Law State States').split(' '));
+  + 'Secretary Senator Senators Representative Representatives President Governor Chair Chairman Chairwoman Comptroller Commissioner Minister Congress Senate House Treasury Federal Reserve Fed Committee Subcommittee Commission Administration Office Department Bureau Board Agency White Capitol Act Bill Law State States').split(' '));
 
 /** Wording about the request instead of the subject. "My reading is ..." stays: these are posts of his own. */
 const REQUEST_NAMES = /\b(?:CLAIMS|OUTSIDE FACTS?|OBJECTIONS)\b/;
@@ -232,6 +233,29 @@ const quotes = (text: string) => [...text.matchAll(/“([^”\n]+)”|"([^"\n]+)
 
 /** The first word of each sentence, whose capital does not tell whether it is a name. */
 const openings = (line: string) => line.split(/(?<=[.!?:;])\s+/u).flatMap((sentence) => /^[^\p{L}\p{N}]*(\p{Lu}[\p{L}\p{N}]*)/u.exec(sentence)?.[1] ?? []);
+
+/** A word in front of a last name that says it is a person: "Senator Cole". */
+export const TITLE = /^(?:senators?|sen|representatives?|rep|congress(?:man|woman)|secretary|governors?|gov|presidents?|chair(?:man|woman|s)?|commissioners?|comptroller|director|judge|justice|minister|ceo|cto|founders?|co-?founders?|mr|mrs|ms|dr|professor|prof)\.?$/iu;
+/** And one behind it: "Cole said". */
+const SAYS = /^(?:said|says|told|tells|wrote|writes|argued|argues|warned|warns|testified|voted)$/u;
+/** The capitalised words of each name of several words: "Office of the Comptroller of the Currency" is Office, Comptroller, Currency. */
+const longNames = (text: string) => (text.match(/\p{Lu}[\p{L}'’-]*(?:(?: (?:of|for|and|on|in|to|the|&))* \p{Lu}[\p{L}'’-]*)+/gu) ?? []).map((name) => name.split(' ').filter((word) => /^\p{Lu}/u.test(word)));
+/** Every three or more of those words in a row, with what they are for short: OCC. */
+const shortened = (words: string[]) => words.flatMap((_word, from) => words.slice(from + 2).map((_end, more) => words.slice(from, from + more + 3))).map((row) => ({ row, short: row.map((word) => word[0]).join('') }));
+/**
+ * Names that need no source of their own, because the evidence has the person or
+ * the body under another name: a first name in front of the last name of someone
+ * in it ("Ada Cole" for "Governor Cole"), and a name spelled out or for short.
+ * A last name that the writer adds to a first name is still one nobody gave.
+ */
+export function sameAsKnown(name: string, text: string, support: string) {
+  const inSupport = (word: string) => [...support.matchAll(new RegExp(`(?:([\\p{L}-]+)\\.? )?(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])(?: (\\p{Ll}+))?`, 'gu'))];
+  if (/^\p{Lu}+$/u.test(name)) return longNames(support).some((words) => shortened(words).some(({ short }) => short === name));
+  if (longNames(text).some((words) => shortened(words).some(({ row, short }) => row.includes(name) && inSupport(short).length))) return true;
+  if (!/^\p{Lu}\p{Ll}+$/u.test(name)) return false;
+  const lasts = [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${name}(?![\\p{L}\\p{N}])(?: (\\p{Lu}[\\p{L}-]+))?`, 'gu'))].map((match) => match[1]);
+  return lasts.every((last) => last && inSupport(last).some(([, before, after]) => TITLE.test(before ?? '') || SAYS.test(after ?? '')));
+}
 
 /** Figures, names, dates and quotes in one text, against the evidence it cites and the whole pack. */
 export function factIssues(label: string, text: string, cited: Iterable<string>, context: Facts): Issue[] {
@@ -247,7 +271,7 @@ export function factIssues(label: string, text: string, cited: Iterable<string>,
     });
   }
   const lines = text.split('\n');
-  const names = [...new Set([...lines.flatMap((line) => ungroundedNames(line, context.everything)), ...lines.flatMap(openings).filter(context.unknownName)])].filter((name) => !GENERAL.has(name));
+  const names = [...new Set([...lines.flatMap((line) => ungroundedNames(line, context.everything)), ...lines.flatMap(openings).filter(context.unknownName)])].filter((name) => !GENERAL.has(name) && !sameAsKnown(name, text, context.everything));
   if (names.length) issues.push({ serious: true, ai: `${label}: ${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} not in the evidence or the question. Leave ${names.length === 1 ? 'that name' : 'those names'} out.`, mark: `${label} names ${names.join(', ')}, which neither your question nor the evidence mentions.` });
   const dates = inventedDates(text, `${context.everything}\n${todayUtc()}`);
   if (dates.length) issues.push({ serious: true, ai: `${label}: ${dates.join(', ')} is a date no evidence gives.`, mark: `${label} gives the date ${dates.join(', ')}, which no source has.` });
@@ -283,7 +307,8 @@ export function factsOf(question: string, pack: Pack): Facts {
   const claims = loadClaims();
   const seen = new Map<string, boolean>();
   const unknownName = (word: string) => {
-    if (word.length < 3 || known.includes(word.toLowerCase())) return false;
+    // A month or a day that opens a sentence is no name; whether a date is right is checked by itself.
+    if (word.length < 3 || NOT_NAMES.has(word.toLowerCase()) || known.includes(word.toLowerCase())) return false;
     if (!seen.has(word)) seen.set(word, isKnownName(word, claims));
     return seen.get(word)!;
   };

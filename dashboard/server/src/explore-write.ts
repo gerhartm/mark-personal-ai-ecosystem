@@ -49,6 +49,6 @@ export function forPrep(id: unknown, stops: unknown) {
   return {
     question: visited[0].question, trail: { id: trail.id, name: trail.name, story: visited.slice(0, PREP_LIMITS.story).map((stop) => stop.line ?? stop.take ?? stop.question) },
     connections, outside: [...facts.values()].slice(0, MOST.facts),
-    coverage: coverageFrom({ text: `From your trail "${trail.name}": ${plural(visited.length, 'stop')}, with the ${plural(connections.length, 'claim')} and ${plural(Math.min(facts.size, MOST.facts), 'fact')} from the web that their answers rest on.`.replace(' and 0 facts from the web', '') }),
+    coverage: coverageFrom({ text: `From your trail "${trail.name}": ${plural(visited.length, 'stop')}, with the ${plural(connections.length, 'claim')} and ${plural(Math.min(facts.size, MOST.facts), 'fact')} from the web that ${visited.length === 1 ? 'its answer rests' : 'their answers rest'} on.`.replace(' and 0 facts from the web', '') }),
   };
 }

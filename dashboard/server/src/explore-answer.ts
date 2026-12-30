@@ -19,7 +19,7 @@ import { changeStop, inSight, loadAnswer, loadTrail, nameTrail, pathTo, propose,
 import type { Stage } from './page-jobs.js';
 import { compareWithSources, SHORT_ANSWER, type NamedText } from './prep-check.js';
 import { candidateClaims, claimItems, evidenceText, missingFigures, rankClaims, sourceName, topicChoices, type OutsideFact, type PackItem } from './prep-evidence.js';
-import { factIssues, factsOf, flat, list, mismatchIssue, oneLine, unknownIssue, type Facts, type Issue } from './prep-piece.js';
+import { factIssues, factsOf, flat, list, mismatchIssue, oneLine, TITLE, unknownIssue, type Facts, type Issue } from './prep-piece.js';
 import { findOutside, RESEARCH_TASK } from './prep-research.js';
 import { readMarked, writeMarked, type Marked } from './prep-text.js';
 import { getPageInstructions } from './prompt-controls.js';
@@ -363,7 +363,6 @@ export function claimsWith(name: string, claims: ClaimRow[]) {
   return claims.filter((claim) => (claim.text.match(pattern) ?? []).some((match) => !capital || /\p{Lu}/u.test(match)));
 }
 
-const TITLE = /^(?:senators?|sen|representatives?|rep|congress(?:man|woman)|secretary|governors?|gov|presidents?|chair(?:man|woman|s)?|commissioners?|comptroller|director|judge|justice|minister|ceo|cto|founders?|co-?founders?|mr|mrs|ms|dr|professor|prof)\.?$/iu;
 /**
  * The claims about a name or a term. People are mostly called by their last
  * name ("Senator Lind", "Lind's bill"), so one with a first and a last name

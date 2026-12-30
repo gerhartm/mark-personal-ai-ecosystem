@@ -1080,7 +1080,7 @@ describe('writing from a trail', () => {
     const done = await vi.waitFor(async () => { const now = (await owner('GET', `/api/prep/jobs/${job.id}`)).json(); if (now.status === 'running') throw new Error('running'); return now; });
     expect(done.status).toBe('done');
     const written = sent('prep').at(-1)!;
-    expect(written.input).toContain(`WHAT MARK WORKED OUT (he went through this subject step by step before he came here; the evidence for each step is below)\n1 ${PEOPLE().line}\n2 ${POINTS().line}\nThe answer holds all of it.`);
+    expect(written.input).toContain(`WHAT MARK WORKED OUT (he went through this subject step by step before he came here; the evidence for each step is below)\n1 ${PEOPLE().line}\n2 ${POINTS().line}\nThe answer holds all of it; a step about something else than its other parts gets a part of its own.`);
     const piece = (await owner('GET', `/api/workflows/${done.result.id}`)).json().revisions[0].result;
     expect(piece.settings.trail).toEqual(all.trail);
   });
@@ -1093,7 +1093,7 @@ describe('writing from a trail', () => {
     const taken = (await owner('GET', `/api/explore/trails/${trail}/prep`)).json();
     expect(taken.outside).toEqual([{ fact: 'Lena Forsberg takes over the committee in January 2027.', date: '2026-12-14', url: 'https://news.example/f', title: 'Forsberg to lead', picked: true }]);
     expect(taken.connections).toEqual([]);
-    expect(taken.coverage.text).toBe('From your trail "The Harbor Act": 1 stop, with the 0 claims and 1 fact from the web that their answers rest on.');
+    expect(taken.coverage.text).toBe('From your trail "The Harbor Act": 1 stop, with the 0 claims and 1 fact from the web that its answer rests on.');
   });
 });
 

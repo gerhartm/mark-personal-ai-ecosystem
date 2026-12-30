@@ -1108,4 +1108,21 @@ describe('Control center', () => {
     expect(sent('answer')[0].instructions).toContain('Always say it in the words of a sailor.');
     prompts.restorePromptControl('explore', 'mark');
   });
+
+  it('answers with the model picked for Explore, and the page is told which one that is', async () => {
+    const { trail, stop } = await started();
+    const views = async () => [(await owner('GET', '/api/explore')).json(), (await owner('GET', `/api/explore/trails/${trail}`)).json().trail].map((view) => view.model);
+    expect(await views()).toEqual(['gpt-6.2-sol', 'gpt-6.2-sol']);
+    const page = (await owner('GET', '/api/ai/connection')).json();
+    const jobs = Object.fromEntries(page.jobs.map((job: any) => [job.task, job.route]));
+    const save = async (model: string) => expect((await owner('PUT', '/api/ai/connection', { jobs: { ...jobs, crypto_explore: { via: 'openai', model, reasoning: 'medium' } } })).statusCode).toBe(200);
+    await save('gpt-6.2-astra');
+    try {
+      expect(await views()).toEqual(['gpt-6.2-astra', 'gpt-6.2-astra']);
+      requests.length = 0;
+      await next(trail, { stop, again: true });
+      // Only the answers: finding the claims and comparing the lines stay with the lighter model.
+      expect([sent('look')[0].model, sent('answer')[0].model, sent('compare')[0].model]).toEqual(['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.2-sol']);
+    } finally { await save('gpt-6.2-sol'); }
+  });
 });

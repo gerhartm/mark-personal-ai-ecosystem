@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ErrorState, LoadingRows } from '../components/Desk';
 import { api, invalidate } from '../lib/api';
 import { plural } from '../lib/desk';
-import { COST, inOrder, isOpen, tally, trailHref, type Trail, type TrailStop } from '../lib/explore';
+import { answerCost, inOrder, isOpen, tally, trailHref, type Trail, type TrailStop } from '../lib/explore';
 import type { Format } from '../lib/prep';
 import { messageOf } from './Explore';
 import { useTrail } from './ExploreStop';
@@ -38,7 +38,7 @@ export function ExploreTrail() {
         <p className="explore-mono"><Link className="explore-link" to="/explore">Explore</Link> · {trail.name} · The whole trail</p>
         <Link className="explore-button is-plain" to={trailHref(id, trail.at)}>Back to where I was</Link>
       </div>
-      <Name trail={trail} rename={async (name) => { await change({ name }); invalidate('/explore'); }}>{plural(count.visited, 'stop')}, {plural(count.open, 'question')} still open. Click a stop to go there{count.open ? `, or an open question to have it answered (${COST.answer})` : ''}.</Name>
+      <Name trail={trail} rename={async (name) => { await change({ name }); invalidate('/explore'); }}>{plural(count.visited, 'stop')}, {plural(count.open, 'question')} still open. Click a stop to go there{count.open ? `, or an open question to have it answered (${answerCost(trail.model)})` : ''}.</Name>
       {aside ? <p className="explore-note" role="status">Taken off the trail: “{aside.question}”. <button type="button" className="explore-textlink" onClick={() => void putAside(aside, false)}>Put it back</button></p> : null}
       <Map trail={trail} aside={(stop) => void putAside(stop, true)} />
       {count.visited ? <Story trail={trail} /> : null}
@@ -101,7 +101,7 @@ function Map({ trail, aside }: { trail: Trail; aside: (stop: TrailStop) => void 
         })}
         {rows.map(({ stop }) => (
           <div key={stop.id} className={`explore-node${isOpen(stop) ? ' is-open' : ''}${stop.id === trail.at ? ' is-here' : ''}`} style={{ left: place.get(stop.id)!.x, top: place.get(stop.id)!.y, width: W, height: height(stop) }}>
-            <Link to={trailHref(trail.id, stop.id)} state={isOpen(stop) ? { open: true } : undefined} title={isOpen(stop) ? `Still open: get the answer, ${COST.answer}` : undefined}><span className="explore-clamp">{stop.question}</span>{stop.visited && stop.take ? <small className="explore-clamp">{stop.take}</small> : stop.job ? <small>being answered…</small> : null}</Link>
+            <Link to={trailHref(trail.id, stop.id)} state={isOpen(stop) ? { open: true } : undefined} title={isOpen(stop) ? `Still open: get the answer, ${answerCost(trail.model)}` : undefined}><span className="explore-clamp">{stop.question}</span>{stop.visited && stop.take ? <small className="explore-clamp">{stop.take}</small> : stop.job ? <small>being answered…</small> : null}</Link>
             {stop.from && isOpen(stop) ? <button type="button" className="explore-aside" aria-label={`Take off the trail: ${stop.question}`} title="Not interested: take it off the trail" onClick={() => aside(stop)}>×</button> : null}
           </div>
         ))}

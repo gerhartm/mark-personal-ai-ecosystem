@@ -18,7 +18,7 @@ export type TrailStop = {
   job: string | null;
 };
 /** web: whether the web can be searched at all. */
-export type Trail = { id: string; name: string; created_at: string; updated_at: string; at: string; stops: TrailStop[]; web: boolean };
+export type Trail = { id: string; name: string; created_at: string; updated_at: string; at: string; stops: TrailStop[]; web: boolean; model: string };
 export type Going = { trail: Trail; stop: string; job: { id: string } | null };
 
 export type Group = { name: string; mark: string; tone: 'up' | 'down' | 'out' | 'now' | null; rows: Array<{ name: string; who: string; cells: Array<Marked | null> }> };
@@ -43,15 +43,13 @@ type Amount = { claims: number; sources: number; newest: string | null };
 export type Idea = Amount & { question: string };
 export type ExploreStart = { trails: TrailCard[]; made_at: string | null; ideas: Idea[]; topics: Array<Amount & { key: string; title: string }>; web: boolean; model: string };
 
-/** What things cost, measured on the live site on 29 December 2026; the page says it before a click that pays. */
-export const COST = {
-  answer: 'about 8 cents',
-  /** Searching the web on top of an answer, and the two together. */
-  web: 'up to 30 cents', lookup: 'up to 40 cents',
-  river: 'about 6 cents', ideas: 'about 2 cents', stronger: 'about 20 cents',
-};
-/** The model that answers a question again when the usual one is not good enough. */
+/** What things cost, measured on the live site on 29 and 30 December 2026; the page says it before a click that pays. `web` comes on top of an answer. */
+export const COST = { web: 'up to 30 cents', river: 'about 6 cents', ideas: 'about 2 cents' };
+/** The stronger model, which also answers a question again when the usual one was not good enough. */
 export const STRONGER = 'gpt-6.2-astra';
+/** An answer, and one with a search of the web, by the model that writes it. */
+export const answerCost = (model: string) => (model === STRONGER ? 'about 17 cents' : 'about 8 cents');
+export const lookupCost = (model: string) => (model === STRONGER ? 'up to 50 cents' : 'up to 40 cents');
 
 /* ------------------------------------------------------------------ *
  * Paths

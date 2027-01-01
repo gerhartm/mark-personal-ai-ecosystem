@@ -9,7 +9,7 @@ import type { Connection, OutsideFact } from './prep-evidence.js';
 import { connectionsFrom, coverageFrom } from './prep-piece.js';
 import { PREP_LIMITS } from './prep-settings.js';
 
-const MOST = { claims: 32, perStop: 2, facts: 8 };
+const MOST = { claims: 32, perStop: 2, facts: 12 };
 const lowerFirst = (text: string) => (/^\p{Lu}{2}/u.test(text) ? text : text.charAt(0).toLowerCase() + text.slice(1));
 
 /** The stops of a trail as one goes along it: each question, then everything that came from it. */
@@ -49,6 +49,6 @@ export function forPrep(id: unknown, stops: unknown) {
   return {
     question: visited[0].question, trail: { id: trail.id, name: trail.name, story: visited.slice(0, PREP_LIMITS.story).map((stop) => stop.line ?? stop.take ?? stop.question) },
     connections, outside: [...facts.values()].slice(0, MOST.facts),
-    coverage: coverageFrom({ text: `From your trail "${trail.name}": ${plural(visited.length, 'stop')}, with the ${plural(connections.length, 'claim')} and ${plural(Math.min(facts.size, MOST.facts), 'fact')} from the web that their answers rest on.`.replace(' and 0 facts from the web', '') }),
+    coverage: coverageFrom({ text: `From your trail "${trail.name}": ${plural(visited.length, 'stop')}, with the ${plural(connections.length, 'claim')} and ${plural(Math.min(facts.size, MOST.facts), 'fact')} from the web that ${visited.length === 1 ? 'its answer rests' : 'their answers rest'} on.`.replace(' and 0 facts from the web', '') }),
   };
 }

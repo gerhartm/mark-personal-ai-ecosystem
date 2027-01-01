@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ErrorState, LoadingRows } from '../components/Desk';
 import { api, invalidate, useQuery } from '../lib/api';
 import { formatDate, plural } from '../lib/desk';
-import { COST, stopOf, trailHref, type Going, type River, type RiverClaim } from '../lib/explore';
+import { COST, lookupCost, stopOf, trailHref, type Going, type River, type RiverClaim, type Trail } from '../lib/explore';
 import { useJob, type Job } from '../lib/jobs';
 import { EXPLORE_JOBS, messageOf } from './Explore';
 import { useTrail } from './ExploreStop';
@@ -11,6 +11,8 @@ import './explore.css';
 
 const DOT = 16;
 const LANE = 19;
+/** Claims of one day stand in a block this many high. */
+const HIGH = 5;
 const DAY = 86_400_000;
 const time = (date: string) => Date.parse(`${date.length === 4 ? `${date}-07-01` : date.length === 7 ? `${date}-15` : date}T00:00:00Z`);
 
@@ -59,7 +61,7 @@ export function ExploreSources() {
       </div>
       <header className="explore-head"><h1 className="explore-title">{query.data.question}</h1>
         {river ? <p className="explore-note">{plural(river.counts.claims, 'claim')} from {plural(river.counts.sources, 'source')}. Each dot is one claim, placed when it was said. Pick a dot to read it, or step through them in order.</p> : null}</header>
-      {river ? <><Claims key={river.made_at} river={river} trail={id} stop={stop.id} /><Around river={river} trail={id} stop={stop.id} web={trail.web} /></> : jobId ? (
+      {river ? <><Claims key={river.made_at} river={river} trail={id} stop={stop.id} /><Around river={river} trail={trail} stop={stop.id} /></> : jobId ? (
         <div className="explore-working" role="status"><span className="explore-pulse" aria-hidden="true" /><div><p className="explore-serif">{job?.stage || 'Starting'}…</p><p className="explore-mono">{job ? `${job.seconds} s · ` : ''}takes about a minute. It is kept with the answer.</p></div></div>
       ) : (
         <div className="explore-open">
@@ -97,9 +99,17 @@ function Claims({ river, trail, stop }: { river: River; trail: string; stop: str
     return { dated: known, undated: all.filter((item) => !item.claim.said), from: first - room, to: last + room };
   }, [river]);
   const placed = useMemo(() => {
+    // One long show can bring a dozen claims to one row: they stand side by side, so that the row stays low.
+    const days = new Map<string, typeof dated>();
+    for (const item of dated) { const day = `${item.row} ${item.claim.said}`; days.set(day, [...(days.get(day) ?? []), item]); }
+    const spots = [...days.values()].flatMap((items) => {
+      const x = ((time(items[0].claim.said!) - from) / (to - from)) * (width - DOT);
+      const more = (Math.ceil(items.length / HIGH) - 1) * (DOT + 2);
+      const left = Math.max(0, Math.min(x - more / 2, width - DOT - more));
+      return items.map((item, index) => ({ ...item, x: left + Math.floor(index / HIGH) * (DOT + 2) }));
+    });
     const lanes: number[][] = river.rows.map(() => []);
-    return dated.map(({ claim, row }): Placed => {
-      const x = ((time(claim.said!) - from) / (to - from)) * (width - DOT);
+    return spots.sort((a, b) => a.x - b.x).map(({ claim, row, x }): Placed => {
       const free = lanes[row].findIndex((last) => x - last >= DOT + 2);
       const lane = free < 0 ? lanes[row].length : free;
       lanes[row][lane] = x;
@@ -149,7 +159,7 @@ function Claims({ river, trail, stop }: { river: River; trail: string; stop: str
 }
 
 /** What changed, who disagrees, and what nobody says. */
-function Around({ river, trail, stop, web }: { river: River; trail: string; stop: string; web: boolean }) {
+function Around({ river, trail, stop }: { river: River; trail: Trail; stop: string }) {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -158,9 +168,9 @@ function Around({ river, trail, stop, web }: { river: River; trail: string; stop
     setProblem('');
     try {
       // What is missing becomes the next question on the trail, looked up on the web.
-      const going = await api<Going>(`/explore/trails/${encodeURIComponent(trail)}/stops`, { method: 'POST', body: JSON.stringify({ from: stop, question: river.search, web: true }) });
+      const going = await api<Going>(`/explore/trails/${encodeURIComponent(trail.id)}/stops`, { method: 'POST', body: JSON.stringify({ from: stop, question: river.search, web: true }) });
       invalidate('/explore');
-      navigate(trailHref(trail, going.stop));
+      navigate(trailHref(trail.id, going.stop));
     } catch (error) { setProblem(messageOf(error)); setBusy(false); }
   };
   if (!river.changed && !river.apart.length && !river.missing) return null;
@@ -177,7 +187,7 @@ function Around({ river, trail, stop, web }: { river: River; trail: string; stop
       ) : null}
       {river.missing ? (
         <section><h2 className="explore-h2">What's missing</h2><p>{river.missing}</p>
-          {web && river.search ? <button type="button" className="explore-button is-plain" disabled={busy} title={`Asks on your trail: ${river.search}`} onClick={() => void search()}>{busy ? 'Starting…' : 'Look it up on the web'}</button> : null}
+          {trail.web && river.search ? <button type="button" className="explore-button is-plain" disabled={busy} title={`Asks on your trail: ${river.search}`} onClick={() => void search()}>{busy ? 'Starting…' : `Look it up on the web · ${lookupCost(trail.model)}`}</button> : null}
           {problem ? <p className="explore-alert" role="alert">{problem}</p> : null}</section>
       ) : null}
     </div>

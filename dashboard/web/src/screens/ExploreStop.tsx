@@ -5,7 +5,7 @@ import { ErrorState, LoadingRows } from '../components/Desk';
 import { api, invalidate, useQuery } from '../lib/api';
 import { formatDate, plural } from '../lib/desk';
 import {
-  announceTrail, childrenOf, COST, inOrder, isOpen, mapHref, nearestOpen, pathTo, riverHref, sourcesOf, stopOf, STRONGER, tally, trailHref,
+  announceTrail, answerCost, childrenOf, COST, inOrder, isOpen, lookupCost, mapHref, nearestOpen, pathTo, riverHref, sourcesOf, stopOf, STRONGER, tally, trailHref,
   type Going, type StopAnswer, type Trail, type TrailStop,
 } from '../lib/explore';
 import { useHighlight } from '../lib/highlight';
@@ -102,7 +102,6 @@ export function ExploreStop() {
 
   if (error) return <ErrorState error={error} retry={refetch} />;
   if (!trail || !here) return <LoadingRows rows={6} />;
-  const { web } = trail;
   const path = pathTo(trail, here.id);
   const count = tally(trail);
   // Until the finished answer is here, the one on the page is still being worked on.
@@ -137,17 +136,17 @@ export function ExploreStop() {
           {!answer && !running && !query.loading ? (
             <div className="explore-open" data-testid="explore-unanswered">
               {failed[here.id] ? <p className="explore-alert" role="alert">{failed[here.id]}</p> : <p>This question is still open.</p>}
-              <div className="explore-actions"><button type="button" className="explore-button" onClick={() => void goOn({ stop: here.id })}>{failed[here.id] ? 'Try again' : `Get the answer · ${COST.answer}`}</button></div>
+              <div className="explore-actions"><button type="button" className="explore-button" onClick={() => void goOn({ stop: here.id })}>{failed[here.id] ? 'Try again' : `Get the answer · ${answerCost(trail.model)}`}</button></div>
             </div>
           ) : null}
           {answer ? <>
             <Answer answer={answer} marks={from!.marks} />
-            <Missing answer={answer} web={web} busy={running} search={() => void goOn({ stop: here.id, web: true })} />
-            <Checked answer={answer} job={running ? job : null} busy={running} web={web} again={(body) => void goOn({ stop: here.id, ...body })} problem={failed[here.id] ?? ''} />
+            <Missing answer={answer} trail={trail} busy={running} search={() => void goOn({ stop: here.id, web: true })} />
+            <Checked answer={answer} job={running ? job : null} busy={running} trail={trail} again={(body) => void goOn({ stop: here.id, ...body })} problem={failed[here.id] ?? ''} />
             <Onward trail={trail} here={here} answer={answer} open={visit} go={go} aside={(stop) => void change({ aside: stop })} name={(name) => about(`What do my sources say about ${name}?`)} />
           </> : null}
           {problem ? <p className="explore-alert" role="alert">{problem}</p> : null}
-          {answer ? <AskBox box={box} ask={ask} setAsk={setAsk} web={web} send={(text, passage, also) => goOn({ from: here.id, question: text, passage: passage || undefined, web: also })} /> : null}
+          {answer ? <AskBox box={box} ask={ask} setAsk={setAsk} trail={trail} send={(text, passage, also) => goOn({ from: here.id, question: text, passage: passage || undefined, web: also })} /> : null}
         </article>
         {answer ? <WhereFrom trail={trail} here={here} answer={answer} from={from!} /> : <span />}
       </div>
@@ -184,13 +183,13 @@ function TrailTree({ trail, here, visit }: { trail: Trail; here: TrailStop; visi
         {rows.map(({ stop, depth }) => {
           const hidden = near.has(stop.id) ? 0 : childrenOf(trail, stop.id).filter(isOpen).length;
           return (
-            <button key={stop.id} type="button" className={`explore-stop${stop.id === here.id ? ' is-here' : ''}${isOpen(stop) ? ' is-open' : ''}`} aria-current={stop.id === here.id ? 'page' : undefined} style={{ paddingLeft: 8 + Math.min(depth, 5) * 13 }} title={isOpen(stop) ? `Still open: get the answer, ${COST.answer}` : undefined} onClick={() => visit(stop)}>
+            <button key={stop.id} type="button" className={`explore-stop${stop.id === here.id ? ' is-here' : ''}${isOpen(stop) ? ' is-open' : ''}`} aria-current={stop.id === here.id ? 'page' : undefined} style={{ paddingLeft: 8 + Math.min(depth, 5) * 13 }} title={isOpen(stop) ? `Still open: get the answer, ${answerCost(trail.model)}` : undefined} onClick={() => visit(stop)}>
               <span aria-hidden="true" className={`explore-dot${stop.visited ? ' is-seen' : ''}${stop.job ? ' is-busy' : ''}`} />
               <span><span className="explore-clamp">{stop.question}</span><span className="explore-hidden">{stop.visited ? ' (visited)' : stop.job ? ' (being answered)' : ' (still open)'}</span>{stop.visited && stop.take ? <small className="explore-clamp">{stop.take}</small> : null}{hidden ? <small className="explore-mono">+ {hidden} open</small> : null}</span>
             </button>
           );
         })}
-        <p className="explore-mono explore-legend"><i className="explore-dot is-seen" />visited <i className="explore-dot" />still open</p>
+        <p className="explore-mono explore-legend"><span><i className="explore-dot is-seen" />visited</span><span><i className="explore-dot" />still open: a click gets the answer, {answerCost(trail.model)}</span></p>
       </div>
     </aside>
   );
@@ -228,7 +227,7 @@ function Answer({ answer, marks }: { answer: StopAnswer; marks: Map<string, stri
               {group.rows.map((row, at) => (
                 <div key={at} className="explore-table-row">
                   <div><b>{row.name}</b>{row.who ? <span className="explore-who">{row.who}</span> : null}<Doubt answer={answer} at={`g${index}.${at}`} /><Doubt answer={answer} at={`g${index}.${at}.who`} /></div>
-                  {table.columns.map((column, cell) => <div key={cell}><span className="explore-label explore-cap">{column}</span>{row.cells[cell] ? line(row.cells[cell]!, `g${index}.${at}.${cell}`, false) : <p className="explore-none">Not in your sources</p>}</div>)}
+                  {table.columns.map((column, cell) => <div key={cell}><span className="explore-label explore-cap">{column}</span>{row.cells[cell] ? line(row.cells[cell]!, `g${index}.${at}.${cell}`, false) : <p className="explore-none">{answer.looked_up ? 'Not found' : 'Not in your sources'}</p>}</div>)}
                   {shown?.at.startsWith(`g${index}.${at}.`) ? <Below answer={answer} shown={shown} /> : null}
                 </div>
               ))}
@@ -284,7 +283,7 @@ function Doubt({ answer, at }: { answer: StopAnswer; at: string }) {
 }
 
 /** What he asked that his sources do not say, with the two ways to get it. */
-function Missing({ answer, web, busy, search }: { answer: StopAnswer; web: boolean; busy: boolean; search: () => void }) {
+function Missing({ answer, trail, busy, search }: { answer: StopAnswer; trail: Trail; busy: boolean; search: () => void }) {
   if (!answer.open && !answer.no_web) return null;
   const looked = answer.looked_up ? formatDate(answer.looked_up) : '';
   return (
@@ -292,7 +291,7 @@ function Missing({ answer, web, busy, search }: { answer: StopAnswer; web: boole
       {answer.open ? <p>{answer.open}</p> : null}
       {answer.no_web ? <p className="explore-alert" role="alert">The web could not be searched this time.</p> : looked ? <p className="explore-mono">Searched the web on {looked}{answer.found ? '' : ' and found nothing certain'}.</p> : null}
       <div className="explore-actions">
-        {web ? <button type="button" className="explore-button" disabled={busy} title={answer.search ? `Searches the web for: ${answer.search}` : undefined} onClick={search}>{looked ? 'Search again' : 'Look it up on the web'} · {COST.web}</button> : null}
+        {trail.web ? <button type="button" className="explore-button" disabled={busy} title={answer.search ? `Searches the web for: ${answer.search}` : undefined} onClick={search}>{looked ? 'Search again' : 'Look it up on the web'} · {lookupCost(trail.model)}</button> : null}
         <Link className="explore-button is-plain" to="/sources">Add a source</Link>
       </div>
     </div>
@@ -300,7 +299,7 @@ function Missing({ answer, web, busy, search }: { answer: StopAnswer; web: boole
 }
 
 /** Whether the lines were compared with their sources, who answered, and the ways to have it answered again. */
-function Checked({ answer, job, busy, web, again, problem }: { answer: StopAnswer; job: Job | null; busy: boolean; web: boolean; again: (how: Record<string, unknown>) => void; problem: string }) {
+function Checked({ answer, job, busy, trail, again, problem }: { answer: StopAnswer; job: Job | null; busy: boolean; trail: Trail; again: (how: Record<string, unknown>) => void; problem: string }) {
   const state = busy
     ? <><span className="explore-pulse" aria-hidden="true" /> {job?.stage || 'Starting'}… {job ? `${job.seconds} s` : ''}</>
     : answer.checked ? <>Each line was compared with its source{answer.fixed ? `, and ${answer.fixed === 1 ? 'one was' : `${answer.fixed} were`} put right` : ''}.</>
@@ -311,8 +310,8 @@ function Checked({ answer, job, busy, web, again, problem }: { answer: StopAnswe
       {busy ? null : (
         <p className="explore-mono">
           Answered {formatDate(answer.answered_at.slice(0, 10))} by {answer.model} · <button type="button" className="explore-textlink" onClick={() => again({ again: true })}>Answer again</button>
-          {answer.model === STRONGER ? null : <> · <button type="button" className="explore-textlink" title={`Has ${STRONGER} answer it, ${COST.stronger}`} onClick={() => again({ stronger: true })}>Answer again with Astra</button></>}
-          {web && !answer.open && !answer.looked_up ? <> · <button type="button" className="explore-textlink" title={`Searches the web as well, ${COST.web} more`} onClick={() => again({ web: true })}>Also look on the web</button></> : null}
+          {answer.model === STRONGER || trail.model === STRONGER ? null : <> · <button type="button" className="explore-textlink" title={`Has ${STRONGER} answer it, ${answerCost(STRONGER)}`} onClick={() => again({ stronger: true })}>Answer again with Astra</button></>}
+          {trail.web && !answer.open && !answer.looked_up ? <> · <button type="button" className="explore-textlink" title={`Searches the web and answers it again, ${lookupCost(trail.model)}`} onClick={() => again({ web: true })}>Also look on the web</button></> : null}
         </p>
       )}
       {problem ? <p className="explore-alert" role="alert">{problem}</p> : null}
@@ -331,7 +330,7 @@ function Onward({ trail, here, answer, open, go, aside, name }: { trail: Trail; 
   const fork = left ? null : nearestOpen(trail, here.id);
   return (
     <section className="explore-onward" data-testid="explore-onward">
-      <div className="explore-row"><h2 className="explore-h2">Where you can go from here</h2>{left ? <span className="explore-mono">{COST.answer} each</span> : null}</div>
+      <div className="explore-row"><h2 className="explore-h2">Where you can go from here</h2>{left ? <span className="explore-mono">{answerCost(trail.model)} each</span> : null}</div>
       {doors.length ? <div className="explore-doors">{doors.map((stop) => (
         <div key={stop.id} className="explore-door">
           <button type="button" disabled={Boolean(opening)} onClick={() => { if (isOpen(stop)) setOpening(stop.id); open(stop); window.setTimeout(() => setOpening(''), 4_000); }}><span>{stop.question}</span><span className="explore-mono">{opening === stop.id ? 'opening…' : stop.visited ? 'visited' : stop.job ? 'being answered' : stop.claims ? plural(stop.claims, 'claim') : 'no claims yet'}</span></button>
@@ -356,7 +355,7 @@ function Onward({ trail, here, answer, open, go, aside, name }: { trail: Trail; 
   );
 }
 
-function AskBox({ box, ask, setAsk, web, send }: { box: RefObject<HTMLTextAreaElement | null>; ask: { text: string; passage: string }; setAsk: (ask: { text: string; passage: string }) => void; web: boolean; send: (text: string, passage: string, web: boolean) => Promise<boolean> }) {
+function AskBox({ box, ask, setAsk, trail, send }: { box: RefObject<HTMLTextAreaElement | null>; ask: { text: string; passage: string }; setAsk: (ask: { text: string; passage: string }) => void; trail: Trail; send: (text: string, passage: string, web: boolean) => Promise<boolean> }) {
   const [also, setAlso] = useState(false);
   const [busy, setBusy] = useState(false);
   const submit = async (event: FormEvent) => {
@@ -373,7 +372,7 @@ function AskBox({ box, ask, setAsk, web, send }: { box: RefObject<HTMLTextAreaEl
       <textarea id="explore-follow" ref={box} rows={1} maxLength={500} value={ask.text} onChange={(event) => setAsk({ ...ask, text: event.target.value })} placeholder={ask.passage ? 'What do you want to know about this?' : 'What does this mean for a payments company?'}
         onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
       <button type="submit" className="explore-button" disabled={ask.text.trim().length < 3 || busy}>{busy ? 'Asking…' : 'Ask'}</button>
-      {web && (ask.text.trim() || ask.passage) ? <span className="explore-check"><label><input type="checkbox" checked={also} onChange={() => setAlso(!also)} />Also look on the web</label><span className="explore-mono">A question costs {COST.answer}{also ? `, the web ${COST.web} more` : ''}</span></span> : null}
+      {trail.web && (ask.text.trim() || ask.passage) ? <span className="explore-check"><label><input type="checkbox" checked={also} onChange={() => setAlso(!also)} />Also look on the web</label><span className="explore-mono">A question costs {answerCost(trail.model)}{also ? `, the web ${COST.web} more` : ''}</span></span> : null}
     </form>
   );
 }
@@ -381,6 +380,9 @@ function AskBox({ box, ask, setAsk, web, send }: { box: RefObject<HTMLTextAreaEl
 /* ------------------------------------------------------------------ *
  * Where it comes from
  * ------------------------------------------------------------------ */
+
+/** Some sources have a title of several lines; here its beginning is enough to know which one it is. */
+const shortTitle = (title: string) => (title.length > 80 ? `${title.slice(0, 74).replace(/[\s,:;(—–-]+\S*$/, '')} …` : title);
 
 function WhereFrom({ trail, here, answer, from }: { trail: Trail; here: TrailStop; answer: StopAnswer; from: ReturnType<typeof sourcesOf> }) {
   const [open, setOpen] = useState(false);
@@ -397,7 +399,7 @@ function WhereFrom({ trail, here, answer, from }: { trail: Trail; here: TrailSto
           <h2 className="explore-label">Where this comes from</h2>
           <p className="explore-note">{says}</p>
           {sources.map((source) => (
-            <div key={source.id} className="explore-source"><span className="explore-mono">{source.n}</span><span><Link to={`/sources/${encodeURIComponent(source.id)}`}>{source.title}</Link> <span className="explore-mono is-date">{source.said ? formatDate(source.said) : ''}</span>{source.gives ? <><br />{source.gives}</> : null}</span></div>
+            <div key={source.id} className="explore-source"><span className="explore-mono">{source.n}</span><span><Link to={`/sources/${encodeURIComponent(source.id)}`} title={source.title}>{shortTitle(source.title)}</Link> <span className="explore-mono is-date">{source.said ? formatDate(source.said) : ''}</span>{source.gives ? <><br />{source.gives}</> : null}</span></div>
           ))}
           {counts.claims ? <Link className="explore-button is-plain" to={riverHref(trail.id, here.id)}>{answer.river ? `See how all ${counts.claims} feed this` : 'See how all your sources feed this'}</Link> : null}
         </section>

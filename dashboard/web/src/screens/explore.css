@@ -87,8 +87,8 @@
 .explore-stop small { margin-top: 2px; color: var(--desk-dim); font-size: 12px; line-height: 1.4; }
 .explore-stop small.explore-mono { display: block; }
 .explore-stop small.explore-clamp { -webkit-line-clamp: 2; line-clamp: 2; }
-.explore-legend { display: flex; align-items: center; gap: 6px; margin: 8px 8px 0 !important; }
-.explore-legend i + i, .explore-legend i:nth-of-type(2) { margin-left: 8px; }
+.explore-legend { display: grid; gap: 4px; margin: 8px 8px 0 !important; }
+.explore-legend span { display: grid; grid-template-columns: 9px minmax(0, 1fr); align-items: baseline; gap: 7px; }
 .explore-path { display: flex; flex-direction: column; gap: 3px; border-bottom: 1px solid var(--desk-rule-strong); padding-bottom: 13px; }
 .explore-path .explore-label { margin-bottom: 3px; }
 .explore-path button { display: grid; grid-template-columns: 18px minmax(0, 1fr); border: 0; background: none; padding: 1px 0; color: var(--muted-foreground); font-size: 13px; line-height: 1.5; text-align: left; cursor: pointer; }
@@ -179,7 +179,6 @@
 .explore-node small { color: var(--ex-take); font-size: 12.5px; font-weight: 400; line-height: 1.4; }
 .explore-node.is-open { border: 1.5px dashed var(--desk-dim); background: var(--desk-bg); }
 .explore-node.is-open > a { justify-content: center; padding-right: 0; color: var(--muted-foreground); font-weight: 500; }
-.explore-node.is-open .explore-clamp { -webkit-line-clamp: 2; line-clamp: 2; }
 .explore-node:hover { border-color: var(--ex-take); }
 .explore-node.is-here { box-shadow: 0 0 0 2px var(--desk-bg), 0 0 0 4px var(--desk-accent); }
 .explore-story { display: flex; flex-wrap: wrap; gap: 36px; border-top: 1px solid var(--desk-rule-strong); padding-top: 22px; scroll-margin-top: 16px; }

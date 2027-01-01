@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { ErrorState, LoadingRows } from '../components/Desk';
 import { api, invalidate, useQuery } from '../lib/api';
 import { formatDate, plural } from '../lib/desk';
-import { announceTrail, COST, exploreHref, firstQuestion, mapHref, trailHref, whenOf, type ExploreStart, type Going, type Start } from '../lib/explore';
+import { announceTrail, answerCost, COST, exploreHref, firstQuestion, mapHref, trailHref, whenOf, type ExploreStart, type Going, type Start } from '../lib/explore';
 import { useJob, type Job } from '../lib/jobs';
 import './explore.css';
 
@@ -22,7 +22,7 @@ export function Explore() {
   const { trails } = start.data;
   return (
     <section className="explore is-start" data-testid="explore-start">
-      <Ask web={start.data.web} />
+      <Ask {...start.data} />
       <Ideas start={start.data} refresh={start.refetch} />
       {trails.length ? (
         <section className="explore-block" data-testid="explore-trails">
@@ -51,7 +51,7 @@ export function Explore() {
 
 const WHERE: Record<Start['kind'], string> = { topic: 'the topic', source: 'the source', event: 'the Timeline event' };
 
-function Ask({ web }: { web: boolean }) {
+function Ask({ web, model }: Pick<ExploreStart, 'web' | 'model'>) {
   const navigate = useNavigate();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
@@ -97,7 +97,7 @@ function Ask({ web }: { web: boolean }) {
       </div>
       {problem ? <p className="explore-alert" role="alert">{problem}</p> : null}
       {web ? <label className="explore-check"><input type="checkbox" checked={also} onChange={() => setAlso(!also)} />Also look on the web <span className="explore-mono">{COST.web} more</span></label> : null}
-      <p className="explore-note">Ask it the way you'd ask a person. The answer comes from your sources, and anything from the web is marked. {COST.answer.replace('about', 'About')}.</p>
+      <p className="explore-note">Ask it the way you'd ask a person. The answer comes from your sources, and anything from the web is marked. {answerCost(model).replace('about', 'About')}.</p>
     </form>
   );
 }
@@ -146,7 +146,7 @@ function Ideas({ start, refresh }: { start: ExploreStart; refresh: () => void })
       <div className="explore-actions">
         {more || at > 0 ? <button type="button" className="explore-button is-plain" onClick={() => setFrom(more ? at + FEW : 0)}>{more ? `Show me ${ideas.length - at - FEW < FEW ? `the last ${ideas.length - at - FEW}` : 'four others'}` : 'Back to the first ones'}</button> : null}
         {!more ? <button type="button" className="explore-button is-plain" disabled={Boolean(jobId)} onClick={() => void think()}>{jobId ? `${job?.stage || 'Starting'}… ${job ? `${job.seconds} s` : ''}` : ideas.length || start.made_at ? `Think of new questions · ${COST.ideas}` : `Find questions in all my topics · ${COST.ideas}`}</button> : null}
-        {ideas.length ? <span className="explore-mono">A click starts a trail, {COST.answer}</span> : null}
+        {ideas.length ? <span className="explore-mono">A click starts a trail, {answerCost(start.model)}</span> : null}
       </div>
       {problem ? <p className="explore-alert" role="alert">{problem}</p> : null}
     </section>

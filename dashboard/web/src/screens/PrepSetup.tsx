@@ -4,7 +4,7 @@ import { ViewHead } from '../components/Desk';
 import { api, useQuery } from '../lib/api';
 import { formatDate, plural } from '../lib/desk';
 import { mapHref } from '../lib/explore';
-import { claimSource, labelOf, planChanged, type Coverage, type Job, type Outside, type Preset, type Research, type Settings, type Setup, type Tone } from '../lib/prep';
+import { claimSource, COST, labelOf, planChanged, sameSubject, type Coverage, type Job, type Outside, type Preset, type Research, type Settings, type Setup, type Tone } from '../lib/prep';
 import { startJob, useJob, type Kept } from './Prep';
 
 const FORMAT_WRITES: Record<Settings['format'], string> = {
@@ -12,6 +12,32 @@ const FORMAT_WRITES: Record<Settings['format'], string> = {
 };
 /** The shortest question worth looking through the research for by itself. */
 const ENOUGH = 8;
+
+/**
+ * What happens when a field is left. A button that is pressed takes the focus
+ * off the field first, and what changes on the page then could move that button
+ * away under the pointer, so it waits until the button is let go and has done
+ * its own work, and is not done at all when that was a link to another page.
+ * `now` does what is still waiting, for a button that needs it done.
+ */
+function useLeaving(leave: () => void) {
+  const latest = useRef(leave);
+  latest.current = leave;
+  const pressed = useRef(false);
+  /** The page the field was left on, as long as that still has to be dealt with. */
+  const due = useRef<string | null>(null);
+  const now = () => { const page = due.current; due.current = null; if (page === window.location.href) latest.current(); };
+  useEffect(() => {
+    const down = () => { pressed.current = true; };
+    const up = () => { pressed.current = false; window.setTimeout(now); };
+    window.addEventListener('mousedown', down, true);
+    window.addEventListener('mouseup', up, true);
+    return () => { due.current = null; window.removeEventListener('mousedown', down, true); window.removeEventListener('mouseup', up, true); };
+  // `now` only reads what the refs hold.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return { left: () => { due.current = window.location.href; if (!pressed.current) now(); }, now };
+}
 
 /**
  * Setting up a piece: the choices on the left, and on the right what the
@@ -46,7 +72,8 @@ export function PrepSetup({ setup, refreshSetup, kept, setKept, failure, start }
       const { format, audience, audience_note, goal } = latest.current.settings;
       const exclude = more ? (latest.current.found?.research.connections ?? []).map((item) => item.ref) : [];
       const job = await startJob('connections', { settings: { question: for_, topic, format, audience, audience_note, goal, tones: [] }, exclude });
-      setLooking({ id: job.id, question: for_, more });
+      // Another question, or a trail that was taken back, may have come in between.
+      if (more || pending.current === for_) setLooking({ id: job.id, question: for_, more });
     } catch (error) { setLookError(error instanceof Error ? error.message : 'That did not work. Try again.'); setWaiting(false); }
     if (pending.current === for_) pending.current = null;
   };
@@ -80,7 +107,7 @@ export function PrepSetup({ setup, refreshSetup, kept, setKept, failure, start }
   const ask = (text: string, topic: string | null) => {
     const clean = text.trim();
     // Outside facts belong to the question they were looked up for, and so does the trail it came from.
-    setKept((current) => ({ ...current, settings: { ...current.settings, question: text, topic, trail: undefined }, outside: current.found?.question === clean ? current.outside : [] }));
+    setKept((current) => ({ ...current, settings: { ...current.settings, question: text, topic, trail: undefined }, left: undefined, outside: current.found?.question === clean ? current.outside : [] }));
     if (clean.length >= 3) void look(clean, topic);
   };
   // "Prep from this" on a topic page: its title is the question, and its claims are looked at first.
@@ -106,7 +133,7 @@ export function PrepSetup({ setup, refreshSetup, kept, setKept, failure, start }
     setLookError('');
     api<{ question: string; trail: NonNullable<Settings['trail']>; connections: Research['connections']; outside: Outside[]; coverage: Coverage }>(`/explore/trails/${encodeURIComponent(trailId)}/prep?stops=${encodeURIComponent(stops)}`)
       .then(({ question: asked, trail, connections, outside, coverage }) => setKept((current) => ({
-        settings: { ...current.settings, question: asked, topic: null, trail, ...(format ? { format } : {}) }, outside, found: { question: asked.trim(), research: { coverage, connections, model: '' } },
+        settings: { ...current.settings, question: asked, topic: null, trail, ...(format ? { format } : {}) }, asked, outside, found: { question: asked.trim(), research: { coverage, connections, model: '' } },
       })))
       .catch((error) => setLookError(error instanceof Error ? error.message : 'That did not work. Try again.'))
       .finally(() => setFetching(false));
@@ -115,13 +142,29 @@ export function PrepSetup({ setup, refreshSetup, kept, setKept, failure, start }
   }, [trailId]);
 
   const leaveQuestion = () => {
-    if (question.length >= ENOUGH && !found && looking?.question !== question) {
-      if (kept.outside.length) setKept((current) => ({ ...current, outside: [] }));
-      void look(question, settings.topic);
-    }
+    if (question.length < ENOUGH || pending.current === question) return;
+    const { trail } = settings;
+    // The same question in other words keeps the trail and its claims. One about something else is answered from its own.
+    const away = trail && !sameSubject(question, [kept.asked, trail.name, ...trail.story].join(' '));
+    if (!away && (found || looking?.question === question)) return;
+    setKept((current) => ({
+      ...current, outside: [], left: away ? { trail, asked: current.asked, found: current.found, outside: current.outside } : undefined,
+      ...(away ? { found: null, settings: { ...current.settings, trail: undefined } } : {}),
+    }));
+    void look(question, settings.topic);
+  };
+  const leaving = useLeaving(leaveQuestion);
+  const takeBack = ({ trail, asked, found: claims, outside }: NonNullable<Kept['left']>) => {
+    pending.current = null;
+    setLooking(null);
+    setLookError('');
+    setWaiting(false);
+    // The question he keeps the trail for counts as one it is about from now on.
+    setKept((current) => ({ ...current, settings: { ...current.settings, trail }, asked: `${asked ?? ''} ${question}`, outside, left: undefined, found: claims && { ...claims, question } }));
   };
   const submit = () => {
     if (question.length < 3 || waiting || sending) return;
+    leaving.now();
     if (pending.current === question || (looking && !looking.more && looking.question === question)) { setWaiting(true); return; }
     void write(kept);
   };
@@ -150,7 +193,7 @@ export function PrepSetup({ setup, refreshSetup, kept, setKept, failure, start }
             <label htmlFor="prep-question" className="prep-label">Question or topic</label>
             <textarea id="prep-question" className="prep-question" rows={2} maxLength={setup.limits.question} value={settings.question} placeholder="e.g. What does a market that never closes mean for stablecoin payments?"
               // Claims that came from a trail stay when the question is only put in other words.
-              onChange={(event) => { const { value } = event.target; setKept((current) => ({ ...current, settings: { ...current.settings, question: value, topic: null }, found: current.settings.trail && current.found ? { ...current.found, question: value.trim() } : current.found })); }} onBlur={leaveQuestion}
+              onChange={(event) => { const { value } = event.target; setKept((current) => ({ ...current, settings: { ...current.settings, question: value, topic: null }, found: current.settings.trail && current.found ? { ...current.found, question: value.trim() } : current.found })); }} onBlur={leaving.left}
               onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.blur(); } }} />
             {fetching ? <p className="prep-mono" role="status"><span className="prep-pulse" aria-hidden="true" /> Taking your trail along…</p> : null}
             {settings.trail ? (
@@ -160,6 +203,7 @@ export function PrepSetup({ setup, refreshSetup, kept, setKept, failure, start }
                 <p className="prep-note">{blog ? 'The outline follows these steps.' : settings.format === 'points' ? 'The points follow these steps.' : 'The answer holds all of it, and each post takes the step or two it needs.'} <button type="button" className="prep-textlink" onClick={() => set({ trail: undefined })}>Leave the steps out</button></p>
               </div>
             ) : null}
+            {kept.left ? <p className="prep-note" role="status" data-testid="prep-left">This question is about something else, so your trail “{kept.left.trail.name}” stayed out of it. <button type="button" className="prep-textlink" onClick={() => takeBack(kept.left!)}>Take it back</button></p> : null}
             {others.length && !settings.trail ? <div className="prep-mono prep-starts">Or start from a topic:{others.map((topic) => <button key={topic.key} type="button" className="prep-textlink" onClick={() => ask(topic.title, topic.key)}>{topic.title}</button>)}</div> : null}
           </div>
 
@@ -191,7 +235,7 @@ export function PrepSetup({ setup, refreshSetup, kept, setKept, failure, start }
             <button type="submit" className="prep-button" disabled={question.length < 3 || busy}>{waiting ? 'Finding the claims first…' : sending ? 'Starting…' : FORMAT_WRITES[settings.format]}</button>
             <KeepIdea kept={kept} found={found} />
             <SavePreset settings={settings} saved={refreshSetup} />
-            <span className="prep-mono">Runs on <Link className="prep-link" to="/control-center">{setup.models.write}</Link> · {format.takes}</span>
+            <span className="prep-mono">Runs on <Link className="prep-link" to="/control-center">{setup.models.write}</Link> · {format.takes}{blog ? '' : ` · ${COST.write}`}</span>
           </div>
         </form>
 
@@ -295,7 +339,7 @@ function Findings({ question, found, job, looking, error, stale, look, more, tic
     return (
       <div className="prep-empty" data-testid="prep-research-empty">
         {error ? <p className="prep-alert" role="alert">{error}</p> : <p>{question.length < 3 ? 'Write your question first. What your research has on it shows up here.' : stale ? 'You changed the question, so the claims have to be looked up again.' : 'Your research has not been looked through for this question yet.'}</p>}
-        {question.length >= 3 ? <button type="button" className="prep-button is-plain" onClick={look}>Look through my research</button> : null}
+        {question.length >= 3 ? <button type="button" className="prep-button is-plain" onClick={look}>Look through my research · {COST.look}</button> : null}
       </div>
     );
   }
@@ -309,9 +353,10 @@ function Findings({ question, found, job, looking, error, stale, look, more, tic
         {coverage?.text ? <p className="prep-read">{coverage.text}</p> : null}
         {known.length ? <p className="prep-mono">{known.map((item) => `${item.name} ${plural(item.claims, 'claim')}`).join(' · ')}</p> : null}
         <div className="prep-actions">
-          {web ? <button type="button" className="prep-button is-plain" disabled={searching} title={`Searches the web for: ${coverage?.missing || question}`} onClick={() => searchWeb(coverage)}>{searching ? `Searching the web… ${webJob ? `${webJob.seconds} s` : ''}` : coverage?.missing ? 'Search the web, marked as outside' : 'Search the web for more, marked as outside'}</button> : null}
+          {web ? <button type="button" className="prep-button is-plain" disabled={searching} title={`Searches the web for: ${coverage?.missing || question}`} onClick={() => searchWeb(coverage)}>{searching ? `Searching the web… ${webJob ? `${webJob.seconds} s` : ''}` : coverage?.missing ? 'Search the web' : 'Search the web for more'}</button> : null}
           <Link className="prep-button is-plain" to="/sources">Add a source</Link>
         </div>
+        {web ? <p className="prep-mono">A search costs {COST.web}. What it finds is marked as coming from outside your research.</p> : null}
         {webError ? <p className="prep-alert" role="alert">{webError}</p> : null}
       </>}
     </section>

@@ -9,7 +9,7 @@
  * what turned out to bear on the question, so that both say the same number.
  */
 import { generate } from './ai-client.js';
-import { claimsText, claimsWith, HOW_TO_READ } from './explore-answer.js';
+import { claimsAbout, claimsText, HOW_TO_READ, plainAnswer } from './explore-answer.js';
 import { ExploreError } from './explore-settings.js';
 import { loadAnswer, loadTrail, saveAnswer, stopIn, type River, type StopAnswer } from './explore-trail.js';
 import { dateSpan } from './event-timing.js';
@@ -39,7 +39,7 @@ const RULES = [
   `rows: three to ${LIMITS.rows} themes that the claims on QUESTION fall into, so that he sees at a glance what his sources say about it. name: at most four everyday words, such as "Who keeps it". note: what the claims in it are about, in at most six words. claims: the ids of every claim that says something on QUESTION, each in the one theme it fits best. Go through CLAIMS from the first to the last; leave out those that only share a word with QUESTION.`,
   'changed: what changed over time in what the sources say, in one to three sentences of at most 360 characters in all, each with the month and year it was said and, right after it in square brackets, the ids of one to four claims that show it, such as "Since June 2025 they argue about who may have it at all.[c4, c19]". null when nothing did.',
   `apart: up to ${LIMITS.apart} things people in the sources disagree on. q: what they disagree on, as a question of at most 14 words. sides: two or three. say: the position in at most four words, such as "Yes, mostly". lines: one to three, each with who holds it and why in at most 160 characters, and the id of the claim it is from. Only where two people say opposite things about the same thing. [] when nobody does.`,
-  'missing: what the claims do not say that one would need to understand QUESTION, in one or two sentences of at most 240 characters in all, or null. search: the same as one would type it into a web search, in 3 to 12 words, or null.',
+  'missing: what one would need to understand QUESTION and neither the claims nor ANSWER say, told and never asked, such as "Nobody says who pays for it.", in one or two sentences of at most 240 characters in all, or null. search: the same as one would type it into a web search, in 3 to 12 words, or null.',
   `events: up to ${LIMITS.marks} of EVENTS that changed what people could say about QUESTION, by id, each with a label of at most five words. [] when none did.`,
   `${HOW_TO_READ} Every name and figure you write is in the claims, as the claims have it. Only changed has ids in its text. Everyday words, no dashes between clauses, nothing about claims as such.`,
   'Return JSON only: {"rows":[{"name":"...","note":"...","claims":["c1","c7"]}],"changed":null,"apart":[{"q":"...?","sides":[{"say":"...","lines":[{"text":"...","claim":"c3"}]}]}],"missing":null,"search":null,"events":[{"id":"e2","label":"..."}]}',
@@ -77,7 +77,7 @@ export async function sortSources(_actor: string, body: any, stage: Stage = () =
   const raw = parseHermesJson<any>(await generate([
     claimsText(rows).text,
     ...(events.length ? [`EVENTS\n${events.map((event, index) => `e${index + 1} ${event.when!.date} ${event.title}`).join('\n')}`] : []),
-    `ANSWER\n${answer.take}`, `QUESTION\n${question}`,
+    `ANSWER\n${plainAnswer(answer)}`, `QUESTION\n${question}`,
   ].join('\n\n'), { task: RESEARCH_TASK, instructions: RULES, maxTokens: 12_000, timeoutMs: 240_000 }));
 
   const items = claimItems(claims.map((claim) => claim.ref));
@@ -164,7 +164,7 @@ export function stopView(trailId: unknown, stopId: unknown) {
     counts: { claims: bears.length, sources: new Set(bears.map((claim) => claim.source_id)).size, since: bears.map((claim) => claim.said_on).filter((date): date is string => Boolean(date)).sort()[0] ?? null },
     topics: topics.slice(0, 6).map((topic) => ({ key: topic.key, title: topic.title, claims: topic.refs.length })),
     more_topics: Math.max(0, topics.length - 6),
-    names: answer.names.map((name) => ({ name, claims: claimsWith(name, claims).length })).filter((item) => item.claims),
+    names: answer.names.map((name) => ({ name, claims: claimsAbout(name, claims).length })).filter((item) => item.claims),
   };
 }
 

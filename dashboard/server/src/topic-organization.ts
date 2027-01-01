@@ -344,7 +344,7 @@ export function ungroundedNumbers(text: string, support: string) {
 }
 
 /** Capitalized words that are not names: a few function words, months and days. */
-const NOT_NAMES = new Set([
+export const NOT_NAMES = new Set([
   'the', 'a', 'an', 'and', 'or', 'but', 'of', 'in', 'on', 'at', 'to', 'for', 'from', 'by', 'with', 'as', 'vs', 'via', 'per', 'not', 'no',
   'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
   'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec',

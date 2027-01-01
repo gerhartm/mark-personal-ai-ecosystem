@@ -23,10 +23,10 @@ export class PrepError extends Error {
 }
 
 export const PREP_FORMATS = [
-  { id: 'x', label: 'X post', note: 'First the answer to your question, then two posts built on it. Each stays under 280 characters and comes with other first lines to choose from.', takes: 'about a minute' },
-  { id: 'thread', label: 'X thread', note: 'First the answer to your question, then one thread of 5 to 7 posts that carries it, with other first lines to choose from.', takes: 'about a minute' },
-  { id: 'linkedin', label: 'LinkedIn post', note: 'First the answer to your question, then two posts built on it. Each has up to 1,300 characters and comes with other first lines to choose from.', takes: 'about a minute' },
-  { id: 'points', label: 'Talking points', note: 'An opener, 3 to 5 points with evidence, answers to pushback, questions to ask, and a close.', takes: 'under a minute' },
+  { id: 'x', label: 'X post', note: 'First the answer to your question, then two posts built on it. Each stays under 280 characters and comes with other first lines to choose from.', takes: 'one to two minutes' },
+  { id: 'thread', label: 'X thread', note: 'First the answer to your question, then one thread of 5 to 7 posts that carries it, with other first lines to choose from.', takes: 'one to two minutes' },
+  { id: 'linkedin', label: 'LinkedIn post', note: 'First the answer to your question, then two posts built on it. Each has up to 1,300 characters and comes with other first lines to choose from.', takes: 'one to two minutes' },
+  { id: 'points', label: 'Talking points', note: 'An opener, 3 to 5 points with evidence, answers to pushback, questions to ask, and a close.', takes: 'one to two minutes' },
   { id: 'blog', label: 'Blog post', note: 'Three titles and an outline first. Then the sections, one at a time or all at once, each built on its own evidence.', takes: 'under a minute' },
 ] as const;
 export type PrepFormat = (typeof PREP_FORMATS)[number]['id'];

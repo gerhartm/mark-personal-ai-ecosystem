@@ -574,6 +574,48 @@ describe('writing a post', () => {
     expect(sent('compare').at(-1)!.instructions).not.toContain('missed:');
   });
 
+  it('knows a person or a body the evidence has under another name', () => {
+    const evidence = ['Governor Calder has a vote at the Federal Reserve.', 'The HCO handles the license.', 'The Harbor and Coast Authority meets in May.', 'Reyl said no, and Tessaro moved $2 billion.', 'Ines Vale wants a ban.', 'Some of it runs on AI.'].join('\n');
+    const known = (name: string, said: string) => shared.sameAsKnown(name, said, evidence);
+    // A first name the writer knows, in front of the last name of a person: an office stands before it, or it speaks.
+    for (const said of ['Ada Calder votes next week.', "Ada Calder's vote counts.", 'It was up to Ada Calder.', 'Governor Ada Calder votes, and Ada Calder decides.']) expect(known('Ada', said)).toBe(true);
+    expect(known('Tom', 'Tom Reyl would not sign.')).toBe(true);
+    // By itself it could be anyone, and in front of a company or a name that nobody introduces it says something new.
+    for (const said of ['Ada votes next week.', 'Ada Calder votes. Ask Ada.', 'Ada Tessaro moved it.', 'Ada Vale wants it.', 'Ada Brook votes.', 'Ada calder votes.']) expect(known('Ada', said)).toBe(false);
+    expect(known('BigCo', 'BigCo Calder votes.')).toBe(false);
+    // A last name that is added to a first name is one nobody gave.
+    expect(known('Montal', 'Calder Montal votes.')).toBe(false);
+    expect(known('Brook', 'Governor Calder Brook votes.')).toBe(false);
+    // A body spelled out where the evidence has it for short, and the other way round.
+    for (const word of ['Harbor', 'Coastal', 'Office']) expect(known(word, 'Now the Harbor and Coastal Office decides.')).toBe(true);
+    for (const word of ['Harbor', 'Coastal', 'Bureau']) expect(known(word, 'Now the Harbor and Coastal Bureau decides.')).toBe(false);
+    expect(known('HCA', 'The HCA meets in May.')).toBe(true);
+    expect(known('HCB', 'The HCB meets in May.')).toBe(false);
+    // Nothing that only stands next to it, and two letters are too few to go by.
+    for (const said of ['Now the Harbor and Coastal Office asks Brook.', 'Now the Brook Harbor and Coastal Office decides.']) expect(known('Brook', said)).toBe(false);
+    expect(known('FR', 'The FR votes.')).toBe(false);
+    expect(known('Acme', 'Acme Industries moved it.')).toBe(false);
+    // So a text that names someone that way is not taken for one with an invented name.
+    const facts = shared.factsOf('What does Governor Calder want?', { items: [], counterpoints: [] });
+    expect(shared.factIssues('Post 1', 'Will Ada Calder vote for it?', [], facts)).toEqual([]);
+    expect(shared.factIssues('Post 1', 'Will Ada Brook vote for it?', [], facts).map((issue) => issue.mark)).toEqual(['Post 1 names Ada, Brook, which neither your question nor the evidence mentions.']);
+  });
+
+  it('takes no month, no day and no office for a name', () => {
+    const more = '2026-05-01-0004';
+    database.run(`INSERT INTO events (id, source_id, timestamp, source_type, source_channel, summary, primary_category, significance, origin) VALUES (?, ?, '2031-07-09T00:00:00Z', 'podcast', 'dashboard', 'Filing days.', 'defi', 1, 'ingested')`, more, FILING);
+    database.run('INSERT INTO event_insights (event_id, position, text) VALUES (?, 0, ?)', more, 'Quillex files in September, on a Monday, and Tessaro in October.');
+    try {
+      const facts = shared.factsOf(QUESTION, { items: [], counterpoints: [] });
+      expect(['September', 'Monday', 'October', 'Tessaro', 'Quillex'].filter(facts.unknownName)).toEqual(['Tessaro', 'Quillex']);
+      expect(shared.factIssues('Post 1', 'September is close. Tessaro waits. Monday it is.', [], facts).map((issue) => issue.mark)).toEqual(['Post 1 names Tessaro, which neither your question nor the evidence mentions.']);
+      expect(shared.factIssues('Post 1', 'Ask the Office, then the Board or an Agency, or the Bureau of a Department.', [], facts)).toEqual([]);
+    } finally {
+      database.run('DELETE FROM event_insights WHERE event_id = ?', more);
+      database.run('DELETE FROM events WHERE id = ?', more);
+    }
+  });
+
   it('checks the answer like everything else', async () => {
     const answer = (change: Record<string, unknown>) => ({ answer: { ...ANSWER, ...change } });
     const [plans, has, worth] = ANSWER.parts;

@@ -42,7 +42,7 @@ const RULES = [
     '- it gives a cause, a comparison or a certainty that the evidence does not give;',
     '- it is a fact about a named company, person or product, with or without an id, that nothing in the evidence says.',
   ].join('\n'),
-  "Leave out: wording, tone and style; the same thing said in plainer or livelier words; what the passage says, even when the claim does not; questions; advice, opinions and conclusions that are plainly the writer's own, even with an id behind them; an example the text makes up and tells as one; what anyone in the field knows, such as that bank wires wait for Monday; and anything the text only leaves out, unless that changes what it says.",
+  "Leave out: wording, tone and style; the same thing said in plainer or livelier words; what the passage says, even when the claim does not; questions; advice, opinions and conclusions that are plainly the writer's own, even with an id behind them; an example the text makes up and tells as one; what anyone in the field knows, such as that bank wires wait for Monday or which office a well-known official holds; what happened, or what a law, a product or a company does, told without the person who mentioned it; and anything the text only leaves out, unless that changes what it says.",
   'Most texts are right, so an empty list is the usual answer. When you are not sure, leave it out.',
   'where: the name of the text, exactly as given. says: the words that are wrong, copied exactly from the text without ids, at most 20 words. source: what the evidence says instead, in one short plain sentence of at most 25 words, without ids.',
 ];
@@ -95,6 +95,8 @@ const SECOND_LOOK = [
     '- it is the same thing in plainer, blunter or livelier words;',
     "- it is the writer's own conclusion, advice or picture, or simply follows from what the evidence says, even with an id behind it;",
     '- it is about an example the text makes up and tells as one;',
+    '- it tells what happened, or what a law, a product or a company does, without who mentioned it;',
+    '- it says who a well-known person or company is, such as the office an official holds, and that is right;',
     '- the text only leaves something out that would not change what it says.',
   ].join('\n'),
   [

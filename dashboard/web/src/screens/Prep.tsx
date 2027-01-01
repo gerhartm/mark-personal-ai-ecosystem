@@ -19,6 +19,9 @@ export type Kept = {
   /** What was found for a question, and which question that was. */
   found: { question: string; research: Research } | null;
   outside: Outside[];
+  /** The question a trail came with, and a trail that a question about something else left behind, with what it had brought. */
+  asked?: string;
+  left?: Pick<Kept, 'found' | 'outside' | 'asked'> & { trail: NonNullable<Settings['trail']> };
 };
 const STORE = 'intel-desk:prep';
 const START: Kept = {
@@ -28,7 +31,7 @@ const START: Kept = {
 function readKept(): Kept {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE) ?? 'null');
-    return saved?.settings ? { ...START, ...saved, settings: { ...START.settings, ...saved.settings } } : START;
+    return saved?.settings ? { ...START, asked: saved.settings.question, ...saved, settings: { ...START.settings, ...saved.settings } } : START;
   } catch { return START; }
 }
 /** The choices made last, for what is planned from another page. */
@@ -108,7 +111,7 @@ export function Prep() {
     const settings = () => {
       setKept({
         // Only a blog post has a length, so what was picked for one stays.
-        settings: { ...kept.settings, ...piece.settings, trail: piece.settings.trail }, outside: piece.outside,
+        settings: { ...kept.settings, ...piece.settings, trail: piece.settings.trail }, asked: piece.settings.question, outside: piece.outside,
         found: piece.connections.length ? { question: piece.settings.question, research: { coverage: piece.coverage ?? { text: '', missing: null, names: [] }, connections: piece.connections, model: '' } } : null,
       });
       setFailure('');

@@ -29,9 +29,9 @@ function mayAsk(actor: string) {
   if (asking.limit.over(actor)) throw new ExploreError('rate_limited', 'That was a lot at once. Wait a minute, then go on.', 429);
 }
 
-/** web: whether the web can be searched at all, which needs OpenAI. */
+/** web: whether the web can be searched at all, which needs OpenAI. model: what the next answer is written by, which decides what it costs. */
 const canSearch = () => effectiveRoute(RESEARCH_TASK).via === 'openai';
-export const showTrail = (trail: Trail) => ({ ...trailView(trail, (stop) => jobs.working('answer', `${trail.id}.${stop}`)), web: canSearch() });
+export const showTrail = (trail: Trail) => ({ ...trailView(trail, (stop) => jobs.working('answer', `${trail.id}.${stop}`)), web: canSearch(), model: routeLabel(effectiveRoute(EXPLORE_TASK)) });
 type Going = { trail: ReturnType<typeof showTrail>; stop: string; job: PageJob<ExploreJobKind> | null };
 /** Has a stop answered. One that is being answered already is not asked twice. */
 function answering(actor: string, trail: string, stop: string, how: { web?: unknown; stronger?: unknown }): Going {
